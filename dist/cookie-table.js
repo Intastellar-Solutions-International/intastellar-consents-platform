@@ -1133,6 +1133,9 @@
             '.ics-ct-h2{font-size:16px;font-weight:600;color:#111827;margin:36px 0 10px;padding-top:28px;border-top:2px solid var(--ics-accent,#e5e7eb);line-height:1.3}',
             '.ics-ct-browser-list{margin:4px 0 12px 20px;padding:0;list-style:disc}',
             '.ics-ct-browser-list li{font-size:14px;color:#374151;margin-bottom:3px}',
+            '.ics-ct-brand{display:inline-flex;align-items:center;gap:6px;margin-top:20px;font-size:12px;color:#9ca3af;text-decoration:none}',
+            '.ics-ct-brand:hover{color:#6b7280}',
+            '.ics-ct-brand img{height:18px;width:auto;display:block}',
         ].join('');
         (document.head || document.documentElement).appendChild(el);
     }
@@ -1312,6 +1315,10 @@
                 html += '<p class="ics-ct-meta">' + esc(L.updated) + ' ' + esc(formatted) + '</p>';
             }
         }
+
+        html += '<a class="ics-ct-brand" href="https://intastellar.eu" target="_blank" rel="noopener noreferrer">'
+            + '<img src="https://www.intastellarsolutions.com/assets/logos/intastellar-new-planet.svg" alt="" loading="lazy">'
+            + 'Intastellar Solutions</a>';
 
         html += '</div>';
         container.innerHTML = html;
