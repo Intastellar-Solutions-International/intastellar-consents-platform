@@ -136,8 +136,7 @@ function ics_render_table( $data ) {
         <?php endif; ?>
 
         <a class="ics-brand" href="https://intastellar.eu" target="_blank" rel="noopener noreferrer">
-            <img src="https://www.intastellarsolutions.com/assets/logos/intastellar-new-planet.svg" alt="" loading="lazy">
-            Intastellar Solutions
+            <img src="https://www.intastellar-consents.com/assets/icons/intastellar-logo-black.svg" alt="Intastellar Solutions, International" loading="lazy">
         </a>
 
     </div>
@@ -205,9 +204,10 @@ function ics_inline_css() {
 }
 .ics-footer { font-size: 0.75rem; color: #999; margin-top: 1em; }
 .ics-footer a { color: inherit; }
-.ics-brand { display: inline-flex; align-items: center; gap: 6px; margin-top: 1.25em; font-size: 0.75rem; color: #999; text-decoration: none; }
+.ics-brand { display: flex; width: fit-content; align-items: center; gap: 6px; margin-top: 1.25em; font-size: 0.75rem; color: #999; text-decoration: none; }
 .ics-brand:hover { color: #666; }
 .ics-brand img { height: 18px; width: auto; display: block; }
+@media (min-width: 640px) { .ics-brand { margin-left: auto; } }
 .ics-error { color: #721c24; background: #f8d7da; padding: 10px 14px; border-radius: 4px; }
 ';
 }
