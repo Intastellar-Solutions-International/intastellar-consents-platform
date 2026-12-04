@@ -24,8 +24,9 @@
  *   }] }
  *
  * No CORS headers on purpose: the key must stay on the caller's server, not
- * in a browser. Needs db-config.php next to this file on the server
- * and php-backend/sql/2026-12-04-domain-api-keys.sql.
+ * in a browser, and no Authentication.php: the API key is the only credential.
+ * DB credentials come from INTA_DB_HOST/USER/PASSWORD/NAME; needs the table from
+ * php-backend/sql/2026-12-04-domain-api-keys.sql.
  */
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -131,8 +132,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') consentLogRespond(405, ['error' => 'Me
 $apiKey = consentLogApiKey($_SERVER);
 if (!$apiKey) consentLogRespond(401, ['error' => 'Missing or malformed API key']);
 
-$dbConfig = require __DIR__ . '/db-config.php';
-$db = mysqli_connect($dbConfig['host'], $dbConfig['username'], $dbConfig['password'], $dbConfig['dbname']);
+// --- DB: prefer environment variables ---
+$dbHost = getenv("INTA_DB_HOST") ?: "127.0.0.1";
+$dbUser = getenv("INTA_DB_USER") ?: "";
+$dbPass = getenv("INTA_DB_PASSWORD") ?: "";
+$dbName = getenv("INTA_DB_NAME") ?: "";
+
+$db = mysqli_connect($dbHost, $dbUser, $dbPass, $dbName);
 if (!$db) consentLogRespond(500, ['error' => 'Database connection failed']);
 mysqli_set_charset($db, 'utf8mb4');
 
