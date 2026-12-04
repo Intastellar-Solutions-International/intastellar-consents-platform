@@ -3,13 +3,18 @@
  * GET /cmp/consent-log
  *
  * A domain's basic consent log, for the WordPress plugin and other
- * server-side callers. Authenticated with a per-domain API key created under
- * Settings → API keys (analytics/settings/api-keys.php); the key decides the
- * domain, so a key can only ever read its own site's records.
+ * server-side callers. Two ways to authenticate:
  *
- * Headers:
- *   X-Api-Key: inta_ck_…            (or Authorization: Bearer inta_ck_…)
- * Query (all optional):
+ * 1. Intastellar Accounts sign-in (the WordPress plugin):
+ *      Authorization: Bearer <token>   verified by functions/Authentication.php
+ *      X-User-Email: <email>           if the token has no email claim
+ *      ?domain=example.com             required; the user must be a member of the
+ *                                      organisation that owns it (requireOrganisationMember)
+ * 2. A per-domain API key from Settings → API keys (analytics/settings/api-keys.php):
+ *      X-Api-Key: inta_ck_…            (or Authorization: Bearer inta_ck_…)
+ *    The key decides the domain; ?domain= is ignored.
+ *
+ * Query (optional):
  *   from, to   YYYY-MM-DD, UTC, inclusive. Default: the last 30 days.
  *   offset     default 0
  *   limit      1–500, default 50
@@ -24,7 +29,7 @@
  *   }] }
  *
  * No CORS headers on purpose: the key must stay on the caller's server, not
- * in a browser, and no Authentication.php: the API key is the only credential.
+ * in a browser.
  * DB credentials come from INTA_DB_HOST/USER/PASSWORD/NAME; needs the table from
  * php-backend/sql/2026-12-04-domain-api-keys.sql.
  */
@@ -130,7 +135,16 @@ function consentLogRow(array $row): array
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') consentLogRespond(405, ['error' => 'Method not allowed']);
 
 $apiKey = consentLogApiKey($_SERVER);
-if (!$apiKey) consentLogRespond(401, ['error' => 'Missing or malformed API key']);
+
+if (!$apiKey) {
+    // Signed in with Intastellar Accounts: Authentication.php verifies the
+    // token (and stops the request without one). The log is for ?domain=,
+    // which must belong to an organisation the user is a member of.
+    require __DIR__ . "/../functions/Authentication.php";
+    require_once dirname(__DIR__) . '/analytics/settings/_banner-config.php';
+    $requested = normalizeBannerDomain($_GET['domain'] ?? '');
+    if (!$requested) consentLogRespond(400, ['error' => 'domain is required']);
+}
 
 // --- DB: prefer environment variables ---
 $dbHost = getenv("INTA_DB_HOST") ?: "127.0.0.1";
@@ -142,28 +156,39 @@ $db = mysqli_connect($dbHost, $dbUser, $dbPass, $dbName);
 if (!$db) consentLogRespond(500, ['error' => 'Database connection failed']);
 mysqli_set_charset($db, 'utf8mb4');
 
-// The key must be active and its domain still in the organisation that created it.
-$hash = hash('sha256', $apiKey);
-$keyQuery = mysqli_prepare($db, 'SELECT k.id, k.domain, k.last_used_at FROM domain_api_keys k
-    INNER JOIN organisation_domains od ON od.org_id = k.org_id AND od.domain = k.domain
-    WHERE k.key_hash = ? AND k.revoked_at IS NULL LIMIT 1');
-mysqli_stmt_bind_param($keyQuery, 's', $hash);
-mysqli_stmt_execute($keyQuery);
-$key = mysqli_fetch_assoc(mysqli_stmt_get_result($keyQuery));
-if (!$key) consentLogRespond(401, ['error' => 'Invalid or revoked API key']);
+if ($apiKey) {
+    // The key must be active and its domain still in the organisation that created it.
+    $hash = hash('sha256', $apiKey);
+    $keyQuery = mysqli_prepare($db, 'SELECT k.id, k.domain, k.last_used_at FROM domain_api_keys k
+        INNER JOIN organisation_domains od ON od.org_id = k.org_id AND od.domain = k.domain
+        WHERE k.key_hash = ? AND k.revoked_at IS NULL LIMIT 1');
+    mysqli_stmt_bind_param($keyQuery, 's', $hash);
+    mysqli_stmt_execute($keyQuery);
+    $key = mysqli_fetch_assoc(mysqli_stmt_get_result($keyQuery));
+    if (!$key) consentLogRespond(401, ['error' => 'Invalid or revoked API key']);
 
-// last_used_at for the key list; written at most once a minute.
-if (!$key['last_used_at'] || strtotime($key['last_used_at'] . ' UTC') < time() - 60) {
-    $touch = mysqli_prepare($db, 'UPDATE domain_api_keys SET last_used_at = UTC_TIMESTAMP() WHERE id = ?');
-    mysqli_stmt_bind_param($touch, 'i', $key['id']);
-    mysqli_stmt_execute($touch);
+    // last_used_at for the key list; written at most once a minute.
+    if (!$key['last_used_at'] || strtotime($key['last_used_at'] . ' UTC') < time() - 60) {
+        $touch = mysqli_prepare($db, 'UPDATE domain_api_keys SET last_used_at = UTC_TIMESTAMP() WHERE id = ?');
+        mysqli_stmt_bind_param($touch, 'i', $key['id']);
+        mysqli_stmt_execute($touch);
+    }
+    $domain = $key['domain'];
+} else {
+    $owner = mysqli_prepare($db, 'SELECT org_id, domain FROM organisation_domains WHERE domain = ? OR domain = ? LIMIT 1');
+    $www = "www.$requested";
+    mysqli_stmt_bind_param($owner, 'ss', $requested, $www);
+    mysqli_stmt_execute($owner);
+    $owned = mysqli_fetch_assoc(mysqli_stmt_get_result($owner));
+    if (!$owned) consentLogRespond(404, ['error' => "$requested is not in Intastellar Consents"]);
+    requireOrganisationMember((int) $owned['org_id']); // 401/403 unless the user is a member
+    $domain = $owned['domain'];
 }
 
 [$from, $to] = consentLogWindow($_GET['from'] ?? null, $_GET['to'] ?? null);
 $offset = max(0, (int) ($_GET['offset'] ?? 0));
 $limit = max(1, min(500, (int) ($_GET['limit'] ?? 50)));
 $dir = strtolower((string) ($_GET['order'] ?? '')) === 'asc' ? 'ASC' : 'DESC';
-$domain = $key['domain'];
 
 $columns = [];
 $res = mysqli_query($db, "SHOW COLUMNS FROM user_consents_tracking");

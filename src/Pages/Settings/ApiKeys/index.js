@@ -104,9 +104,9 @@ export default function ApiKeys() {
             <main className="dashboard-content settings-subpage settings-subpage--wide">
                 <StickyPageTitle title="API keys" />
                 <p className="settings-subpage__intro">
-                    An API key lets one of your sites read its own consent log. The Intastellar WordPress plugin
-                    creates one when an admin signs in with Intastellar Accounts (labelled "WordPress" below);
-                    you can also create one here for other integrations. Each key works for one domain only.
+                    An API key lets one of your sites read its own consent log from its server, for integrations
+                    where nobody signs in with Intastellar Accounts. (The WordPress plugin doesn't need one: the
+                    site admin signs in there instead.) Each key works for one domain only.
                     Keep it on your server: anyone with the key can read that domain's consent records.
                     Revoking a key disconnects whatever uses it straight away.
                 </p>
@@ -148,7 +148,7 @@ export default function ApiKeys() {
                         getRowKey={(k) => k.id}
                         loading={listLoading && !keys.length}
                         error={listError ? { title: "Couldn't load the keys", message: listError, onRetry: loadKeys } : null}
-                        empty={{ title: "No API keys yet", message: "Create one above to connect the WordPress plugin." }}
+                        empty={{ title: "No API keys yet", message: "Create one above for an integration." }}
                     />
                 </Card>
 
