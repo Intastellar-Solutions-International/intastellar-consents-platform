@@ -86,6 +86,11 @@ export const reportsLinks = [
         external: true,
     },
     {
+        name: "API Keys",
+        path: "/settings/api-keys",
+        view: ["admin", "super-admin"],
+    },
+    {
         name: "Blacklist IP",
         path: "/settings/blacklist-ip",
         view: ["admin", "super-admin", "manager"]

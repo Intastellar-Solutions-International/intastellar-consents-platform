@@ -36,6 +36,7 @@ import UserPreferences from "./Pages/Settings/UserPreferences";
 import SubscriptionPlans from "./Components/SubscriptionPlans";
 import Compare from "./Pages/Reports/Compare";
 import BlacklistIp from "./Pages/Settings/BlacklistIp";
+import ApiKeys from "./Pages/Settings/ApiKeys";
 import CreateUser from "./Pages/Settings/CreateUser";
 import AuthLogin from "./Login/AuthLogin";
 import Experiments from "./Pages/Experiments/Experiments";
@@ -868,6 +869,12 @@ export default function App() {
                                         <Route path="/settings/blacklist-ip">
                                             <ErrorBoundary>
                                                 {Authentication.getOrganisationAccessStatusForOrganisation(getOrg()?.id) === "admin" || Authentication.getOrganisationAccessStatusForOrganisation(getOrg()?.id) === "super-admin" ? <BlacklistIp /> : null}
+                                            </ErrorBoundary>
+                                        </Route>
+                                        <Route path="/settings/api-keys">
+                                            <ErrorBoundary>
+                                                {["admin", "super-admin"].includes(Authentication.getCurrentOrganisationRole()) ? <ApiKeys />
+                                                    : <p style={{ padding: "40px", color: "var(--color-text-muted)" }}>Admin access required.</p>}
                                             </ErrorBoundary>
                                         </Route>
                                         <Route path="/settings/team-insights">

@@ -430,6 +430,16 @@ const API = {
                 "Content-Type": "application/json"
             }
         },
+        // Per-domain keys for the consent log API (WordPress plugin). Body: { organisationId, action, … }
+        apiKeys: {
+            url: `${PrimaryHost}/analytics/settings/api-keys`,
+            method: "POST",
+            headers: {
+                "Authorization": Authentication.getToken(),
+                "X-User-Email": Authentication.getUserId(),
+                "Content-Type": "application/json"
+            }
+        },
         addDomain: {
             url: `${PrimaryHost}/analytics/settings/add-domain`,
             method: "POST",
