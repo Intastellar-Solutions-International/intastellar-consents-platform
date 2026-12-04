@@ -1,6 +1,6 @@
 <?php
 /**
- * GET /consents/consent-log
+ * GET /cmp/consent-log
  *
  * A domain's basic consent log, for the WordPress plugin and other
  * server-side callers. Authenticated with a per-domain API key created under
@@ -24,7 +24,7 @@
  *   }] }
  *
  * No CORS headers on purpose: the key must stay on the caller's server, not
- * in a browser. Needs db-config.php next to this file (as collect.php does)
+ * in a browser. Needs db-config.php next to this file on the server
  * and php-backend/sql/2026-12-04-domain-api-keys.sql.
  */
 header('Content-Type: application/json; charset=utf-8');

@@ -10,7 +10,7 @@ import { formatDate } from "../../../Functions/format.js";
 import { getOrg } from "../../../Functions/storage.js";
 import "../Style.css";
 
-const CONSENT_LOG_URL = "https://apis.intastellarsolutions.com/consents/consent-log";
+const CONSENT_LOG_URL = "https://apis.intastellarsolutions.com/cmp/consent-log";
 
 /** One call to analytics/settings/api-keys; `action` is list | create | revoke. */
 async function callApiKeys(action, fields = {}) {

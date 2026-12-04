@@ -1,6 +1,6 @@
 <?php
-// Consent log API for the WordPress plugin (consents/consent-log.php) and its keys.
-load_functions("$ROOT/consents/consent-log.php", ['consentLogApiKey', 'consentLogWindow', 'consentLogChoices', 'consentLogRow']);
+// Consent log API for the WordPress plugin (cmp/consent-log.php) and its keys.
+load_functions("$ROOT/cmp/consent-log.php", ['consentLogApiKey', 'consentLogWindow', 'consentLogChoices', 'consentLogRow']);
 load_functions("$ROOT/analytics/settings/api-keys.php", ['apiKeyDisplayPrefix']);
 
 const SAMPLE_KEY = 'inta_ck_0123456789abcdef0123456789abcdef01234567';

@@ -3,7 +3,7 @@
  * POST /analytics/settings/api-keys
  *
  * Per-domain API keys for reading a site's consent log from outside the
- * dashboard (the WordPress plugin, via consents/consent-log.php).
+ * dashboard (the WordPress plugin, via cmp/consent-log.php).
  *
  * Body (JSON):
  *   organisationId int     required

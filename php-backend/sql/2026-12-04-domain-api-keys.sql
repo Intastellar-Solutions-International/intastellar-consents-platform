@@ -1,7 +1,7 @@
 -- API keys that let a site read its own consent log (WordPress plugin).
 --
 -- Run before uploading analytics/settings/api-keys.php and
--- consents/consent-log.php; both need this table. Only the SHA-256 of a key
+-- cmp/consent-log.php; both need this table. Only the SHA-256 of a key
 -- is stored: the key itself is shown once, when it's created.
 
 CREATE TABLE domain_api_keys (
