@@ -19,7 +19,10 @@ async function callApiKeys(action, fields = {}) {
         headers: API.settings.apiKeys.headers,
         body: JSON.stringify({ organisationId: getOrg()?.id, action, ...fields }),
     });
-    return readJsonResult(response, "The API key request failed.");
+    const data = await readJsonResult(response, "The API key request failed.");
+    // A 200 whose body isn't JSON (e.g. a PHP warning printed first) parses to null.
+    if (!data || typeof data !== "object") throw new Error("The server sent a response that couldn't be read. Check the server's PHP error log.");
+    return data;
 }
 
 const when = (value) => (value ? formatDate(new Date(String(value).replace(" ", "T") + "Z"), { dateStyle: "medium", timeStyle: "short" }) : "Never");

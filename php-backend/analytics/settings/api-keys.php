@@ -21,9 +21,13 @@
  *             in with Intastellar Accounts: it sends that user's token and its own
  *             domain instead of an organisationId, stores the key and drops the token.
  *
- * Needs db-config.php next to this file (see php-backend/db-config.example.php)
- * and the table from php-backend/sql/2026-12-04-domain-api-keys.sql.
+ * DB credentials come from INTA_DB_HOST/USER/PASSWORD/NAME; needs the table from
+ * php-backend/sql/2026-12-04-domain-api-keys.sql.
+ *
+ * Never turn display_errors on here: a PHP warning printed before the JSON
+ * makes the response unreadable for the dashboard.
  */
+ini_set('display_errors', '0');
 require_once __DIR__ . '/_banner-config.php';
 
 const API_KEY_PREFIX = 'inta_ck_';
@@ -48,12 +52,16 @@ function apiKeyDisplayPrefix(string $key): string
 }
 
 sendBannerCors();
+require __DIR__ . "/../../functions/Authentication.php"; // after CORS, so the preflight isn't refused
 
 $body = json_decode(file_get_contents('php://input'), true);
 $action = (string) ($body['action'] ?? '');
 
-$dbConfig = require __DIR__ . '/db-config.php';
-$db = mysqli_connect($dbConfig['host'], $dbConfig['username'], $dbConfig['password'], $dbConfig['dbname']);
+$dbHost = getenv("INTA_DB_HOST") ?: "127.0.0.1";
+$dbUser = getenv("INTA_DB_USER") ?: "";
+$dbPass = getenv("INTA_DB_PASSWORD") ?: "";
+$dbName = getenv("INTA_DB_NAME") ?: "";
+$db = mysqli_connect($dbHost, $dbUser, $dbPass, $dbName);
 if (!$db) respond(500, ['error' => 'Could not reach the database']);
 mysqli_set_charset($db, 'utf8mb4');
 
