@@ -71,8 +71,12 @@ test("shield: keys have the expected shape", () => {
     assert.ok(shield.newSecretKey().startsWith("shs_"));
 });
 
-test("shield: widget script parses", () => {
+test("shield: widget script parses and carries the badge", () => {
     assert.doesNotThrow(() => new Function(WIDGET_SCRIPT));
+    assert.ok(WIDGET_SCRIPT.includes("Protected by {name}"));
+    assert.ok(WIDGET_SCRIPT.includes('"Intastellar Shield"'));
+    // A backslash in the template literal would be silently dropped.
+    assert.ok(!WIDGET_SCRIPT.includes("\\"));
 });
 
 test("shield: domains entered in Settings are cleaned up and validated", async () => {

@@ -52,8 +52,8 @@ Keep pages short and scannable. Lead with code. Be honest about what it doesn't 
 ## Facts (use only these; don't invent options that aren't listed)
 
 ### What it is
-- Invisible spam protection for forms. Visitors see no puzzle and no checkbox, and nothing is
-  shown on the page.
+- Spam protection for forms with no puzzle and no checkbox. The only thing visitors see is a small
+  "Protected by Intastellar Shield" badge where the widget's `div` is placed.
 - **No cookies, no local storage, no tracking.** Nothing about the visitor is stored except a
   hash of their IP that changes every day (so a visitor can't be followed across days).
   Records are deleted after 30 days. All data is stored in the EU (Frankfurt).
@@ -99,6 +99,11 @@ Requests that skip the widget (bots posting straight to the form URL) have no to
 - The `div` must be **inside** the `<form>`. The widget adds two hidden inputs inside it:
   `inta-shield-response` (the token) and `inta_shield_hp` (a honeypot, hidden from people and
   screen readers).
+- It also shows a small badge there: a shield icon and "Protected by Intastellar Shield", linking
+  to intastellar.eu. The badge is translated from the page's `<html lang>` (da, de, sv, nb, nl, fr,
+  es, it, pl; English otherwise), uses the colour of the surrounding text at reduced opacity, and
+  sits in a shadow root so the site's CSS doesn't affect it. Put the `div` where the badge should
+  appear, typically just above the submit button. There is no option to hide it.
 - Attributes on `.inta-shield`:
   - `data-sitekey` (required)
   - `data-response-field`: rename the token field (default `inta-shield-response`)
@@ -225,7 +230,7 @@ needs the URL and field name changed.
   fill in forms by hand, or a determined attacker driving a real, unmodified browser slowly.
 - No WordPress plugin or form-builder integrations yet. Today it works with any site where
   you can add the script and check the token on the server.
-- No visible widget, so there's no fallback challenge for a visitor who is wrongly flagged.
+- There's no fallback challenge (no puzzle) for a visitor who is wrongly flagged.
   They'll see your server's error message. Suggest writing that message so they can contact
   you another way.
 

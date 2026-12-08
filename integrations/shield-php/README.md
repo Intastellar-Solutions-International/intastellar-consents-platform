@@ -24,8 +24,10 @@ in an environment variable `INTA_SHIELD_SECRET`.
 </form>
 ```
 
-Nothing is shown on the page. The widget adds a hidden `inta-shield-response` field and a hidden
-honeypot field (`inta_shield_hp`) inside the `div`.
+Visitors see no puzzle. Where you place the `div`, the widget shows a small "Protected by
+Intastellar Shield" badge (in the page's language, in the colour of the surrounding text). It also
+adds a hidden `inta-shield-response` field and a hidden honeypot field (`inta_shield_hp`) inside the
+`div`.
 
 If the site sends a Content-Security-Policy, allow `https://analytics.consentsmanagement.com` in
 both `script-src` and `connect-src`.

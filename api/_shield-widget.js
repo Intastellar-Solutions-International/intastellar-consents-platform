@@ -7,6 +7,10 @@
 //     <div class="inta-shield" data-sitekey="shk_…"></div>
 //   </form>
 //
+// Where the div is placed, it shows a small "Protected by Intastellar Shield"
+// badge (in a shadow root, so the site's CSS can't break it, in the page's
+// language and the surrounding text colour).
+//
 // On page load it fetches a challenge and solves it in the background. On
 // submit it sends the solution and a few signals to /api/shield-solve, puts
 // the token in a hidden "inta-shield-response" field and submits the form.
@@ -21,6 +25,47 @@ export const WIDGET_SCRIPT = `(function () {
   var FIELD = "inta-shield-response";
   var HONEYPOT = "inta_shield_hp";
   var enc = new TextEncoder();
+
+  // Working product name: change it here and in BADGE_TEXT only.
+  var PRODUCT = "Intastellar Shield";
+  var BADGE_URL = "https://www.intastellar.eu";
+  var BADGE_TEXT = {
+    en: "Protected by {name}", da: "Beskyttet af {name}", de: "Geschützt durch {name}",
+    sv: "Skyddat av {name}", nb: "Beskyttet av {name}", nl: "Beschermd door {name}",
+    fr: "Protégé par {name}", es: "Protegido por {name}", it: "Protetto da {name}",
+    pl: "Chronione przez {name}"
+  };
+  var SHIELD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V5l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>';
+
+  function badgeText() {
+    var lang = (document.documentElement.lang || navigator.language || "en").toLowerCase().slice(0, 2);
+    if (lang === "no" || lang === "nn") lang = "nb";
+    return (BADGE_TEXT[lang] || BADGE_TEXT.en).replace("{name}", PRODUCT);
+  }
+
+  function renderBadge(el) {
+    var host = document.createElement("span");
+    // Without a shadow root the badge's styles would leak into the page.
+    if (!host.attachShadow) return;
+    host.className = "inta-shield-badge";
+    var root = host.attachShadow({ mode: "open" });
+    var style = document.createElement("style");
+    style.textContent =
+      ":host{display:block!important;margin:6px 0!important}" +
+      "a{display:inline-flex;align-items:center;gap:4px;font:11px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;" +
+      "color:inherit;opacity:.7;text-decoration:none}" +
+      "a:hover,a:focus-visible{opacity:1;text-decoration:underline}" +
+      "svg{width:12px;height:12px;flex:none}";
+    var link = document.createElement("a");
+    link.href = BADGE_URL;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.innerHTML = SHIELD_ICON;
+    link.appendChild(document.createTextNode(badgeText()));
+    root.appendChild(style);
+    root.appendChild(link);
+    el.appendChild(host);
+  }
 
   function hex(buf) {
     var b = new Uint8Array(buf), s = "";
@@ -78,6 +123,7 @@ export const WIDGET_SCRIPT = `(function () {
     hp.autocomplete = "off";
     trap.appendChild(hp);
     el.appendChild(trap);
+    renderBadge(el);
 
     var interactions = 0;
     ["pointerdown", "keydown", "input", "touchstart"].forEach(function (type) {
