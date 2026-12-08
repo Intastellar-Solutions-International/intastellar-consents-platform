@@ -147,12 +147,12 @@ export const experimentsLinks = [
 //    not two different things; "Conversions" is now one link here, per
 //    the brief's own "keep in-page sub-nav only where truly needed
 //    (Conversions)" — the in-page one is the one being kept.
-/** Shield (spam protection) menu. Keys are managed by admins only. */
+/** Shield (spam protection) menu. Organisation keys are for admins; personal ones for everyone. */
 export function buildShieldLinks() {
     return [
         { name: "Overview", path: SHIELD_PATHS.overview },
         { name: "Activity", path: SHIELD_PATHS.activity },
-        { name: "Sites & keys", path: SHIELD_PATHS.sites, view: ["admin", "super-admin"] },
+        { name: "Sites & keys", path: SHIELD_PATHS.sites },
         { name: "Install", path: SHIELD_PATHS.install },
     ];
 }

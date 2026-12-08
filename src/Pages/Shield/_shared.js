@@ -4,6 +4,7 @@ import Authentication from "../../Authentication/Auth";
 import { DateRangeContext } from "../../App.js";
 import { readJsonResult, errorMessage } from "../../Functions/apiResult.js";
 import { Button } from "../../Components/ui/index.js";
+import { getOrg } from "../../Functions/storage.js";
 import { toIsoDate } from "../Analytics/_shared.js";
 import { t } from "../../i18n/index.js";
 import "../Settings/Style.css";
@@ -13,12 +14,55 @@ import "../Settings/Style.css";
  * Everything goes through api/shield-sites.js.
  */
 
-/** GET with query params, or POST a body. */
+// Whose sites the Shield pages show: the selected organisation's, or the
+// signed-in person's own ("Personal": made here without an organisation, or
+// on inta.dev with the same email). A per-browser choice, so storage
+// failures just fall back to the organisation.
+const SCOPE_KEY = "inta_shield_scope";
+const SCOPE_EVENT = "inta-shield:scope";
+
+export function getShieldScope() {
+    try { return localStorage.getItem(SCOPE_KEY) === "personal" ? "personal" : "organisation"; } catch { return "organisation"; }
+}
+
+export function useShieldScope() {
+    const [scope, setScope] = useState(getShieldScope);
+    useEffect(() => {
+        const sync = () => setScope(getShieldScope());
+        window.addEventListener(SCOPE_EVENT, sync);
+        return () => window.removeEventListener(SCOPE_EVENT, sync);
+    }, []);
+    const change = useCallback((next) => {
+        try { localStorage.setItem(SCOPE_KEY, next); } catch { /* ignore */ }
+        window.dispatchEvent(new Event(SCOPE_EVENT));
+    }, []);
+    return [scope, change];
+}
+
+/** Organisation keys are for admins; everyone manages their own. */
+export function canManageKeys(scope) {
+    return scope === "personal" || isShieldAdmin();
+}
+
+export function ScopeSelect() {
+    const [scope, setScope] = useShieldScope();
+    const orgName = getOrg()?.name;
+    return (
+        <select className="settings-subpage__select" aria-label={t("Whose sites")} value={scope} onChange={(e) => setScope(e.target.value)}>
+            <option value="organisation">{orgName || t("Organisation")}</option>
+            <option value="personal">{t("Personal")}</option>
+        </select>
+    );
+}
+
+/** GET with query params, or POST a body. Personal requests leave out the Organisation header. */
 export async function callShield({ query, body } = {}) {
     const url = query ? `${API.shieldSites.url}?${new URLSearchParams(query)}` : API.shieldSites.url;
+    const headers = { ...API.shieldSites.headers };
+    if (getShieldScope() === "personal") delete headers.Organisation;
     const response = await fetch(url, body
-        ? { method: "POST", headers: API.shieldSites.headers, body: JSON.stringify(body) }
-        : { headers: API.shieldSites.headers });
+        ? { method: "POST", headers, body: JSON.stringify(body) }
+        : { headers });
     const data = await readJsonResult(response, t("The spam protection request failed."));
     if (!data || typeof data !== "object") throw new Error(t("The server sent a response that couldn't be read."));
     return data;
@@ -62,8 +106,9 @@ export function isShieldAdmin() {
     return ["admin", "super-admin"].includes(Authentication.getCurrentOrganisationRole());
 }
 
-/** The organisation's Shield sites (with their 30-day counts). */
+/** The current scope's Shield sites (with their 30-day counts). */
 export function useShieldSites() {
+    const [scope] = useShieldScope();
     const [sites, setSites] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -75,8 +120,8 @@ export function useShieldSites() {
             .catch((err) => setError(err))
             .finally(() => setLoading(false));
     }, []);
-    useEffect(() => { reload(); }, [reload]);
-    return { sites, loading, error, reload };
+    useEffect(() => { reload(); }, [reload, scope]);
+    return { sites, loading, error, reload, scope };
 }
 
 /**

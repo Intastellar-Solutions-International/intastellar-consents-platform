@@ -1,14 +1,13 @@
 const { useState, useEffect } = React;
-const useHistory = window.ReactRouterDOM.useHistory;
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Badge, Card, EmptyState, ErrorState, KpiTile, Table } from "../../Components/ui/index.js";
 import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDate, formatNumber, formatPercent } from "../../Functions/format.js";
-import { SHIELD_PATHS } from "../../Functions/domainPathSegments.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
 import DailyChart from "./DailyChart.js";
-import { callShield, fillDays, isShieldAdmin, reasonLabel, requireView, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
+import { AddSiteCard, NewKeysCard } from "./CreateSite.js";
+import { callShield, canManageKeys, fillDays, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites } from "./_shared.js";
 
 const blockRate = (passed, blocked) => (passed + blocked ? (blocked / (passed + blocked)) * 100 : null);
 
@@ -25,10 +24,12 @@ function serverCheck(site) {
 
 export default function ShieldOverview() {
     document.title = `${t("Overview")} | ${SHIELD_NAME}`;
-    const history = useHistory();
     const { fromIso, toIso, titleProps } = useShieldRange();
-    const { sites, loading: sitesLoading } = useShieldSites();
+    const { sites, loading: sitesLoading, reload: reloadSites } = useShieldSites();
+    const [scope, setScope] = useShieldScope();
     const [siteId, setSiteId] = useState("");
+    const [created, setCreated] = useState(null); // first site's keys, shown before the dashboard
+    useEffect(() => { setSiteId(""); setCreated(null); }, [scope]);
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     const [attempt, setAttempt] = useState(0);
@@ -41,23 +42,46 @@ export default function ShieldOverview() {
             .then((d) => { if (!cancelled) setData(d); })
             .catch((err) => { if (!cancelled) setError(errorMessage(err)); });
         return () => { cancelled = true; };
-    }, [fromIso, toIso, siteId, attempt]);
+    }, [fromIso, toIso, siteId, attempt, scope]);
 
     const title = (
         <StickyPageTitle title={SHIELD_NAME} {...titleProps}
-            toolbar={sites.length > 1 ? <SiteSelect sites={sites} value={siteId} onChange={setSiteId} /> : null} />
+            toolbar={<span className="tw-inline-flex tw-gap-2">
+                <ScopeSelect />
+                {sites.length > 1 && <SiteSelect sites={sites} value={siteId} onChange={setSiteId} />}
+            </span>} />
     );
 
+    // First site just made here: its keys and install steps, then the dashboard.
+    if (created) {
+        return (
+            <div style={{ flex: 1, minWidth: 0 }}>
+                {title}
+                <div className="dashboard-content tw-pb-8">
+                    <NewKeysCard site={created.site} secretKey={created.secretKey}
+                        doneLabel={t("Go to the overview")} onDone={() => { setCreated(null); setAttempt((n) => n + 1); }} />
+                </div>
+            </div>
+        );
+    }
+
+    // First visit: name the site and its domains, get the keys, here.
     if (!sitesLoading && !sites.length) {
         return (
             <div style={{ flex: 1, minWidth: 0 }}>
                 {title}
                 <div className="dashboard-content tw-pb-8">
-                    <EmptyState icon="shield-ban" title={t("Protect your first form")}
-                        message={t("Add a site to get its keys, put the widget in the form, and check each submission on your server. Visitors see no puzzles and get no cookies.")}
-                        action={isShieldAdmin()
-                            ? { label: t("Add a site"), onClick: () => history.push(SHIELD_PATHS.sites) }
-                            : { label: t("How to install"), onClick: () => history.push(SHIELD_PATHS.install) }} />
+                    <p className="settings-subpage__intro">
+                        {t("Add a site to get its keys, put the widget in the form, and check each submission on your server. Visitors see no puzzles and get no cookies.")}
+                    </p>
+                    {canManageKeys(scope) ? (
+                        <AddSiteCard first title={t("Protect your first form")}
+                            onCreated={(c) => { setCreated(c); reloadSites(); }} />
+                    ) : (
+                        <EmptyState icon="shield-ban" title={t("No sites in this organisation yet")}
+                            message={t("An admin can add one, or switch to Personal to create your own keys.")}
+                            action={{ label: t("Switch to Personal"), onClick: () => setScope("personal") }} />
+                    )}
                 </div>
             </div>
         );
@@ -123,7 +147,10 @@ export default function ShieldOverview() {
                                     key: "site", header: t("Site"),
                                     render: (s) => (
                                         <span className="tw-grid">
-                                            <span className="tw-text-text-primary">{siteName(s)}</span>
+                                            <span className="tw-inline-flex tw-items-center tw-gap-2 tw-text-text-primary">
+                                                {siteName(s)}
+                                                {s.origin === "inta.dev" && <Badge title={t("Created on inta.dev")}>inta.dev</Badge>}
+                                            </span>
                                             <span className="tw-text-xs">{s.domains.join(", ")}</span>
                                         </span>
                                     ),

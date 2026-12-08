@@ -4,7 +4,7 @@ import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Button, Card, Tabs, TabPanel } from "../../Components/ui/index.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t, tx } from "../../i18n/index.js";
-import { siteName, useShieldSites } from "./_shared.js";
+import { ScopeSelect, siteName, useShieldSites } from "./_shared.js";
 
 const WIDGET_URL = "https://analytics.consentsmanagement.com/api/shield-widget";
 const VERIFY_URL = "https://analytics.consentsmanagement.com/api/shield-siteverify";
@@ -98,11 +98,16 @@ export default function ShieldInstall() {
     const [siteId, setSiteId] = useState("");
     const site = sites.find((s) => s.id === siteId) || sites[0];
 
-    const picker = sites.length > 1 ? (
-        <select className="settings-subpage__select" aria-label={t("Site")} value={site?.id || ""} onChange={(e) => setSiteId(e.target.value)}>
-            {sites.map((s) => <option key={s.id} value={s.id}>{siteName(s)}</option>)}
-        </select>
-    ) : null;
+    const picker = (
+        <span className="tw-inline-flex tw-gap-2">
+            <ScopeSelect />
+            {sites.length > 1 && (
+                <select className="settings-subpage__select" aria-label={t("Site")} value={site?.id || ""} onChange={(e) => setSiteId(e.target.value)}>
+                    {sites.map((s) => <option key={s.id} value={s.id}>{siteName(s)}</option>)}
+                </select>
+            )}
+        </span>
+    );
 
     return (
         <div style={{ flex: 1, minWidth: 0 }}>

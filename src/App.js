@@ -41,7 +41,6 @@ import ShieldOverview from "./Pages/Shield/Overview";
 import ShieldActivity from "./Pages/Shield/Activity";
 import ShieldSites from "./Pages/Shield/Sites";
 import ShieldInstall from "./Pages/Shield/Install";
-import { t } from "./i18n/index.js";
 import CreateUser from "./Pages/Settings/CreateUser";
 import AuthLogin from "./Login/AuthLogin";
 import Experiments from "./Pages/Experiments/Experiments";
@@ -892,11 +891,9 @@ export default function App() {
                                         <Route path="/shield/activity" exact>
                                             <ErrorBoundary><ShieldActivity /></ErrorBoundary>
                                         </Route>
+                                        {/* Open to everyone: personal keys are their own; the page keeps organisation keys to admins. */}
                                         <Route path="/shield/sites" exact>
-                                            <ErrorBoundary>
-                                                {["admin", "super-admin"].includes(Authentication.getCurrentOrganisationRole()) ? <ShieldSites />
-                                                    : <p style={{ padding: "40px", color: "var(--color-text-muted)" }}>{t("Admin access required.")}</p>}
-                                            </ErrorBoundary>
+                                            <ErrorBoundary><ShieldSites /></ErrorBoundary>
                                         </Route>
                                         <Route path="/shield/install" exact>
                                             <ErrorBoundary><ShieldInstall /></ErrorBoundary>

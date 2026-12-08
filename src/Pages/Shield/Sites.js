@@ -1,53 +1,26 @@
-const { useState } = React;
+const { useState, useEffect } = React;
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
-import { Button, Card, Table } from "../../Components/ui/index.js";
+import { Badge, Button, Card, EmptyState, Table } from "../../Components/ui/index.js";
 import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDate, formatNumber } from "../../Functions/format.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
-import { InstallSteps } from "./Install.js";
-import { callShield, CopyButton, reasonLabel, siteName, useShieldSites } from "./_shared.js";
+import { AddSiteCard, NewKeysCard } from "./CreateSite.js";
+import { callShield, canManageKeys, CopyButton, reasonLabel, ScopeSelect, siteName, useShieldScope, useShieldSites } from "./_shared.js";
 
-function CopyField({ value, label }) {
-    return (
-        <label className="tw-grid tw-gap-1 tw-text-sm">
-            <span>{label}</span>
-            <span className="tw-flex tw-gap-2 tw-items-center">
-                <input className="settings-subpage__select tw-font-mono" readOnly value={value} onFocus={(e) => e.target.select()} />
-                <CopyButton value={value} />
-            </span>
-        </label>
-    );
-}
-
-/** Admins: add sites, get their keys, change domains, rotate the secret, remove. */
+/**
+ * Add sites, get their keys, change domains, rotate the secret, remove.
+ * Organisation keys are for admins; everyone manages their personal ones.
+ */
 export default function ShieldSites() {
     document.title = `${t("Sites & keys")} | ${SHIELD_NAME}`;
     const { sites, loading, error, reload } = useShieldSites();
+    const [scope, setScope] = useShieldScope();
     const [actionError, setActionError] = useState(null);
-    const [label, setLabel] = useState("");
-    const [domains, setDomains] = useState("");
-    const [creating, setCreating] = useState(false);
-    const [createError, setCreateError] = useState(null);
     const [revealed, setRevealed] = useState(null); // { site, secretKey } — only in memory while shown
+    // Keys shown for one scope don't belong on screen in the other.
+    useEffect(() => { setRevealed(null); }, [scope]);
     const [busyId, setBusyId] = useState(null);
-
-    async function createSite(event) {
-        event.preventDefault();
-        setCreating(true);
-        setCreateError(null);
-        try {
-            const data = await callShield({ body: { action: "create", label, domains } });
-            setRevealed({ site: data.site, secretKey: data.secretKey });
-            setLabel("");
-            setDomains("");
-            await reload();
-        } catch (err) {
-            setCreateError(errorMessage(err));
-        } finally {
-            setCreating(false);
-        }
-    }
 
     async function siteAction(site, action) {
         let body = { action, id: site.id };
@@ -89,7 +62,10 @@ export default function ShieldSites() {
             key: "site", header: t("Site"),
             render: (s) => (
                 <span className="tw-grid">
-                    <span className="tw-text-text-primary">{siteName(s)}</span>
+                    <span className="tw-inline-flex tw-items-center tw-gap-2 tw-text-text-primary">
+                        {siteName(s)}
+                        {s.origin === "inta.dev" && <Badge title={t("Created on inta.dev")}>inta.dev</Badge>}
+                    </span>
                     <span className="tw-text-xs">{s.domains.join(", ")}</span>
                 </span>
             ),
@@ -143,56 +119,32 @@ export default function ShieldSites() {
 
     return (
         <div style={{ flex: 1, minWidth: 0 }}>
-            <StickyPageTitle title={t("Sites & keys")} />
+            <StickyPageTitle title={t("Sites & keys")} toolbar={<ScopeSelect />} />
             <div className="dashboard-content tw-pb-8">
                 <p className="settings-subpage__intro">
                     {t("Stops spam bots on your website's forms. Visitors see no puzzles and get no cookies: their browser does a small calculation while they fill in the form, and your server checks the result. Each site gets a public site key for the page and a secret key for the server.")}
                 </p>
 
-                <Card title={t("Add a site")} className="tw-mb-5">
-                    <form onSubmit={createSite} className="tw-grid tw-gap-3 sm:tw-grid-cols-[1fr_2fr_auto] tw-items-end">
-                        <label className="tw-grid tw-gap-1 tw-text-sm">
-                            <span>{t("Name")}</span>
-                            <input className="settings-subpage__select" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} placeholder={t("e.g. Contact form")} />
-                        </label>
-                        <label className="tw-grid tw-gap-1 tw-text-sm">
-                            <span>{t("Domains")}</span>
-                            <input className="settings-subpage__select" value={domains} onChange={(e) => setDomains(e.target.value)} placeholder={t("example.com, staging.example.com")} required />
-                        </label>
-                        <Button type="submit" variant="primary" icon="plus" loading={creating} disabled={!domains.trim()}>{t("Create keys")}</Button>
-                    </form>
-                    <p className="tw-text-xs tw-mt-2 tw-mb-0">{t("A domain also covers its subdomains. Add localhost to test on your own computer.")}</p>
-                    {createError && <p role="alert" className="settings-subpage__status settings-subpage__status--error tw-mt-3 tw-mb-0">{createError}</p>}
-                </Card>
-
-                {revealed && (
-                    <Card title={t("Keys for {site}", { site: siteName(revealed.site) })} className="tw-mb-5">
-                        <div role="status" className="tw-grid tw-gap-4">
-                            <p className="tw-m-0">{t("Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.")}</p>
-                            <div className="tw-grid tw-gap-3 md:tw-grid-cols-2">
-                                <CopyField label={t("Site key (public)")} value={revealed.site.siteKey} />
-                                <CopyField label={t("Secret key")} value={revealed.secretKey} />
-                            </div>
-                            <InstallSteps siteKey={revealed.site.siteKey} />
-                            <div>
-                                <Button size="sm" onClick={() => setRevealed(null)}>{t("Done")}</Button>
-                            </div>
-                        </div>
+                {!canManageKeys(scope) ? (
+                    <EmptyState icon="shield-ban" title={t("Organisation keys are managed by admins")}
+                        message={t("Switch to Personal to create and manage your own keys.")}
+                        action={{ label: t("Switch to Personal"), onClick: () => setScope("personal") }} />
+                ) : <>
+                    <AddSiteCard first={!loading && !sites.length} onCreated={(created) => { setRevealed(created); reload(); }} />
+                    {revealed && <NewKeysCard site={revealed.site} secretKey={revealed.secretKey} onDone={() => setRevealed(null)} />}
+                    {actionError && <p role="alert" className="settings-subpage__status settings-subpage__status--error tw-mb-3">{actionError}</p>}
+                    <Card title={t("Sites")} padding="none">
+                        <Table
+                            caption={t("Sites with spam protection")}
+                            columns={columns}
+                            rows={sites}
+                            getRowKey={(s) => s.id}
+                            loading={loading && !sites.length}
+                            error={error ? { title: t("Couldn't load the sites"), message: errorMessage(error), onRetry: reload } : null}
+                            empty={{ title: t("No sites yet"), message: t("Add one above to get its keys.") }}
+                        />
                     </Card>
-                )}
-
-                {actionError && <p role="alert" className="settings-subpage__status settings-subpage__status--error tw-mb-3">{actionError}</p>}
-                <Card title={t("Sites")} padding="none">
-                    <Table
-                        caption={t("Sites with spam protection")}
-                        columns={columns}
-                        rows={sites}
-                        getRowKey={(s) => s.id}
-                        loading={loading && !sites.length}
-                        error={error ? { title: t("Couldn't load the sites"), message: errorMessage(error), onRetry: reload } : null}
-                        empty={{ title: t("No sites yet"), message: t("Add one above to get its keys.") }}
-                    />
-                </Card>
+                </>}
             </div>
         </div>
     );

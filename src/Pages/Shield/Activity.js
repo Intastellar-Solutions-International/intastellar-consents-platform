@@ -5,7 +5,7 @@ import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDateTime } from "../../Functions/format.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
-import { callShield, reasonLabel, requireView, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
+import { callShield, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites } from "./_shared.js";
 
 /**
  * Every submission a site's server checked, newest first. Blocked ones can be
@@ -16,6 +16,7 @@ export default function ShieldActivity() {
     document.title = `${t("Activity")} | ${SHIELD_NAME}`;
     const { fromIso, toIso, titleProps } = useShieldRange();
     const { sites } = useShieldSites();
+    const [scope] = useShieldScope();
     const [siteId, setSiteId] = useState("");
     const [outcome, setOutcome] = useState("");
     const [page, setPage] = useState(0);
@@ -38,7 +39,8 @@ export default function ShieldActivity() {
         }
     }
 
-    useEffect(() => { setPage(0); }, [fromIso, toIso, siteId, outcome]);
+    useEffect(() => { setPage(0); }, [fromIso, toIso, siteId, outcome, scope]);
+    useEffect(() => { setSiteId(""); }, [scope]);
 
     useEffect(() => {
         let cancelled = false;
@@ -52,11 +54,12 @@ export default function ShieldActivity() {
             .then((d) => { if (!cancelled) setData(d); })
             .catch((err) => { if (!cancelled) setError(errorMessage(err)); });
         return () => { cancelled = true; };
-    }, [fromIso, toIso, siteId, outcome, page, attempt]);
+    }, [fromIso, toIso, siteId, outcome, page, attempt, scope]);
 
     const byId = new Map(sites.map((s) => [s.id, s]));
     const toolbar = (
         <span className="tw-inline-flex tw-gap-2">
+            <ScopeSelect />
             {sites.length > 1 && <SiteSelect sites={sites} value={siteId} onChange={setSiteId} />}
             <select className="settings-subpage__select" aria-label={t("Result")} value={outcome} onChange={(e) => setOutcome(e.target.value)}>
                 <option value="">{t("All results")}</option>

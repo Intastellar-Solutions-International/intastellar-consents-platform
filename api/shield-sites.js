@@ -78,9 +78,20 @@ function scopeFor(member) {
         return { organisationId: member.organisationId, ownerKey: null, value: member.organisationId,
             cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id = $${n}` };
     }
-    const ownerKey = member.ownerKey || `account:${member.email.toLowerCase()}`;
-    return { organisationId: null, ownerKey, value: ownerKey,
-        cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id IS NULL AND ${a ? a + "." : ""}owner_key = $${n}` };
+    if (member.ownerKey) {
+        return { organisationId: null, ownerKey: member.ownerKey, value: member.ownerKey,
+            cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id IS NULL AND ${a ? a + "." : ""}owner_key = $${n}` };
+    }
+    // An Intastellar sign-in also sees the inta.dev workspace with the same
+    // email: both emails are verified, so it's the same person. One way only:
+    // inta.dev's portal key never reaches "account:" sites.
+    const email = member.email.toLowerCase();
+    return { organisationId: null, ownerKey: `account:${email}`, value: email,
+        cond: (n, a = "s") => {
+            const c = a ? a + "." : "";
+            return `${c}organisation_id IS NULL AND (${c}owner_key = 'account:' || $${n}
+                OR (${c}owner_key LIKE 'portal:%' AND lower(${c}owner_email) = $${n}))`;
+        } };
 }
 
 // A personal workspace can hold this many sites; organisations aren't capped.
@@ -115,6 +126,8 @@ const toSite = (r) => ({
     siteKey: r.site_key,
     secretPrefix: r.secret_prefix,
     secretViewable: Boolean(r.secret_enc),
+    // Where the site was created: "platform" or "inta.dev".
+    origin: String(r.owner_key || "").startsWith("portal:") ? "inta.dev" : "platform",
     createdAt: r.created_at,
     last30: { passed: r.passed || 0, blocked: r.blocked || 0, reasons: r.reasons || {} },
 });
@@ -175,7 +188,7 @@ async function overview(db, scope, range, siteId) {
                ${where} AND e.kind = 'verify' AND NOT e.success
               GROUP BY 1 ORDER BY 2 DESC`, params),
         db.query(
-            `SELECT s.id, s.label, s.domains,
+            `SELECT s.id, s.label, s.domains, s.owner_key,
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.success)::int AS passed,
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND NOT e.success)::int AS blocked,
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.not_spam_at IS NOT NULL)::int AS not_spam,
@@ -190,6 +203,7 @@ async function overview(db, scope, range, siteId) {
 
     const sites = perSite.rows.map((r) => ({
         id: String(r.id), label: r.label, domains: r.domains,
+        origin: String(r.owner_key || "").startsWith("portal:") ? "inta.dev" : "platform",
         passed: r.passed, blocked: r.blocked, notSpam: r.not_spam, tokens: r.tokens, lastVerifiedAt: r.last_verified_at,
     }));
     const passed = sites.reduce((n, s) => n + s.passed, 0);
