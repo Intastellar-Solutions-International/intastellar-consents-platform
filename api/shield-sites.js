@@ -1,6 +1,6 @@
 import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
-import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex } from "./_shield.js";
+import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret } from "./_shield.js";
 
 /**
  * /api/shield-sites — an organisation's Shield (spam protection) sites.
@@ -10,9 +10,10 @@ import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex } from "./_shie
  *      → { totals, daily: [{ date, passed, blocked }], reasons: [{ reason, count }], sites: [...] }
  * GET ?view=activity[&site=<id>][&outcome=passed|blocked][&from=&to=][&offset=]
  *      → { rows: [{ at, siteId, success, score, reasons, hostname }], total, limit, offset }
- * POST { action: "create", label, domains }     → { site, secretKey }   (secret shown once)
+ * POST { action: "create", label, domains }     → { site, secretKey }
  * POST { action: "update", id, label, domains } → { site }
  * POST { action: "rotate", id }                 → { site, secretKey }
+ * POST { action: "reveal", id }                 → { site, secretKey }   (409 for sites created before secrets were kept)
  * POST { action: "revoke", id }                 → { ok }
  *
  * Domains needn't be CMP domains: Shield is its own product, and a key only
@@ -62,6 +63,7 @@ const toSite = (r) => ({
     domains: r.domains,
     siteKey: r.site_key,
     secretPrefix: r.secret_prefix,
+    secretViewable: Boolean(r.secret_enc),
     createdAt: r.created_at,
     last30: { passed: r.passed || 0, blocked: r.blocked || 0, reasons: r.reasons || {} },
 });
@@ -207,9 +209,9 @@ export default async function handler(req, res) {
         if (parsed.error) return res.status(400).json({ error: parsed.error });
         const secretKey = newSecretKey();
         const { rows } = await db.query(
-            `INSERT INTO shield_sites (organisation_id, label, domains, site_key, secret_hash, secret_prefix)
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-            [organisationId, cleanLabel(body.label), parsed.domains, newSiteKey(), sha256Hex(secretKey), secretKey.slice(0, 12)]
+            `INSERT INTO shield_sites (organisation_id, label, domains, site_key, secret_hash, secret_prefix, secret_enc)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+            [organisationId, cleanLabel(body.label), parsed.domains, newSiteKey(), sha256Hex(secretKey), secretKey.slice(0, 12), encryptSecret(secretKey)]
         );
         return res.status(200).json({ site: toSite(rows[0]), secretKey });
     }
@@ -230,10 +232,19 @@ export default async function handler(req, res) {
     if (body.action === "rotate") {
         const secretKey = newSecretKey();
         const { rows } = await db.query(
-            `UPDATE shield_sites SET secret_hash = $3, secret_prefix = $4 WHERE ${own} RETURNING *`,
-            [body.id, organisationId, sha256Hex(secretKey), secretKey.slice(0, 12)]
+            `UPDATE shield_sites SET secret_hash = $3, secret_prefix = $4, secret_enc = $5 WHERE ${own} RETURNING *`,
+            [body.id, organisationId, sha256Hex(secretKey), secretKey.slice(0, 12), encryptSecret(secretKey)]
         );
         return rows[0] ? res.status(200).json({ site: toSite(rows[0]), secretKey }) : res.status(404).json({ error: "Site not found" });
+    }
+
+    if (body.action === "reveal") {
+        const { rows } = await db.query(`SELECT * FROM shield_sites WHERE ${own}`, [body.id, organisationId]);
+        if (!rows[0]) return res.status(404).json({ error: "Site not found" });
+        const secretKey = decryptSecret(rows[0].secret_enc);
+        // Only a hash exists for sites created before secrets were kept: a new secret makes it viewable.
+        if (!secretKey) return res.status(409).json({ error: "This site's secret key was created before keys could be shown again. Create a new secret to see it here." });
+        return res.status(200).json({ site: toSite(rows[0]), secretKey });
     }
 
     if (body.action === "revoke") {

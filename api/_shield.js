@@ -176,6 +176,33 @@ export function newSiteKey() {
     return "shk_" + crypto.randomBytes(16).toString("hex");
 }
 
+// Secret keys are stored twice: as SHA-256 for siteverify's lookup, and
+// encrypted (AES-256-GCM, key derived from SHIELD_SECRET) so the platform
+// can show them again. Sites created before this only have the hash.
+function secretCipherKey() {
+    return crypto.createHash("sha256").update(`shield-secret-key|${secret()}`).digest();
+}
+
+export function encryptSecret(plain) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", secretCipherKey(), iv);
+    const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+    return `v1.${b64url(iv)}.${b64url(cipher.getAuthTag())}.${b64url(data)}`;
+}
+
+/** Null when missing, tampered with, or encrypted under another SHIELD_SECRET. */
+export function decryptSecret(stored) {
+    const parts = String(stored || "").split(".");
+    if (parts.length !== 4 || parts[0] !== "v1") return null;
+    try {
+        const decipher = crypto.createDecipheriv("aes-256-gcm", secretCipherKey(), fromB64url(parts[1]));
+        decipher.setAuthTag(fromB64url(parts[2]));
+        return Buffer.concat([decipher.update(fromB64url(parts[3])), decipher.final()]).toString("utf8");
+    } catch {
+        return null;
+    }
+}
+
 export function newSecretKey() {
     return "shs_" + crypto.randomBytes(24).toString("hex");
 }
@@ -216,6 +243,7 @@ export async function ensureShieldTables(db) {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     `);
+    await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS secret_enc TEXT`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_ip ON shield_events (ip_hash, created_at DESC) WHERE ip_hash IS NOT NULL`);
     ready = true;
