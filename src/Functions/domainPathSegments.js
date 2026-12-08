@@ -358,13 +358,28 @@ export function navigateWithDomain(history, platformId, domainUnicode, pathname)
 
 /** Which dashboard mode a pathname currently belongs to. */
 export function detectDashboardMode(pathname) {
-    return String(pathname || "").indexOf("/analytics") === 0 ? "analytics" : "cmp";
+    const p = String(pathname || "");
+    if (p.indexOf("/analytics") === 0) return "analytics";
+    if (/^\/shield(\/|$)/.test(p)) return "shield";
+    return "cmp";
 }
 
-/** Path for a dashboard mode ("cmp" | "analytics") at the given domain. */
+// Shield (spam protection, working name) covers the organisation's own
+// list of sites rather than CMP domains, so its paths carry no domain.
+export const SHIELD_PATHS = {
+    overview: "/shield",
+    activity: "/shield/activity",
+    sites: "/shield/sites",
+    install: "/shield/install",
+};
+
+/** Path for a dashboard mode ("cmp" | "analytics" | "shield") at the given domain. */
 export function modePath(mode, platformId, domainUnicode) {
     if (mode === "analytics") {
         return analyticsPath(domainUnicode);
+    }
+    if (mode === "shield") {
+        return SHIELD_PATHS.overview;
     }
     return dashboardPath(platformId, domainUnicode);
 }

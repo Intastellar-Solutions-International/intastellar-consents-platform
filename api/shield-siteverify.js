@@ -23,12 +23,18 @@ export default async function handler(req, res) {
     const bearer = String(req.headers.authorization || "").match(/^Bearer\s+(shs_\S+)$/i);
     const secret = body.secret || (bearer && bearer[1]);
     if (!secret) return fail(res, 400, ["missing-input-secret"]);
-    if (!body.response) return fail(res, 200, ["missing-input-response"]);
 
     const db = getPool();
     await ensureShieldTables(db);
     const site = await siteBySecret(db, String(secret));
     if (!site) return fail(res, 401, ["invalid-input-secret"]);
+
+    // Logged so the dashboard counts it: a form posted without the widget's
+    // token is the most common kind of spam.
+    if (!body.response) {
+        await logEvent(db, { siteId: site.id, kind: "verify", success: false, reasons: ["missing-input-response"] });
+        return fail(res, 200, ["missing-input-response"]);
+    }
 
     const token = unsign(String(body.response), "t");
     if (!token || token.s !== site.id) {

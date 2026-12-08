@@ -15,7 +15,7 @@ import {
     analyticsReportsPath, analyticsReportBuilderPath,
     analyticsPerformancePath, analyticsPageWeightPath, analyticsDigestPath, analyticsGettingStartedPath,
     analyticsEventDebuggerPath, analyticsAudiencesPath,
-    dashboardPath, reportsPath,
+    dashboardPath, reportsPath, SHIELD_PATHS,
 } from "../../../Functions/domainPathSegments.js";
 
 export const reportsLinks = [
@@ -91,11 +91,6 @@ export const reportsLinks = [
         view: ["admin", "super-admin"],
     },
     {
-        name: "Spam protection",
-        path: "/settings/spam-protection",
-        view: ["admin", "super-admin"],
-    },
-    {
         name: "Blacklist IP",
         path: "/settings/blacklist-ip",
         view: ["admin", "super-admin", "manager"]
@@ -152,6 +147,16 @@ export const experimentsLinks = [
 //    not two different things; "Conversions" is now one link here, per
 //    the brief's own "keep in-page sub-nav only where truly needed
 //    (Conversions)" — the in-page one is the one being kept.
+/** Shield (spam protection) menu. Keys are managed by admins only. */
+export function buildShieldLinks() {
+    return [
+        { name: "Overview", path: SHIELD_PATHS.overview },
+        { name: "Activity", path: SHIELD_PATHS.activity },
+        { name: "Sites & keys", path: SHIELD_PATHS.sites, view: ["admin", "super-admin"] },
+        { name: "Install", path: SHIELD_PATHS.install },
+    ];
+}
+
 export function buildAnalyticsLinks(domain) {
     return [
         {

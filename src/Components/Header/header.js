@@ -426,10 +426,10 @@ export default function Header(props) {
                     <section className="logo-selector-container">
                         <section className="logo_container">
                             <button className="menu" aria-label={t("Toggle navigation")}
-                                aria-controls={dashboardMode === "analytics" ? "ia-analytics-sidebar" : undefined}
+                                aria-controls={dashboardMode !== "cmp" ? "ia-analytics-sidebar" : undefined}
                                 onClick={() => {
-                                    // Analytics has its own drawer (AnalyticsSidebar listens for this in both shells)
-                                    if (newShell || dashboardMode === "analytics") window.dispatchEvent(new Event("shell:toggle-rail"));
+                                    // Analytics and Shield have their own drawer (AnalyticsSidebar listens for this in both shells)
+                                    if (newShell || dashboardMode !== "cmp") window.dispatchEvent(new Event("shell:toggle-rail"));
                                     else document.querySelector(".navOverlay")?.classList.toggle("expand");
                                 }}>
                                 <div className="menu-bar"></div>
@@ -478,7 +478,7 @@ export default function Header(props) {
                         <div className="shell-topbar-tools">
                             {/* StickyPageTitle renders the page's date range in here. */}
                             <div id="shell-daterange-slot" className="shell-topbar-date" />
-                            {dashboardMode !== "analytics" && <DomainHealthPill />}
+                            {dashboardMode === "cmp" && <DomainHealthPill />}
                         </div>
                     )}
                     <div className="flex profileImage" style={{ gap: "12px" }}>

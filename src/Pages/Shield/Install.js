@@ -1,0 +1,128 @@
+const { useState } = React;
+import API from "../../API/api.js";
+import StickyPageTitle from "../../Components/Header/Sticky/index.js";
+import { Button, Card, Tabs, TabPanel } from "../../Components/ui/index.js";
+import { t, tx } from "../../i18n/index.js";
+import { siteName, useShieldSites } from "./_shared.js";
+
+const WIDGET_URL = "https://analytics.consentsmanagement.com/api/shield-widget";
+const VERIFY_URL = "https://analytics.consentsmanagement.com/api/shield-siteverify";
+
+const formSnippet = (siteKey) => `<script src="${WIDGET_URL}" async defer></script>
+
+<form method="post" action="/contact.php">
+  …
+  <div class="inta-shield" data-sitekey="${siteKey}"></div>
+  <button type="submit">Send</button>
+</form>`;
+
+const PHP_SNIPPET = `require __DIR__ . '/IntaShield.php';
+
+$check = IntaShield::verify(getenv('INTA_SHIELD_SECRET'));
+if (!$check['success']) {
+    http_response_code(400);
+    exit('Your message could not be sent. Please try again.');
+}`;
+
+// For backends that don't use IntaShield.php: the same call it makes.
+const API_SNIPPET = `POST ${VERIFY_URL}
+Authorization: Bearer shs_…
+Content-Type: application/json
+
+{ "response": "<the form's inta-shield-response field>" }
+
+→ { "success": true, "challenge_ts": "2026-12-08T09:30:00.000Z",
+    "hostname": "www.example.com", "score": 1, "reasons": [],
+    "error-codes": [] }`;
+
+const CURL_SNIPPET = `curl -X POST ${VERIFY_URL} \\
+  -H "Authorization: Bearer $INTA_SHIELD_SECRET" \\
+  -d "response=$TOKEN"`;
+
+const JS_SNIPPET = `<div class="inta-shield" data-sitekey="shk_…" data-mode="manual"></div>
+
+const token = await IntaShield.execute(form);   // also fills the hidden field
+await fetch('/contact.php', { method: 'POST', body: new FormData(form) });`;
+
+const ERROR_CODES = [
+    ["missing-input-secret", "No secret key sent."],
+    ["invalid-input-secret", "The secret key is wrong or the site was removed."],
+    ["missing-input-response", "The form arrived without a token: usually a bot posting directly."],
+    ["invalid-input-response", "The token is malformed or belongs to another site."],
+    ["timeout-or-duplicate", "The token is older than 5 minutes or was already verified."],
+    ["low-score", "Looks like spam; see reasons."],
+];
+
+const Code = ({ children }) => <pre className="tw-m-0 tw-whitespace-pre-wrap tw-break-all tw-text-xs">{children}</pre>;
+
+/** The two install steps for one site key: widget in the page, check on the server. */
+export function InstallSteps({ siteKey }) {
+    const [server, setServer] = useState("php");
+    return (
+        <div className="tw-grid tw-gap-4 md:tw-grid-cols-2">
+            <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
+                <span className="tw-font-semibold tw-text-text-primary">{t("1. In the page with the form")}</span>
+                <Code>{formSnippet(siteKey)}</Code>
+                <p className="tw-m-0 tw-text-xs">{t("Nothing is shown on the page. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.")}</p>
+            </div>
+            <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
+                <span className="tw-font-semibold tw-text-text-primary">{t("2. On your server, before you accept the submission")}</span>
+                <Tabs idPrefix="shield-server" label={t("Server check")} value={server} onChange={setServer}
+                    tabs={[{ id: "php", label: t("PHP library") }, { id: "api", label: t("API (any language)") }]} />
+                <TabPanel idPrefix="shield-server" id="php" active={server === "php"}>
+                    <div className="tw-grid tw-gap-2">
+                        <Code>{PHP_SNIPPET}</Code>
+                        <span><Button size="sm" icon="download" href={API.shieldPhp}>{t("Download IntaShield.php")}</Button></span>
+                        <p className="tw-m-0 tw-text-xs">{t("One file, PHP 7.0 or newer, no dependencies. If our service can't be reached it lets the submission through, so an outage never costs a lead; pass false as the third argument to reject instead.")}</p>
+                    </div>
+                </TabPanel>
+                <TabPanel idPrefix="shield-server" id="api" active={server === "api"}>
+                    <div className="tw-grid tw-gap-2">
+                        <Code>{API_SNIPPET}</Code>
+                        <Code>{CURL_SNIPPET}</Code>
+                        <p className="tw-m-0 tw-text-xs">{tx("Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.", { success: <code>success</code>, secret: <code>secret</code> })}</p>
+                    </div>
+                </TabPanel>
+            </div>
+        </div>
+    );
+}
+
+export default function ShieldInstall() {
+    document.title = `${t("Install")} | ${t("Spam protection")} | Intastellar Consents`;
+    const { sites } = useShieldSites();
+    const [siteId, setSiteId] = useState("");
+    const site = sites.find((s) => s.id === siteId) || sites[0];
+
+    const picker = sites.length > 1 ? (
+        <select className="settings-subpage__select" aria-label={t("Site")} value={site?.id || ""} onChange={(e) => setSiteId(e.target.value)}>
+            {sites.map((s) => <option key={s.id} value={s.id}>{siteName(s)}</option>)}
+        </select>
+    ) : null;
+
+    return (
+        <div style={{ flex: 1, minWidth: 0 }}>
+            <StickyPageTitle title={t("Install")} toolbar={picker} />
+            <div className="dashboard-content tw-pb-8">
+                <p className="settings-subpage__intro">
+                    {t("The widget solves a small calculation in the visitor's browser while they fill in the form and adds a single-use token to it. Your server sends that token to us and accepts the submission only if it passes. Forms posted without the widget, by bots that skip the page, have no token and fail.")}
+                </p>
+
+                <Card title={site ? t("Keys for {site}", { site: siteName(site) }) : t("Add a site first")} className="tw-mb-5">
+                    <InstallSteps siteKey={site?.siteKey || "shk_YOUR_SITE_KEY"} />
+                </Card>
+
+                <div className="tw-grid tw-gap-4 lg:tw-grid-cols-2">
+                    <Card title={t("Forms sent with JavaScript")} description={t("For forms submitted with fetch or XHR: the widget doesn't hook the submit, you ask for a token yourself. Each token works once.")}>
+                        <Code>{JS_SNIPPET}</Code>
+                    </Card>
+                    <Card title={t("Error codes")} description={t("In the error-codes field of the verify response.")}>
+                        <ul className="tw-m-0 tw-pl-4 tw-grid tw-gap-1 tw-text-sm">
+                            {ERROR_CODES.map(([code, text]) => <li key={code}><code>{code}</code>: {t(text)}</li>)}
+                        </ul>
+                    </Card>
+                </div>
+            </div>
+        </div>
+    );
+}

@@ -37,7 +37,8 @@ export default function Nav() {
     // Analytics mode, shown on every page including Overview (which
     // previously had neither the sidebar nor any labeled nav at all, only
     // this rail plus the now also-removed Overview-only tab strip).
-    if (mode === "analytics") {
+    // Shield (spam protection) has the same grouped sidebar.
+    if (mode !== "cmp") {
         return null;
     }
 

@@ -6,6 +6,10 @@ import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex } from "./_shie
  * /api/shield-sites — an organisation's Shield (spam protection) sites.
  *
  * GET  → { sites: [{ id, label, domains, siteKey, secretPrefix, createdAt, last30: { passed, blocked, reasons } }] }
+ * GET ?view=overview&from=YYYY-MM-DD&to=YYYY-MM-DD[&site=<id>]
+ *      → { totals, daily: [{ date, passed, blocked }], reasons: [{ reason, count }], sites: [...] }
+ * GET ?view=activity[&site=<id>][&outcome=passed|blocked][&from=&to=][&offset=]
+ *      → { rows: [{ at, siteId, success, score, reasons, hostname }], total, limit, offset }
  * POST { action: "create", label, domains }     → { site, secretKey }   (secret shown once)
  * POST { action: "update", id, label, domains } → { site }
  * POST { action: "rotate", id }                 → { site, secretKey }
@@ -82,6 +86,97 @@ async function listSites(db, organisationId) {
     return rows.map(toSite);
 }
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ACTIVITY_LIMIT = 50;
+
+/** From/to as inclusive UTC days; defaults to the last 30. Null when malformed or over a year. */
+export function dayRange(query, now = new Date()) {
+    const to = ISO_DAY.test(query.to || "") ? query.to : now.toISOString().slice(0, 10);
+    const from = ISO_DAY.test(query.from || "") ? query.from
+        : new Date(Date.parse(to) - 29 * 86400000).toISOString().slice(0, 10);
+    const days = (Date.parse(to) - Date.parse(from)) / 86400000;
+    if (!Number.isFinite(days) || days < 0 || days > 366) return null;
+    return { from, to };
+}
+
+// Only verify events count as submissions: "solve" is the widget getting a
+// token, which may never reach the site's server (a person who gives up, or
+// a site whose backend doesn't check yet — that's what `tokens` shows).
+async function overview(db, organisationId, range, siteId) {
+    const params = [organisationId, range.from, range.to];
+    let siteFilter = "";
+    if (siteId) { params.push(siteId); siteFilter = `AND s.id = $4`; }
+    const from = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id`;
+    const where = `WHERE s.organisation_id = $1 AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date ${siteFilter}`;
+
+    const [daily, reasons, perSite] = await Promise.all([
+        db.query(
+            `SELECT to_char(e.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date,
+                    COUNT(*) FILTER (WHERE e.success)::int AS passed,
+                    COUNT(*) FILTER (WHERE NOT e.success)::int AS blocked
+               ${from} ${where} AND e.kind = 'verify' GROUP BY 1 ORDER BY 1`, params),
+        db.query(
+            `SELECT r AS reason, COUNT(*)::int AS count
+               ${from} CROSS JOIN LATERAL unnest(e.reasons) AS r
+               ${where} AND e.kind = 'verify' AND NOT e.success
+              GROUP BY 1 ORDER BY 2 DESC`, params),
+        db.query(
+            `SELECT s.id, s.label, s.domains,
+                    COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.success)::int AS passed,
+                    COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND NOT e.success)::int AS blocked,
+                    COUNT(e.id) FILTER (WHERE e.kind = 'solve')::int AS tokens,
+                    (SELECT MAX(v.created_at) FROM shield_events v WHERE v.site_id = s.id AND v.kind = 'verify') AS last_verified_at
+               FROM shield_sites s
+               LEFT JOIN shield_events e ON e.site_id = s.id
+                    AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date
+              WHERE s.organisation_id = $1 AND s.revoked_at IS NULL ${siteFilter}
+              GROUP BY s.id ORDER BY s.created_at DESC`, params),
+    ]);
+
+    const sites = perSite.rows.map((r) => ({
+        id: String(r.id), label: r.label, domains: r.domains,
+        passed: r.passed, blocked: r.blocked, tokens: r.tokens, lastVerifiedAt: r.last_verified_at,
+    }));
+    const passed = sites.reduce((n, s) => n + s.passed, 0);
+    const blocked = sites.reduce((n, s) => n + s.blocked, 0);
+    return {
+        range,
+        totals: { checked: passed + blocked, passed, blocked, tokens: sites.reduce((n, s) => n + s.tokens, 0) },
+        daily: daily.rows,
+        reasons: reasons.rows,
+        sites,
+    };
+}
+
+async function activity(db, organisationId, query) {
+    const params = [organisationId];
+    const where = [`s.organisation_id = $1`, `e.kind = 'verify'`];
+    if (validId(query.site)) { params.push(query.site); where.push(`s.id = $${params.length}`); }
+    if (query.outcome === "passed") where.push(`e.success`);
+    if (query.outcome === "blocked") where.push(`NOT e.success`);
+    const range = (query.from || query.to) ? dayRange(query) : null;
+    if (range) {
+        params.push(range.from, range.to);
+        where.push(`(e.created_at AT TIME ZONE 'UTC')::date BETWEEN $${params.length - 1}::date AND $${params.length}::date`);
+    }
+    const offset = Math.max(0, Math.min(10_000, parseInt(query.offset, 10) || 0));
+    const sql = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id WHERE ${where.join(" AND ")}`;
+    const [rows, total] = await Promise.all([
+        db.query(`SELECT e.created_at, e.site_id, e.success, e.score, e.reasons, e.hostname ${sql}
+                  ORDER BY e.created_at DESC LIMIT ${ACTIVITY_LIMIT} OFFSET ${offset}`, params),
+        db.query(`SELECT COUNT(*)::int AS n ${sql}`, params),
+    ]);
+    return {
+        rows: rows.rows.map((r) => ({
+            at: r.created_at, siteId: String(r.site_id), success: r.success,
+            score: r.score, reasons: r.reasons, hostname: r.hostname,
+        })),
+        total: total.rows[0].n,
+        limit: ACTIVITY_LIMIT,
+        offset,
+    };
+}
+
 export default async function handler(req, res) {
     setCors(req, res);
     if (req.method === "OPTIONS") return res.status(204).end();
@@ -93,7 +188,16 @@ export default async function handler(req, res) {
     const db = getPool();
     await ensureShieldTables(db);
 
-    if (req.method === "GET") return res.status(200).json({ sites: await listSites(db, organisationId) });
+    if (req.method === "GET") {
+        const q = req.query || {};
+        if (q.view === "overview") {
+            const range = dayRange(q);
+            if (!range) return res.status(400).json({ error: "Invalid date range" });
+            return res.status(200).json(await overview(db, organisationId, range, validId(q.site) ? q.site : null));
+        }
+        if (q.view === "activity") return res.status(200).json(await activity(db, organisationId, q));
+        return res.status(200).json({ sites: await listSites(db, organisationId) });
+    }
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
     const body = req.body && typeof req.body === "object" ? req.body : {};

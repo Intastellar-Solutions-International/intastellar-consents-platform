@@ -37,7 +37,10 @@ import SubscriptionPlans from "./Components/SubscriptionPlans";
 import Compare from "./Pages/Reports/Compare";
 import BlacklistIp from "./Pages/Settings/BlacklistIp";
 import ApiKeys from "./Pages/Settings/ApiKeys";
-import SpamProtection from "./Pages/Settings/SpamProtection";
+import ShieldOverview from "./Pages/Shield/Overview";
+import ShieldActivity from "./Pages/Shield/Activity";
+import ShieldSites from "./Pages/Shield/Sites";
+import ShieldInstall from "./Pages/Shield/Install";
 import { t } from "./i18n/index.js";
 import CreateUser from "./Pages/Settings/CreateUser";
 import AuthLogin from "./Login/AuthLogin";
@@ -879,11 +882,24 @@ export default function App() {
                                                     : <p style={{ padding: "40px", color: "var(--color-text-muted)" }}>Admin access required.</p>}
                                             </ErrorBoundary>
                                         </Route>
+                                        {/* Shield (spam protection, working name) — its own product in the shell. */}
                                         <Route path="/settings/spam-protection">
+                                            <Redirect to="/shield/sites" />
+                                        </Route>
+                                        <Route path="/shield" exact>
+                                            <ErrorBoundary><ShieldOverview /></ErrorBoundary>
+                                        </Route>
+                                        <Route path="/shield/activity" exact>
+                                            <ErrorBoundary><ShieldActivity /></ErrorBoundary>
+                                        </Route>
+                                        <Route path="/shield/sites" exact>
                                             <ErrorBoundary>
-                                                {["admin", "super-admin"].includes(Authentication.getCurrentOrganisationRole()) ? <SpamProtection />
+                                                {["admin", "super-admin"].includes(Authentication.getCurrentOrganisationRole()) ? <ShieldSites />
                                                     : <p style={{ padding: "40px", color: "var(--color-text-muted)" }}>{t("Admin access required.")}</p>}
                                             </ErrorBoundary>
+                                        </Route>
+                                        <Route path="/shield/install" exact>
+                                            <ErrorBoundary><ShieldInstall /></ErrorBoundary>
                                         </Route>
                                         <Route path="/settings/team-insights">
                                             <ErrorBoundary>

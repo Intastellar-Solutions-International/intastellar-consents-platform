@@ -83,3 +83,13 @@ test("shield: domains entered in Settings are cleaned up and validated", async (
     assert.ok(parseDomains("not a domain").error);
     assert.ok(parseDomains(Array.from({ length: 11 }, (_, i) => `d${i}.com`)).error);
 });
+
+test("shield: overview date range defaults to 30 days and rejects bad ranges", async () => {
+    const { dayRange } = await import("../api/shield-sites.js");
+    assert.deepStrictEqual(dayRange({}, new Date("2026-12-08T10:00:00Z")), { from: "2026-11-09", to: "2026-12-08" });
+    assert.deepStrictEqual(dayRange({ from: "2026-11-01", to: "2026-11-30" }), { from: "2026-11-01", to: "2026-11-30" });
+    assert.strictEqual(dayRange({ from: "2026-12-01", to: "2026-11-01" }), null);
+    assert.strictEqual(dayRange({ from: "2024-01-01", to: "2026-01-01" }), null);
+    // Malformed dates fall back to the default instead of reaching SQL.
+    assert.deepStrictEqual(dayRange({ from: "1; DROP TABLE x", to: "2026-12-08" }), { from: "2026-11-09", to: "2026-12-08" });
+});
