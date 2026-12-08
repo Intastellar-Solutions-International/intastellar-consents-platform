@@ -82,16 +82,28 @@ function scopeFor(member) {
         return { organisationId: null, ownerKey: member.ownerKey, value: member.ownerKey,
             cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id IS NULL AND ${a ? a + "." : ""}owner_key = $${n}` };
     }
-    // An Intastellar sign-in also sees the inta.dev workspace with the same
-    // email: both emails are verified, so it's the same person. One way only:
-    // inta.dev's portal key never reaches "account:" sites.
+    // An Intastellar sign-in also sees the inta.dev workspaces that have ever
+    // reported this (verified) email: the same person. One way only: inta.dev's
+    // portal key never reaches "account:" sites.
     const email = member.email.toLowerCase();
     return { organisationId: null, ownerKey: `account:${email}`, value: email,
         cond: (n, a = "s") => {
             const c = a ? a + "." : "";
             return `${c}organisation_id IS NULL AND (${c}owner_key = 'account:' || $${n}
-                OR (${c}owner_key LIKE 'portal:%' AND lower(${c}owner_email) = $${n}))`;
+                OR ${c}owner_key IN (SELECT w.owner_key FROM shield_workspace_emails w WHERE w.email = $${n}))`;
         } };
+}
+
+// Once per instance per pair: every request carries the email.
+const knownPortalEmails = new Set();
+async function rememberPortalEmail(db, ownerKey, email) {
+    const key = `${ownerKey}|${email}`;
+    if (knownPortalEmails.has(key)) return;
+    await db.query(
+        `INSERT INTO shield_workspace_emails (owner_key, email) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [ownerKey, email]
+    );
+    knownPortalEmails.add(key);
 }
 
 // A personal workspace can hold this many sites; organisations aren't capped.
@@ -264,6 +276,7 @@ async function handler(req, res) {
 
     const db = getPool();
     await ensureShieldTables(db);
+    if (scope.ownerKey?.startsWith("portal:") && email) await rememberPortalEmail(db, scope.ownerKey, email);
 
     if (req.method === "GET") {
         const q = req.query || {};

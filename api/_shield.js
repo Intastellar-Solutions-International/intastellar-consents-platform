@@ -259,6 +259,24 @@ export async function ensureShieldTables(db) {
         UPDATE shield_sites SET owner_key = 'account:' || lower(owner_email)
          WHERE organisation_id IS NULL AND owner_key IS NULL AND owner_email IS NOT NULL
     `);
+    // Every verified email inta.dev has reported for a workspace (GitHub and
+    // Intastellar sign-ins of one inta.dev account can differ). An
+    // Intastellar sign-in with any of them sees that workspace in Personal.
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS shield_workspace_emails (
+            owner_key     TEXT NOT NULL,
+            email         TEXT NOT NULL,
+            first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (owner_key, email)
+        )
+    `);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_workspace_emails_email ON shield_workspace_emails (email)`);
+    await db.query(`
+        INSERT INTO shield_workspace_emails (owner_key, email)
+        SELECT DISTINCT owner_key, lower(owner_email) FROM shield_sites
+         WHERE owner_key LIKE 'portal:%' AND owner_email IS NOT NULL
+        ON CONFLICT DO NOTHING
+    `);
     await db.query(`
         CREATE TABLE IF NOT EXISTS shield_workspaces (
             owner_key    TEXT PRIMARY KEY,
@@ -266,6 +284,11 @@ export async function ensureShieldTables(db) {
             created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+    `);
+    await db.query(`
+        INSERT INTO shield_workspace_emails (owner_key, email)
+        SELECT owner_key, lower(email) FROM shield_workspaces WHERE email IS NOT NULL
+        ON CONFLICT DO NOTHING
     `);
     await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS not_spam_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS not_spam_by TEXT`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
