@@ -1,0 +1,283 @@
+/**
+ * Shield: spam protection for third-party forms (working name — it becomes
+ * its own product later, so nothing here depends on CMP or Analytics tables).
+ *
+ * Flow, Turnstile-style but without cookies or visual puzzles:
+ *   1. GET  /api/shield-challenge  → signed proof-of-work challenge
+ *   2. POST /api/shield-solve      → widget sends the solution plus a few
+ *      submit-time signals; we score them and return a signed, single-use token
+ *   3. POST /api/shield-siteverify → the site's backend redeems the token with
+ *      its secret key; response shape matches Turnstile/reCAPTCHA siteverify
+ *
+ * The proof of work (ALTCHA-style): find n in [0, max] with
+ * sha256(salt + n) === challenge. Costs a browser ~0.3s at the base difficulty,
+ * which is nothing for one visitor and a lot for a bot posting thousands.
+ *
+ * Nothing identifying is stored: IPs are only kept as an HMAC with the day in
+ * it, so the same visitor can't be linked across days, and rows are deleted
+ * after SHIELD_RETENTION_DAYS by api/cron-cleanup-events.js.
+ */
+import crypto from "crypto";
+
+export const BASE_MAX = 50_000;          // ~25k hashes on average
+export const RAISED_MAX = 500_000;       // for IPs over the rate limit
+export const CHALLENGE_TTL_S = 20 * 60;  // a form can sit open a while
+export const TOKEN_TTL_S = 5 * 60;       // submit → siteverify is seconds in practice
+export const MIN_FILL_MS = 2_000;        // nobody fills a form faster than this
+export const RATE_WINDOW_MIN = 10;
+export const RATE_LIMIT = 10;            // solves per IP per site per window
+export const PASS_SCORE = 0.5;
+export const SHIELD_RETENTION_DAYS = 30;
+
+// Hard signals fail the submission outright; soft ones lower the score, so a
+// single soft signal (a VPN user, say) still passes and two don't.
+const HARD = new Set(["webdriver", "honeypot", "too-fast", "bot-ua"]);
+const SOFT_PENALTY = 0.3;
+
+const BOT_UA = /bot|spider|crawler|crawling|headless|phantomjs|selenium|puppeteer|playwright|curl\/|wget\/|python-requests|python-urllib|go-http-client|okhttp|libwww|httpclient|axios\/|node-fetch|scrapy/i;
+
+function secret() {
+    const s = process.env.SHIELD_SECRET;
+    if (!s || s.length < 32) throw new Error("SHIELD_SECRET is missing or shorter than 32 characters");
+    return s;
+}
+
+const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const fromB64url = (str) => Buffer.from(String(str).replace(/-/g, "+").replace(/_/g, "/"), "base64");
+const hmac = (data) => crypto.createHmac("sha256", secret()).update(data).digest();
+export const sha256Hex = (str) => crypto.createHash("sha256").update(str).digest("hex");
+
+// "<payload>.<sig>", both base64url. Used for challenges and tokens alike;
+// the `k` field keeps one from being passed off as the other.
+export function sign(obj) {
+    const body = b64url(JSON.stringify(obj));
+    return `${body}.${b64url(hmac(body))}`;
+}
+
+export function unsign(str, kind) {
+    if (typeof str !== "string" || str.length > 4096) return null;
+    const dot = str.indexOf(".");
+    if (dot < 1) return null;
+    const body = str.slice(0, dot);
+    const sig = fromB64url(str.slice(dot + 1));
+    const expected = hmac(body);
+    if (sig.length !== expected.length || !crypto.timingSafeEqual(sig, expected)) return null;
+    try {
+        const obj = JSON.parse(fromB64url(body).toString("utf8"));
+        return obj && obj.k === kind ? obj : null;
+    } catch {
+        return null;
+    }
+}
+
+const nowS = () => Math.floor(Date.now() / 1000);
+
+// The day is part of the input, so the hash changes at midnight UTC.
+export function ipHash(ip) {
+    if (!ip) return null;
+    const day = new Date().toISOString().slice(0, 10);
+    return hmac(`ip|${day}|${ip}`).toString("hex").slice(0, 32);
+}
+
+/**
+ * `t0` is when the visitor first got a challenge on this page. A renewal
+ * (challenge expired while the form was open) carries it over from the
+ * previous signed challenge so the too-fast check still measures fill time.
+ */
+export function makeChallenge({ siteId, hostname, max, prev }) {
+    const old = prev ? unsign(prev, "c") : null;
+    const t0 = old && old.s === siteId ? old.t0 : Date.now();
+    const salt = crypto.randomBytes(12).toString("hex");
+    const n = crypto.randomInt(0, max + 1);
+    const payload = {
+        k: "c",
+        id: crypto.randomBytes(9).toString("hex"),
+        s: siteId,
+        h: hostname,
+        salt,
+        challenge: sha256Hex(salt + n),
+        max,
+        t0,
+        exp: nowS() + CHALLENGE_TTL_S,
+    };
+    return { algorithm: "SHA-256", challenge: payload.challenge, salt, max, expiresIn: CHALLENGE_TTL_S, payload: sign(payload) };
+}
+
+export function checkSolution(signed, number) {
+    const c = unsign(signed, "c");
+    if (!c) return { error: "invalid-challenge" };
+    if (c.exp < nowS()) return { error: "challenge-expired" };
+    const n = Number(number);
+    if (!Number.isInteger(n) || n < 0 || n > c.max) return { error: "invalid-solution" };
+    if (sha256Hex(c.salt + n) !== c.challenge) return { error: "invalid-solution" };
+    return { challenge: c };
+}
+
+/**
+ * signals: what the widget saw at submit time (all client-reported, so only
+ * ever used to *lower* trust). server: what we know ourselves.
+ */
+export function score(signals = {}, server = {}) {
+    const reasons = [];
+    if (signals.webdriver === true) reasons.push("webdriver");
+    if (typeof signals.honeypot === "string" && signals.honeypot.length > 0) reasons.push("honeypot");
+    if (server.elapsedMs != null && server.elapsedMs < MIN_FILL_MS) reasons.push("too-fast");
+    if (server.ua != null && (!server.ua || BOT_UA.test(server.ua))) reasons.push("bot-ua");
+    if (!(Number(signals.interactions) > 0)) reasons.push("no-interaction");
+    if (server.isHosting) reasons.push("hosting-network");
+    if (server.recentSolves != null && server.recentSolves >= RATE_LIMIT) reasons.push("rate-limited");
+
+    const hard = reasons.some(r => HARD.has(r));
+    const soft = reasons.filter(r => !HARD.has(r)).length;
+    const value = hard ? 0 : Math.max(0, Math.round((1 - soft * SOFT_PENALTY) * 10) / 10);
+    return { score: value, reasons, pass: value >= PASS_SCORE };
+}
+
+export function makeToken({ siteId, hostname, t0, result }) {
+    const iat = nowS();
+    return sign({
+        k: "t",
+        id: crypto.randomBytes(12).toString("hex"),
+        s: siteId,
+        h: hostname,
+        t0,
+        iat,
+        exp: iat + TOKEN_TTL_S,
+        sc: result.score,
+        r: result.reasons,
+    });
+}
+
+// Hostname from Origin (or Referer, which some browsers send instead on
+// same-site POSTs), checked against the site's domains. A domain also covers
+// its subdomains, so "example.com" allows "www.example.com".
+export function requestHostname(req) {
+    const raw = req.headers.origin || req.headers.referer || "";
+    try {
+        return new URL(raw).hostname.toLowerCase();
+    } catch {
+        return null;
+    }
+}
+
+export function hostAllowed(hostname, domains) {
+    if (!hostname) return false;
+    return (domains || []).some(d => {
+        const dom = String(d).toLowerCase().replace(/^\*\./, "");
+        return hostname === dom || hostname.endsWith("." + dom);
+    });
+}
+
+export function isValidSiteKey(key) {
+    return typeof key === "string" && /^shk_[0-9a-f]{32}$/.test(key);
+}
+
+export function newSiteKey() {
+    return "shk_" + crypto.randomBytes(16).toString("hex");
+}
+
+export function newSecretKey() {
+    return "shs_" + crypto.randomBytes(24).toString("hex");
+}
+
+let ready = false;
+export async function ensureShieldTables(db) {
+    if (ready) return;
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS shield_sites (
+            id              BIGSERIAL PRIMARY KEY,
+            organisation_id INTEGER,
+            label           TEXT,
+            domains         TEXT[] NOT NULL,
+            site_key        TEXT NOT NULL UNIQUE,
+            secret_hash     TEXT NOT NULL UNIQUE,
+            secret_prefix   TEXT NOT NULL,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            revoked_at      TIMESTAMPTZ
+        )
+    `);
+    // Challenge ids (on solve) and token ids (on siteverify), so each works once.
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS shield_used (
+            id         TEXT PRIMARY KEY,
+            expires_at TIMESTAMPTZ NOT NULL
+        )
+    `);
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS shield_events (
+            id         BIGSERIAL PRIMARY KEY,
+            site_id    BIGINT NOT NULL,
+            kind       TEXT NOT NULL,
+            success    BOOLEAN NOT NULL,
+            score      REAL,
+            reasons    TEXT[] NOT NULL DEFAULT '{}',
+            hostname   TEXT,
+            ip_hash    TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    `);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_ip ON shield_events (ip_hash, created_at DESC) WHERE ip_hash IS NOT NULL`);
+    ready = true;
+}
+
+export async function siteByKey(db, siteKey) {
+    if (!isValidSiteKey(siteKey)) return null;
+    const { rows } = await db.query(
+        `SELECT id, domains FROM shield_sites WHERE site_key = $1 AND revoked_at IS NULL`,
+        [siteKey]
+    );
+    return rows[0] || null;
+}
+
+export async function siteBySecret(db, secretKey) {
+    if (typeof secretKey !== "string" || !secretKey.startsWith("shs_")) return null;
+    const { rows } = await db.query(
+        `SELECT id, domains FROM shield_sites WHERE secret_hash = $1 AND revoked_at IS NULL`,
+        [sha256Hex(secretKey)]
+    );
+    return rows[0] || null;
+}
+
+// false when the id was already used.
+export async function markUsed(db, id, expS) {
+    const { rowCount } = await db.query(
+        `INSERT INTO shield_used (id, expires_at) VALUES ($1, to_timestamp($2)) ON CONFLICT (id) DO NOTHING`,
+        [id, expS]
+    );
+    return rowCount === 1;
+}
+
+export async function recentSolves(db, siteId, hash) {
+    if (!hash) return 0;
+    const { rows } = await db.query(
+        `SELECT COUNT(*)::int AS n FROM shield_events
+          WHERE site_id = $1 AND ip_hash = $2 AND kind = 'solve'
+            AND created_at > NOW() - make_interval(mins => $3)`,
+        [siteId, hash, RATE_WINDOW_MIN]
+    );
+    return rows[0].n;
+}
+
+export async function logEvent(db, e) {
+    await db.query(
+        `INSERT INTO shield_events (site_id, kind, success, score, reasons, hostname, ip_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [e.siteId, e.kind, e.success, e.score ?? null, e.reasons || [], e.hostname || null, e.ipHash || null]
+    ).catch(err => console.error("[shield] logEvent:", err.message));
+}
+
+// Browser-facing endpoints answer only the site's own origins.
+export function setBrowserCors(req, res, domains) {
+    const origin = req.headers.origin;
+    res.setHeader("Vary", "Origin");
+    if (!origin) return;
+    let host = null;
+    try { host = new URL(origin).hostname.toLowerCase(); } catch { /* ignore */ }
+    if (domains ? hostAllowed(host, domains) : true) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+        res.setHeader("Access-Control-Max-Age", "86400");
+    }
+}

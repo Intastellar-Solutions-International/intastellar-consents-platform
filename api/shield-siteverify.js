@@ -1,0 +1,53 @@
+/**
+ * POST /api/shield-siteverify   (server-to-server, from the site's backend)
+ * Body, form-encoded or JSON: secret=<shs_…>&response=<token>
+ *
+ * Same response shape as Cloudflare Turnstile / reCAPTCHA siteverify, so a
+ * site moving over only changes the URL and field name:
+ *   { success, challenge_ts, hostname, "error-codes": [...], score, reasons }
+ * Each token can be verified once.
+ */
+import { getPool } from "./_db.js";
+import { ensureShieldTables, siteBySecret, unsign, markUsed, logEvent, PASS_SCORE } from "./_shield.js";
+
+function fail(res, status, codes, extra = {}) {
+    return res.status(status).json({ success: false, "error-codes": codes, ...extra });
+}
+
+export default async function handler(req, res) {
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method !== "POST") return fail(res, 405, ["bad-request"]);
+
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    if (!body.secret) return fail(res, 400, ["missing-input-secret"]);
+    if (!body.response) return fail(res, 200, ["missing-input-response"]);
+
+    const db = getPool();
+    await ensureShieldTables(db);
+    const site = await siteBySecret(db, String(body.secret));
+    if (!site) return fail(res, 401, ["invalid-input-secret"]);
+
+    const token = unsign(String(body.response), "t");
+    if (!token || token.s !== site.id) {
+        await logEvent(db, { siteId: site.id, kind: "verify", success: false, reasons: ["invalid-input-response"] });
+        return fail(res, 200, ["invalid-input-response"]);
+    }
+    const base = {
+        challenge_ts: new Date(token.iat * 1000).toISOString(),
+        hostname: token.h,
+        score: token.sc,
+        reasons: token.r,
+    };
+    if (token.exp < Math.floor(Date.now() / 1000)) {
+        await logEvent(db, { siteId: site.id, kind: "verify", success: false, score: token.sc, reasons: ["timeout-or-duplicate"], hostname: token.h });
+        return fail(res, 200, ["timeout-or-duplicate"], base);
+    }
+    if (!(await markUsed(db, "t:" + token.id, token.exp))) {
+        await logEvent(db, { siteId: site.id, kind: "verify", success: false, score: token.sc, reasons: ["timeout-or-duplicate"], hostname: token.h });
+        return fail(res, 200, ["timeout-or-duplicate"], base);
+    }
+
+    const success = token.sc >= PASS_SCORE;
+    await logEvent(db, { siteId: site.id, kind: "verify", success, score: token.sc, reasons: token.r, hostname: token.h });
+    return res.status(200).json({ success, ...base, "error-codes": success ? [] : ["low-score"] });
+}

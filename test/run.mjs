@@ -73,5 +73,6 @@ import "./locations.test.mjs";
 import "./transfer-compliance.test.mjs";
 import "./legal-basis.test.mjs";
 import "./evidence.test.mjs";
+import "./shield.test.mjs";
 
 await run();
