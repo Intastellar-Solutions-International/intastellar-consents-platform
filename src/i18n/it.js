@@ -1252,6 +1252,8 @@ const it = {
     "The event could not be saved.": "Impossibile salvare l’evento.",
     "Type": "Tipo",
     // Shield (spam protection)
+    "It also sends the form's fields so the text is checked for spam (passwords and card numbers are left out). Pass array() as the fourth argument to skip that.": "Invia anche i campi del modulo per controllare se il testo è spam (password e numeri di carta sono esclusi). Passa array() come quarto argomento per saltarlo.",
+    "Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.": "I visitatori non vedono rompicapi, solo un piccolo badge \"Protected by Intastellar Shield\" dove posizioni il div. Se il sito invia una Content-Security-Policy, consenti analytics.consentsmanagement.com in script-src e connect-src.",
     "Keys": "Chiavi",
     "Copy site key": "Copia chiave del sito",
     "Copy secret key": "Copia chiave segreta",
@@ -1314,6 +1316,13 @@ const it = {
     "Forged or foreign token": "Token falsificato o di un altro sito",
     "Token reused or expired": "Token riutilizzato o scaduto",
     // Shield: Sites & keys, Install
+    // Settings → Spam protection (Shield)
+    "Spam text (sales pitch, listing offer, SEO)": "Testo di spam (proposta commerciale, offerta di inserimento, SEO)",
+    "Sales-like wording": "Formulazione commerciale",
+    "Advertises the sender's own website": "Pubblicizza il sito del mittente",
+    "Fake phone number": "Numero di telefono falso",
+    "Many links or a link shortener": "Molti link o un accorciatore di link",
+    "Send the form's fields as {fields} to have the text checked too: sales pitches, listing and SEO offers, the sender advertising their own site, fake phone numbers, lots of links. They're checked in memory and not stored. Leave passwords and card numbers out.": "Invia i campi del modulo come {fields} per far controllare anche il testo: proposte commerciali, offerte di inserimento e SEO, mittenti che pubblicizzano il proprio sito, numeri di telefono falsi, molti link. Vengono controllati in memoria e non salvati. Non includere password e numeri di carta.",
     "Verify with the API": "Verifica tramite API",
     "For servers that don't use IntaShield.php, in any language. Verify each token once, from your server, before you accept the submission.": "Per i server che non usano IntaShield.php, in qualsiasi linguaggio. Verifica ogni token una sola volta, dal tuo server, prima di accettare l'invio.",
     "Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.": "Accetta l'invio solo quando {success} è true. Il corpo può anche essere form-encoded e la chiave segreta può essere inviata nel campo {secret} invece che nell'intestazione. La risposta ha lo stesso formato di Cloudflare Turnstile e reCAPTCHA.",

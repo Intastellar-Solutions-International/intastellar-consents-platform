@@ -1252,6 +1252,8 @@ const nb = {
     "The event could not be saved.": "Hendelsen kunne ikke lagres.",
     "Type": "Type",
     // Shield (spam protection)
+    "It also sends the form's fields so the text is checked for spam (passwords and card numbers are left out). Pass array() as the fourth argument to skip that.": "Den sender også skjemaets felter, slik at teksten sjekkes for spam (passord og kortnumre utelates). Send array() som fjerde argument for å hoppe over det.",
+    "Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.": "Besøkende ser ingen oppgave, bare et lite \"Protected by Intastellar Shield\"-merke der du plasserer div-en. Hvis nettstedet sender en Content-Security-Policy, tillat analytics.consentsmanagement.com i script-src og connect-src.",
     "Keys": "Nøkler",
     "Copy site key": "Kopier nettstednøkkel",
     "Copy secret key": "Kopier hemmelig nøkkel",
@@ -1314,6 +1316,13 @@ const nb = {
     "Forged or foreign token": "Forfalsket eller fremmed token",
     "Token reused or expired": "Token gjenbrukt eller utløpt",
     // Shield: Sites & keys, Install
+    // Settings → Spam protection (Shield)
+    "Spam text (sales pitch, listing offer, SEO)": "Spamtekst (salgspitch, oppføringstilbud, SEO)",
+    "Sales-like wording": "Salgsaktig formulering",
+    "Advertises the sender's own website": "Reklamerer for avsenderens eget nettsted",
+    "Fake phone number": "Falskt telefonnummer",
+    "Many links or a link shortener": "Mange lenker eller en lenkeforkorter",
+    "Send the form's fields as {fields} to have the text checked too: sales pitches, listing and SEO offers, the sender advertising their own site, fake phone numbers, lots of links. They're checked in memory and not stored. Leave passwords and card numbers out.": "Send skjemaets felter som {fields} for å få teksten sjekket også: salgspitcher, tilbud om oppføring og SEO, avsendere som reklamerer for sitt eget nettsted, falske telefonnumre, mange lenker. De sjekkes i minnet og lagres ikke. Utelat passord og kortnumre.",
     "Verify with the API": "Verifiser via API-et",
     "For servers that don't use IntaShield.php, in any language. Verify each token once, from your server, before you accept the submission.": "For servere som ikke bruker IntaShield.php, i hvilket som helst språk. Verifiser hvert token én gang fra serveren din før du godtar innsendingen.",
     "Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.": "Godta innsendingen bare når {success} er true. Body kan også være form-encoded, og den hemmelige nøkkelen kan sendes som feltet {secret} i stedet for i headeren. Svaret har samme format som hos Cloudflare Turnstile og reCAPTCHA.",

@@ -52,11 +52,13 @@ Keep pages short and scannable. Lead with code. Be honest about what it doesn't 
 ## Facts (use only these; don't invent options that aren't listed)
 
 ### What it is
-- Invisible spam protection for forms. Visitors see no puzzle and no checkbox, and nothing is
-  shown on the page.
+- Spam protection for forms with no puzzle and no checkbox. The only thing visitors see is a small
+  "Protected by Intastellar Shield" badge where the widget's `div` is placed.
 - **No cookies, no local storage, no tracking.** Nothing about the visitor is stored except a
   hash of their IP that changes every day (so a visitor can't be followed across days).
   Records are deleted after 30 days. All data is stored in the EU (Frankfurt).
+- **Form content:** when the site's server sends the form's fields for the content check, they
+  are checked in memory and never stored or logged; only the reason codes are kept.
 - Because it sets no cookies and stores nothing on the device, it doesn't need an entry in
   the cookie banner. Say "designed to work without consent", not a legal guarantee.
 
@@ -99,6 +101,11 @@ Requests that skip the widget (bots posting straight to the form URL) have no to
 - The `div` must be **inside** the `<form>`. The widget adds two hidden inputs inside it:
   `inta-shield-response` (the token) and `inta_shield_hp` (a honeypot, hidden from people and
   screen readers).
+- It also shows a small badge there: a shield icon and "Protected by Intastellar Shield", linking
+  to intastellar.eu. The badge is translated from the page's `<html lang>` (da, de, sv, nb, nl, fr,
+  es, it, pl; English otherwise), uses the colour of the surrounding text at reduced opacity, and
+  sits in a shadow root so the site's CSS doesn't affect it. Put the `div` where the badge should
+  appear, typically just above the submit button. There is no option to hide it.
 - Attributes on `.inta-shield`:
   - `data-sitekey` (required)
   - `data-response-field`: rename the token field (default `inta-shield-response`)
@@ -129,6 +136,10 @@ never from the browser, since it needs the secret).
 Request: JSON or form-encoded body.
 - `response` (required): the token from the `inta-shield-response` field
 - secret: either the header `Authorization: Bearer shs_…` **or** a body field `secret`
+- `fields` (optional): the form's fields as an object of name → value (or that object as a JSON
+  string in a form-encoded body), for the content check. Leave out passwords and card numbers;
+  fields with names like password, card, cvc, iban, token are ignored anyway. Limits: 50
+  fields, 5,000 characters each, 20,000 in total.
 
 ```
 POST /api/shield-siteverify
@@ -185,6 +196,20 @@ Soft signals: each lowers the score by 0.3. One still passes; two fail.
 - `rate-limited`: more than 10 submissions from the same IP to the site in 10 minutes. That IP
   also gets a 10× harder proof-of-work puzzle.
 
+Content signals: only when the server sends `fields`. Aimed at cold outreach that real people
+or tools send through contact forms (directory/listing offers, "free, no commission", "reply
+yes", SEO and backlinks, web design and lead-gen pitches, crypto), in English, German and Danish.
+- `spam-content` (hard): the text matches three or more kinds of pitch at once
+- `sales-pitch` (soft): one or two kinds; each one lowers the score by 0.3
+- `promotes-own-site` (soft): the sender's own company domain (from their email address, not
+  Gmail/Outlook etc.) is advertised in the message
+- `fake-phone` (soft): a phone field like `1000000000`, `1234567890` or `5555555`
+- `many-links` (soft): three or more links, or a link shortener (bit.ly …)
+
+Use a real example in the docs, e.g. a "we make a travel catalogue and want to add your
+business, it's free and there's no commission, send 'yes' to …" message with a fake phone
+number: it fails with `spam-content`, `promotes-own-site` and `fake-phone`.
+
 ### PHP library (`IntaShield.php`)
 A single file with no dependencies, for PHP 7.0+. It uses cURL, or falls back to
 `file_get_contents`. Download it from Settings → Spam protection, or from
@@ -199,8 +224,12 @@ if (!$check['success']) {
 }
 // send the mail / save the lead as before
 ```
-- Signature: `IntaShield::verify($secret, $token = null, $failOpen = true)`. With no token
-  it reads `$_POST['inta-shield-response']`. Returns the siteverify response as an array.
+- Signature: `IntaShield::verify($secret, $token = null, $failOpen = true, $fields = null)`.
+  With no token it reads `$_POST['inta-shield-response']`. Returns the siteverify response as
+  an array.
+- **Content check is on by default:** with `$fields = null` it sends `$_POST` (without the
+  Shield fields and anything that looks like a password or card number). Pass your own array
+  to choose the fields, or `array()` to turn the content check off.
 - **Fail-open:** if Intastellar can't be reached (network error, timeout of 5 s, 5xx), it
   returns `success => true` with `error-codes => ['service-unavailable']`, so an outage never
   costs a lead. Pass `false` as the third argument to reject instead. Mention the trade-off
@@ -221,11 +250,13 @@ same `success`, `challenge_ts`, `hostname` and `error-codes` fields, so most ser
 needs the URL and field name changed.
 
 ### Limits (say these plainly)
-- It stops automated spam: bots and scripts posting in bulk. It does not stop people paid to
-  fill in forms by hand, or a determined attacker driving a real, unmodified browser slowly.
+- It stops automated spam: bots and scripts posting in bulk. The content check also catches
+  typical cold outreach typed in by people, but only the patterns it knows: a hand-written
+  message that doesn't look like a pitch gets through, and an unusual real enquiry could be
+  flagged. It doesn't judge the meaning of the text.
 - No WordPress plugin or form-builder integrations yet. Today it works with any site where
   you can add the script and check the token on the server.
-- No visible widget, so there's no fallback challenge for a visitor who is wrongly flagged.
+- There's no fallback challenge (no puzzle) for a visitor who is wrongly flagged.
   They'll see your server's error message. Suggest writing that message so they can contact
   you another way.
 

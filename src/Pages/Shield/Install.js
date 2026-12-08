@@ -29,7 +29,8 @@ const API_SNIPPET = `POST ${VERIFY_URL}
 Authorization: Bearer shs_…
 Content-Type: application/json
 
-{ "response": "<the form's inta-shield-response field>" }
+{ "response": "<the form's inta-shield-response field>",
+  "fields": { "name": "…", "email": "…", "message": "…" } }
 
 → { "success": true, "challenge_ts": "2026-12-08T09:30:00.000Z",
     "hostname": "www.example.com", "score": 1, "reasons": [],
@@ -63,7 +64,7 @@ export function InstallSteps({ siteKey }) {
             <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
                 <span className="tw-font-semibold tw-text-text-primary">{t("1. In the page with the form")}</span>
                 <Code>{formSnippet(siteKey)}</Code>
-                <p className="tw-m-0 tw-text-xs">{t("Nothing is shown on the page. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.")}</p>
+                <p className="tw-m-0 tw-text-xs">{t("Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.")}</p>
             </div>
             <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
                 <span className="tw-font-semibold tw-text-text-primary">{t("2. On your server, before you accept the submission")}</span>
@@ -74,6 +75,7 @@ export function InstallSteps({ siteKey }) {
                         <Code>{PHP_SNIPPET}</Code>
                         <span><Button size="sm" icon="download" href={API.shieldPhp}>{t("Download IntaShield.php")}</Button></span>
                         <p className="tw-m-0 tw-text-xs">{t("One file, PHP 7.0 or newer, no dependencies. If our service can't be reached it lets the submission through, so an outage never costs a lead; pass false as the third argument to reject instead.")}</p>
+                        <p className="tw-m-0 tw-text-xs">{t("It also sends the form's fields so the text is checked for spam (passwords and card numbers are left out). Pass array() as the fourth argument to skip that.")}</p>
                     </div>
                 </TabPanel>
                 <TabPanel idPrefix="shield-server" id="api" active={server === "api"}>
@@ -81,6 +83,7 @@ export function InstallSteps({ siteKey }) {
                         <Code>{API_SNIPPET}</Code>
                         <Code>{CURL_SNIPPET}</Code>
                         <p className="tw-m-0 tw-text-xs">{tx("Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.", { success: <code>success</code>, secret: <code>secret</code> })}</p>
+                        <p className="tw-m-0 tw-text-xs">{tx("Send the form's fields as {fields} to have the text checked too: sales pitches, listing and SEO offers, the sender advertising their own site, fake phone numbers, lots of links. They're checked in memory and not stored. Leave passwords and card numbers out.", { fields: <code>fields</code> })}</p>
                     </div>
                 </TabPanel>
             </div>

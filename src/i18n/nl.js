@@ -1252,6 +1252,8 @@ const nl = {
     "The event could not be saved.": "De gebeurtenis kon niet worden opgeslagen.",
     "Type": "Type",
     // Shield (spam protection)
+    "It also sends the form's fields so the text is checked for spam (passwords and card numbers are left out). Pass array() as the fourth argument to skip that.": "Het stuurt ook de velden van het formulier mee, zodat de tekst op spam wordt gecontroleerd (wachtwoorden en kaartnummers worden weggelaten). Geef array() als vierde argument om dat over te slaan.",
+    "Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.": "Bezoekers zien geen puzzel, alleen een klein \"Protected by Intastellar Shield\"-label waar je de div plaatst. Stuurt de site een Content-Security-Policy, sta dan analytics.consentsmanagement.com toe in script-src en connect-src.",
     "Keys": "Sleutels",
     "Copy site key": "Sitesleutel kopiëren",
     "Copy secret key": "Geheime sleutel kopiëren",
@@ -1314,6 +1316,13 @@ const nl = {
     "Forged or foreign token": "Vervalst of vreemd token",
     "Token reused or expired": "Token hergebruikt of verlopen",
     // Shield: Sites & keys, Install
+    // Settings → Spam protection (Shield)
+    "Spam text (sales pitch, listing offer, SEO)": "Spamtekst (verkooppraatje, vermeldingsaanbod, SEO)",
+    "Sales-like wording": "Verkoopachtige bewoordingen",
+    "Advertises the sender's own website": "Maakt reclame voor de eigen website van de afzender",
+    "Fake phone number": "Nep-telefoonnummer",
+    "Many links or a link shortener": "Veel links of een linkverkorter",
+    "Send the form's fields as {fields} to have the text checked too: sales pitches, listing and SEO offers, the sender advertising their own site, fake phone numbers, lots of links. They're checked in memory and not stored. Leave passwords and card numbers out.": "Stuur de velden van het formulier mee als {fields} om ook de tekst te laten controleren: verkooppraatjes, vermeldings- en SEO-aanbiedingen, afzenders die hun eigen site aanprijzen, nep-telefoonnummers, veel links. Ze worden in het geheugen gecontroleerd en niet opgeslagen. Laat wachtwoorden en kaartnummers weg.",
     "Verify with the API": "Verifiëren via de API",
     "For servers that don't use IntaShield.php, in any language. Verify each token once, from your server, before you accept the submission.": "Voor servers die IntaShield.php niet gebruiken, in elke taal. Verifieer elk token één keer vanaf je server voordat je de inzending accepteert.",
     "Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.": "Accepteer de inzending alleen als {success} true is. De body mag ook form-encoded zijn, en de geheime sleutel kan als veld {secret} worden meegestuurd in plaats van in de header. Het antwoord heeft dezelfde vorm als bij Cloudflare Turnstile en reCAPTCHA.",

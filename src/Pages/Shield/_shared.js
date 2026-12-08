@@ -47,6 +47,11 @@ export const REASONS = {
     "no-interaction": "No mouse, touch or keyboard use",
     "hosting-network": "From a data centre network",
     "rate-limited": "Too many submissions from one IP",
+    "spam-content": "Spam text (sales pitch, listing offer, SEO)",
+    "sales-pitch": "Sales-like wording",
+    "promotes-own-site": "Advertises the sender's own website",
+    "fake-phone": "Fake phone number",
+    "many-links": "Many links or a link shortener",
 };
 
 export const reasonLabel = (reason) => t(REASONS[reason] || reason);

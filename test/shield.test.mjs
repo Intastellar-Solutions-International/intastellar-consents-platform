@@ -71,8 +71,12 @@ test("shield: keys have the expected shape", () => {
     assert.ok(shield.newSecretKey().startsWith("shs_"));
 });
 
-test("shield: widget script parses", () => {
+test("shield: widget script parses and carries the badge", () => {
     assert.doesNotThrow(() => new Function(WIDGET_SCRIPT));
+    assert.ok(WIDGET_SCRIPT.includes("Protected by {name}"));
+    assert.ok(WIDGET_SCRIPT.includes('"Intastellar Shield"'));
+    // A backslash in the template literal would be silently dropped.
+    assert.ok(!WIDGET_SCRIPT.includes("\\"));
 });
 
 test("shield: domains entered in Settings are cleaned up and validated", async () => {
@@ -105,4 +109,38 @@ test("shield: secret keys round-trip through encryption, tampering is caught", (
     assert.strictEqual(shield.decryptSecret(parts.join(".")), null);
     assert.strictEqual(shield.decryptSecret(null), null);
     assert.strictEqual(shield.decryptSecret("garbage"), null);
+});
+
+test("shield content: the Touristcove listing pitch fails, real enquiries pass", async () => {
+    const { checkContent } = await import("../api/_shield-content.js");
+    const spam = checkContent({
+        emne: "Allgemein", navn: "Martin Lang", email: "martin@touristcove.com", telefon: "1000000000", sprog: "de",
+        besked: "Hello,\n\nWe make Tourist, a travel catalogue, and we want to add your business. It is free and there is no commission.\n\nSend \"yes\" to martin@touristcove.com and I will do it for you. Or you can do it yourself here: touristcove.com\n\nMartin",
+    });
+    assert.strictEqual(spam.hard, true);
+    assert.deepStrictEqual(spam.reasons, ["spam-content", "promotes-own-site", "fake-phone"]);
+
+    for (const fields of [
+        { navn: "Hanne", email: "hanne@gmail.com", telefon: "+45 22 34 56 78", besked: "Hej, vi er 4 personer der gerne vil booke en tur med færgen den 12. juli. Kan vi have cykler med?" },
+        { email: "a@b.de", message: "Can you send me your catalogue? I saw your catalog and want to order for our shop." },
+        { email: "info@hotel-sonne.de", message: "Guten Tag, wir möchten für eine Gruppe von 20 Personen am 3. Mai buchen. Gibt es Rabatt?" },
+    ]) {
+        const r = checkContent(fields);
+        assert.strictEqual(r.hard, false, JSON.stringify(r));
+        assert.ok(r.penalty < 0.5, JSON.stringify(r));
+    }
+    // Mentioning your own website once is a soft signal only.
+    assert.deepStrictEqual(checkContent({ email: "p@acme-shipping.com", message: "Quote please. Our website is acme-shipping.com" }).reasons, ["promotes-own-site"]);
+});
+
+test("shield content: fake phones, links, sensitive fields and size limits", async () => {
+    const { checkContent, isFakePhone, cleanFields } = await import("../api/_shield-content.js");
+    for (const p of ["1000000000", "1234567890", "5555555", "0000000000", "+1 999 999 9999"]) assert.ok(isFakePhone(p), p);
+    for (const p of ["+45 22 34 56 78", "040 123 456 78", "12345"]) assert.ok(!isFakePhone(p), p);
+    assert.deepStrictEqual(checkContent({ m: "see https://a.com https://b.com and www.c.net" }).reasons, ["many-links"]);
+    assert.deepStrictEqual(checkContent({ m: "details: bit.ly/x1" }).reasons, ["many-links"]);
+    assert.deepStrictEqual(cleanFields({ password: "add your business no commission reply yes", card_number: "4111", "inta-shield-response": "t", note: "ok" }).map((f) => f.name), ["note"]);
+    assert.ok(cleanFields({ a: "x".repeat(6000) })[0].value.length === 5000);
+    assert.deepStrictEqual(checkContent(null), { reasons: [], hard: false, penalty: 0 });
+    assert.deepStrictEqual(checkContent("not an object"), { reasons: [], hard: false, penalty: 0 });
 });

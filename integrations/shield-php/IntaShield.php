@@ -16,6 +16,13 @@
  * passed in, and returns the siteverify response as an array:
  *   success, challenge_ts, hostname, score, reasons, error-codes
  *
+ * It also sends the form's fields ($_POST, without the Shield fields and
+ * anything that looks like a password or card number) so the text is
+ * checked for spam too: sales pitches, the sender advertising their own
+ * site, fake phone numbers, lots of links. Intastellar checks them in memory
+ * and doesn't store them. Pass $fields to send something else, or array()
+ * to skip the content check.
+ *
  * If the Shield service can't be reached, verify() lets the submission
  * through (success = true, error-codes = ['service-unavailable']) so an
  * outage on our side never costs a lead. Pass $failOpen = false to reject
@@ -26,8 +33,9 @@ class IntaShield
     const VERIFY_URL = 'https://analytics.consentsmanagement.com/api/shield-siteverify';
     const FIELD = 'inta-shield-response';
     const TIMEOUT = 5;
+    const SKIP_FIELD = '/^inta[-_]shield|pass(word)?|pwd|card|cc[-_]?num|cvc|cvv|iban|csrf|token|nonce/i';
 
-    public static function verify($secret, $token = null, $failOpen = true)
+    public static function verify($secret, $token = null, $failOpen = true, $fields = null)
     {
         if ($token === null) {
             $token = isset($_POST[self::FIELD]) ? (string) $_POST[self::FIELD] : '';
@@ -36,7 +44,18 @@ class IntaShield
             return self::result(false, array('missing-input-response'));
         }
 
-        $body = http_build_query(array('secret' => (string) $secret, 'response' => $token));
+        if ($fields === null) {
+            $fields = $_POST;
+        }
+        $request = array('secret' => (string) $secret, 'response' => $token, 'fields' => (object) self::contentFields($fields));
+        // Invalid UTF-8 in a field would make json_encode fail (and the
+        // check with it); substitute it, or drop the fields on PHP < 7.2.
+        $flags = defined('JSON_INVALID_UTF8_SUBSTITUTE') ? JSON_INVALID_UTF8_SUBSTITUTE : 0;
+        $body = json_encode($request, $flags);
+        if ($body === false) {
+            unset($request['fields']);
+            $body = json_encode($request);
+        }
         list($status, $raw) = self::post($body);
 
         $data = $raw !== null ? json_decode($raw, true) : null;
@@ -49,6 +68,24 @@ class IntaShield
         return $data;
     }
 
+    /** Text fields only, nothing sensitive. */
+    private static function contentFields($fields)
+    {
+        $out = array();
+        foreach ((array) $fields as $name => $value) {
+            if (preg_match(self::SKIP_FIELD, (string) $name)) {
+                continue;
+            }
+            if (is_array($value)) {
+                $value = array_values(array_filter($value, 'is_scalar'));
+            } elseif (!is_scalar($value)) {
+                continue;
+            }
+            $out[(string) $name] = $value;
+        }
+        return $out;
+    }
+
     private static function post($body)
     {
         if (function_exists('curl_init')) {
@@ -59,17 +96,20 @@ class IntaShield
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_CONNECTTIMEOUT => self::TIMEOUT,
                 CURLOPT_TIMEOUT => self::TIMEOUT,
-                CURLOPT_HTTPHEADER => array('Content-Type: application/x-www-form-urlencoded'),
+                CURLOPT_HTTPHEADER => array('Content-Type: application/json'),
             ));
             $raw = curl_exec($ch);
             $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
+            // A no-op since PHP 8.0 and deprecated in 8.5 (the notice would print on the page).
+            if (PHP_VERSION_ID < 80000) {
+                curl_close($ch);
+            }
             return array($status, $raw === false ? null : $raw);
         }
 
         $ctx = stream_context_create(array('http' => array(
             'method' => 'POST',
-            'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
+            'header' => "Content-Type: application/json\r\n",
             'content' => $body,
             'timeout' => self::TIMEOUT,
             'ignore_errors' => true,
