@@ -27,6 +27,7 @@ const SETTINGS_HUB_COPY = {
     "/settings/analytics-script": t("Embed a consent-gated first-party analytics script on your website to collect privacy-safe pageview data."),
     "https://intastellaraccounts.com/settings/org-privacy": t("Set organisation-wide privacy defaults — marketing, telemetry, data sharing, and visibility — and lock what members can't override themselves. Managed on IntastellarAccounts.com."),
     "/settings/api-keys": t("Create keys that let a site read its own consent log, e.g. in the WordPress plugin."),
+    "/settings/spam-protection": t("Protect your website's forms from spam bots, without puzzles or cookies."),
     "/settings/blacklist-ip": t("Exclude specific IP addresses from analytics and reporting."),
     "/settings/workspaces": t("Manage client workspaces for your agency. Create and organize client domains."),
     "/settings/team-insights": t("See who on your team uses the platform, how often, and which sections and domains they work on."),

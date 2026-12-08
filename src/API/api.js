@@ -565,6 +565,12 @@ const API = {
         url: `${ScannerHost}/api/evidence`,
         headers: { "Authorization": Authentication.getToken(), "Organisation": Authentication.getOrganisation(), "X-User-Email": Authentication.getUserId(), "Content-Type": "application/json" }
     },
+    // Shield (spam protection) sites and keys — api/shield-sites.js
+    shieldSites: {
+        url: `${ScannerHost}/api/shield-sites`,
+        headers: { "Authorization": Authentication.getToken(), "Organisation": Authentication.getOrganisation(), "X-User-Email": Authentication.getUserId(), "Content-Type": "application/json" }
+    },
+    shieldPhp: `${ScannerHost}/api/shield-php`,
     legalBasis: {
         url: `${ScannerHost}/api/legal-basis`,
         headers: { "Authorization": Authentication.getToken(), "Organisation": Authentication.getOrganisation(), "X-User-Email": Authentication.getUserId(), "Content-Type": "application/json" }

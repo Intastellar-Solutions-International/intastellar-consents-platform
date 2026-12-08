@@ -37,6 +37,8 @@ import SubscriptionPlans from "./Components/SubscriptionPlans";
 import Compare from "./Pages/Reports/Compare";
 import BlacklistIp from "./Pages/Settings/BlacklistIp";
 import ApiKeys from "./Pages/Settings/ApiKeys";
+import SpamProtection from "./Pages/Settings/SpamProtection";
+import { t } from "./i18n/index.js";
 import CreateUser from "./Pages/Settings/CreateUser";
 import AuthLogin from "./Login/AuthLogin";
 import Experiments from "./Pages/Experiments/Experiments";
@@ -875,6 +877,12 @@ export default function App() {
                                             <ErrorBoundary>
                                                 {["admin", "super-admin"].includes(Authentication.getCurrentOrganisationRole()) ? <ApiKeys />
                                                     : <p style={{ padding: "40px", color: "var(--color-text-muted)" }}>Admin access required.</p>}
+                                            </ErrorBoundary>
+                                        </Route>
+                                        <Route path="/settings/spam-protection">
+                                            <ErrorBoundary>
+                                                {["admin", "super-admin"].includes(Authentication.getCurrentOrganisationRole()) ? <SpamProtection />
+                                                    : <p style={{ padding: "40px", color: "var(--color-text-muted)" }}>{t("Admin access required.")}</p>}
                                             </ErrorBoundary>
                                         </Route>
                                         <Route path="/settings/team-insights">

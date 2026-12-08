@@ -74,3 +74,12 @@ test("shield: keys have the expected shape", () => {
 test("shield: widget script parses", () => {
     assert.doesNotThrow(() => new Function(WIDGET_SCRIPT));
 });
+
+test("shield: domains entered in Settings are cleaned up and validated", async () => {
+    const { parseDomains } = await import("../api/shield-sites.js");
+    assert.deepStrictEqual(parseDomains("https://www.Example.com/contact, example.dk  localhost:8080"), { domains: ["www.example.com", "example.dk", "localhost"] });
+    assert.deepStrictEqual(parseDomains(["a.com", "A.com"]), { domains: ["a.com"] });
+    assert.ok(parseDomains("").error);
+    assert.ok(parseDomains("not a domain").error);
+    assert.ok(parseDomains(Array.from({ length: 11 }, (_, i) => `d${i}.com`)).error);
+});

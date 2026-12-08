@@ -91,6 +91,11 @@ export const reportsLinks = [
         view: ["admin", "super-admin"],
     },
     {
+        name: "Spam protection",
+        path: "/settings/spam-protection",
+        view: ["admin", "super-admin"],
+    },
+    {
         name: "Blacklist IP",
         path: "/settings/blacklist-ip",
         view: ["admin", "super-admin", "manager"]
