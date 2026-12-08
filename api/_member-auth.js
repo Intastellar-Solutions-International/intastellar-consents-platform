@@ -142,6 +142,44 @@ export async function requireMember(req, { fetchImpl = globalThis.fetch, secret,
 }
 
 /**
+ * { email } for a confirmed Intastellar Account, with no organisation involved
+ * (personal resources, e.g. Shield keys on inta.dev); otherwise { status, error }.
+ * The email comes from the token, so the token itself must be real: its
+ * signature when JWT_SECRET(S) is set, and always the accounts service, which
+ * answers a valid session with its organisation list (possibly empty) and an
+ * unknown or forged one with an error string ("Err_Login_Expired").
+ */
+export async function requireAccount(req, { fetchImpl = globalThis.fetch, secret, now = Date.now() } = {}) {
+    const unauthorized = { status: 401, error: "Unauthorized" };
+    const raw = rawJwt(req.headers.authorization);
+    const claims = raw && jwtClaims(raw, now / 1000);
+    if (!claims || claims.iss !== "Intastellar Account") return unauthorized;
+    const secrets = secret ? [secret] : configuredSecrets();
+    if (secrets.length && !secrets.some((key) => signatureValid(raw, key))) return unauthorized;
+
+    const email = claimEmail(claims);
+    if (!email) return unauthorized;
+    const fromClient = String(req.headers["x-user-email"] || "").trim();
+    if (fromClient && fromClient.toLowerCase() !== email.toLowerCase()) return unauthorized;
+
+    const key = createHash("sha256").update(`account|${req.headers.authorization}|${email}`).digest("hex");
+    if (confirmed.get(key) > now) return { email };
+    try {
+        const response = await fetchImpl(MEMBERSHIP_URL, {
+            method: "POST",
+            headers: { Authorization: req.headers.authorization, "Content-Type": "application/json" },
+            body: JSON.stringify({ organisationMember: email }),
+        });
+        const body = response.ok ? await response.json() : null;
+        if (body == null || typeof body === "string" || body.error) return unauthorized;
+    } catch {
+        return { status: 503, error: "Account could not be confirmed" };
+    }
+    confirmed.set(key, now + CACHE_MS);
+    return { email };
+}
+
+/**
  * Wraps an endpoint so a signed-in person can only act on organisations they
  * belong to: a request with an Intastellar Accounts token and an
  * Organisation header must pass requireMember (cached) before the handler

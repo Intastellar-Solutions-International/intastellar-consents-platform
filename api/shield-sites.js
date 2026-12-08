@@ -1,5 +1,5 @@
 import { getPool } from "./_db.js";
-import { requireMember } from "./_member-auth.js";
+import { requireMember, requireAccount } from "./_member-auth.js";
 import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors } from "./_shield.js";
 
 /**
@@ -21,7 +21,9 @@ import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret,
  * works on the hostnames it lists, so listing someone else's domain gains
  * nothing.
  *
- * Headers: Authorization (Bearer), Organisation, X-User-Email
+ * Headers: Authorization (Bearer), X-User-Email, and Organisation for the
+ * organisation's sites. Without Organisation the request covers the signed-in
+ * person's own sites (no organisation), e.g. keys created on inta.dev.
  */
 const ALLOWED_ORIGINS = [
     "https://www.intastellarconsents.com",
@@ -55,6 +57,21 @@ export function parseDomains(input) {
     return { domains: unique };
 }
 
+/**
+ * Which sites a request covers: an organisation's, or one person's own
+ * (organisation_id NULL, owner_email). `cond(n, alias)` is the SQL for it
+ * with the value at $n.
+ */
+function scopeFor(member) {
+    if (member.organisationId) {
+        return { organisationId: member.organisationId, value: member.organisationId,
+            cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id = $${n}` };
+    }
+    const email = member.email.toLowerCase();
+    return { organisationId: null, value: email,
+        cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id IS NULL AND lower(${a ? a + "." : ""}owner_email) = $${n}` };
+}
+
 const cleanLabel = (label) => String(label || "").trim().slice(0, 80) || null;
 const validId = (id) => /^\d{1,18}$/.test(String(id ?? ""));
 
@@ -69,7 +86,7 @@ const toSite = (r) => ({
     last30: { passed: r.passed || 0, blocked: r.blocked || 0, reasons: r.reasons || {} },
 });
 
-async function listSites(db, organisationId) {
+async function listSites(db, scope) {
     const { rows } = await db.query(
         `SELECT s.*,
                 (SELECT COUNT(*)::int FROM shield_events e WHERE e.site_id = s.id AND e.kind = 'verify' AND e.success
@@ -82,9 +99,9 @@ async function listSites(db, organisationId) {
                        AND e.created_at > NOW() - INTERVAL '30 days'
                      GROUP BY 1) r) AS reasons
            FROM shield_sites s
-          WHERE s.organisation_id = $1 AND s.revoked_at IS NULL
+          WHERE ${scope.cond(1)} AND s.revoked_at IS NULL
           ORDER BY s.created_at DESC`,
-        [organisationId]
+        [scope.value]
     );
     return rows.map(toSite);
 }
@@ -105,12 +122,12 @@ export function dayRange(query, now = new Date()) {
 // Only verify events count as submissions: "solve" is the widget getting a
 // token, which may never reach the site's server (a person who gives up, or
 // a site whose backend doesn't check yet — that's what `tokens` shows).
-async function overview(db, organisationId, range, siteId) {
-    const params = [organisationId, range.from, range.to];
+async function overview(db, scope, range, siteId) {
+    const params = [scope.value, range.from, range.to];
     let siteFilter = "";
     if (siteId) { params.push(siteId); siteFilter = `AND s.id = $4`; }
     const from = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id`;
-    const where = `WHERE s.organisation_id = $1 AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date ${siteFilter}`;
+    const where = `WHERE ${scope.cond(1)} AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date ${siteFilter}`;
 
     const [daily, reasons, perSite] = await Promise.all([
         db.query(
@@ -134,7 +151,7 @@ async function overview(db, organisationId, range, siteId) {
                FROM shield_sites s
                LEFT JOIN shield_events e ON e.site_id = s.id
                     AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date
-              WHERE s.organisation_id = $1 AND s.revoked_at IS NULL ${siteFilter}
+              WHERE ${scope.cond(1)} AND s.revoked_at IS NULL ${siteFilter}
               GROUP BY s.id ORDER BY s.created_at DESC`, params),
     ]);
 
@@ -157,9 +174,9 @@ async function overview(db, organisationId, range, siteId) {
     };
 }
 
-async function activity(db, organisationId, query) {
-    const params = [organisationId];
-    const where = [`s.organisation_id = $1`, `e.kind = 'verify'`];
+async function activity(db, scope, query) {
+    const params = [scope.value];
+    const where = [scope.cond(1), `e.kind = 'verify'`];
     if (validId(query.site)) { params.push(query.site); where.push(`s.id = $${params.length}`); }
     if (query.outcome === "passed") where.push(`e.success`);
     if (query.outcome === "blocked") where.push(`NOT e.success`);
@@ -191,9 +208,12 @@ async function handler(req, res) {
     setCors(req, res);
     if (req.method === "OPTIONS") return res.status(204).end();
 
-    const member = await requireMember(req);
+    // With an Organisation header: that organisation's sites (membership
+    // checked). Without: the signed-in person's own sites.
+    const member = req.headers.organisation ? await requireMember(req) : await requireAccount(req);
     if (member.error) return res.status(member.status).json({ error: member.error });
-    const { organisationId, email } = member;
+    const scope = scopeFor(member);
+    const { email } = member;
 
     const db = getPool();
     await ensureShieldTables(db);
@@ -203,10 +223,10 @@ async function handler(req, res) {
         if (q.view === "overview") {
             const range = dayRange(q);
             if (!range) return res.status(400).json({ error: "Invalid date range" });
-            return res.status(200).json(await overview(db, organisationId, range, validId(q.site) ? q.site : null));
+            return res.status(200).json(await overview(db, scope, range, validId(q.site) ? q.site : null));
         }
-        if (q.view === "activity") return res.status(200).json(await activity(db, organisationId, q));
-        return res.status(200).json({ sites: await listSites(db, organisationId) });
+        if (q.view === "activity") return res.status(200).json(await activity(db, scope, q));
+        return res.status(200).json({ sites: await listSites(db, scope) });
     }
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
@@ -217,9 +237,9 @@ async function handler(req, res) {
         if (parsed.error) return res.status(400).json({ error: parsed.error });
         const secretKey = newSecretKey();
         const { rows } = await db.query(
-            `INSERT INTO shield_sites (organisation_id, label, domains, site_key, secret_hash, secret_prefix, secret_enc)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-            [organisationId, cleanLabel(body.label), parsed.domains, newSiteKey(), sha256Hex(secretKey), secretKey.slice(0, 12), encryptSecret(secretKey)]
+            `INSERT INTO shield_sites (organisation_id, owner_email, label, domains, site_key, secret_hash, secret_prefix, secret_enc)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+            [scope.organisationId, email.toLowerCase(), cleanLabel(body.label), parsed.domains, newSiteKey(), sha256Hex(secretKey), secretKey.slice(0, 12), encryptSecret(secretKey)]
         );
         return res.status(200).json({ site: toSite(rows[0]), secretKey });
     }
@@ -231,9 +251,9 @@ async function handler(req, res) {
         const { rows } = await db.query(
             `UPDATE shield_events e SET not_spam_at = ${body.undo ? "NULL" : "NOW()"}, not_spam_by = ${body.undo ? "NULL" : "$3"}
                FROM shield_sites s
-              WHERE e.id = $1 AND e.site_id = s.id AND s.organisation_id = $2 AND e.kind = 'verify' AND NOT e.success
+              WHERE e.id = $1 AND e.site_id = s.id AND ${scope.cond(2)} AND e.kind = 'verify' AND NOT e.success
               RETURNING e.id, e.not_spam_at`,
-            body.undo ? [body.eventId, organisationId] : [body.eventId, organisationId, email]
+            body.undo ? [body.eventId, scope.value] : [body.eventId, scope.value, email]
         );
         return rows[0]
             ? res.status(200).json({ id: String(rows[0].id), notSpamAt: rows[0].not_spam_at })
@@ -241,14 +261,14 @@ async function handler(req, res) {
     }
 
     if (!validId(body.id)) return res.status(400).json({ error: "Missing site id" });
-    const own = `id = $1 AND organisation_id = $2 AND revoked_at IS NULL`;
+    const own = `id = $1 AND ${scope.cond(2, "")} AND revoked_at IS NULL`;
 
     if (body.action === "update") {
         const parsed = parseDomains(body.domains);
         if (parsed.error) return res.status(400).json({ error: parsed.error });
         const { rows } = await db.query(
             `UPDATE shield_sites SET label = $3, domains = $4 WHERE ${own} RETURNING *`,
-            [body.id, organisationId, cleanLabel(body.label), parsed.domains]
+            [body.id, scope.value, cleanLabel(body.label), parsed.domains]
         );
         return rows[0] ? res.status(200).json({ site: toSite(rows[0]) }) : res.status(404).json({ error: "Site not found" });
     }
@@ -257,13 +277,13 @@ async function handler(req, res) {
         const secretKey = newSecretKey();
         const { rows } = await db.query(
             `UPDATE shield_sites SET secret_hash = $3, secret_prefix = $4, secret_enc = $5 WHERE ${own} RETURNING *`,
-            [body.id, organisationId, sha256Hex(secretKey), secretKey.slice(0, 12), encryptSecret(secretKey)]
+            [body.id, scope.value, sha256Hex(secretKey), secretKey.slice(0, 12), encryptSecret(secretKey)]
         );
         return rows[0] ? res.status(200).json({ site: toSite(rows[0]), secretKey }) : res.status(404).json({ error: "Site not found" });
     }
 
     if (body.action === "reveal") {
-        const { rows } = await db.query(`SELECT * FROM shield_sites WHERE ${own}`, [body.id, organisationId]);
+        const { rows } = await db.query(`SELECT * FROM shield_sites WHERE ${own}`, [body.id, scope.value]);
         if (!rows[0]) return res.status(404).json({ error: "Site not found" });
         const secretKey = decryptSecret(rows[0].secret_enc);
         // Only a hash exists for sites created before secrets were kept: a new secret makes it viewable.
@@ -272,7 +292,7 @@ async function handler(req, res) {
     }
 
     if (body.action === "revoke") {
-        const { rowCount } = await db.query(`UPDATE shield_sites SET revoked_at = NOW() WHERE ${own}`, [body.id, organisationId]);
+        const { rowCount } = await db.query(`UPDATE shield_sites SET revoked_at = NOW() WHERE ${own}`, [body.id, scope.value]);
         return rowCount ? res.status(200).json({ ok: true }) : res.status(404).json({ error: "Site not found" });
     }
 

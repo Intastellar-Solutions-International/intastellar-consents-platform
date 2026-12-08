@@ -144,3 +144,29 @@ test("shield content: fake phones, links, sensitive fields and size limits", asy
     assert.deepStrictEqual(checkContent(null), { reasons: [], hard: false, penalty: 0 });
     assert.deepStrictEqual(checkContent("not an object"), { reasons: [], hard: false, penalty: 0 });
 });
+
+test("shield: personal keys need a real Intastellar Account (no organisation)", async () => {
+    const { requireAccount } = await import("../api/_member-auth.js");
+    const crypto = await import("node:crypto");
+    const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const jwt = (claims) => {
+        const head = `${enc({ alg: "HS256" })}.${enc(claims)}`;
+        return `${head}.${crypto.createHmac("sha256", "acc-secret").update(head).digest("base64url")}`;
+    };
+    const req = (claims, email = "dev@example.com") => ({ headers: { authorization: `Bearer ${Buffer.from(jwt(claims)).toString("base64")}`, "x-user-email": email } });
+    const reply = (body, ok = true) => async () => ({ ok, json: async () => body });
+    const claims = { iss: "Intastellar Account", email: "dev@example.com", exp: 4000000000 };
+
+    // A valid session: the accounts service answers with an organisation list, also an empty one.
+    assert.deepStrictEqual(await requireAccount(req(claims), { fetchImpl: reply([]), secret: "acc-secret" }), { email: "dev@example.com" });
+    // A forged or expired session: the service answers with an error string.
+    assert.strictEqual((await requireAccount(req({ ...claims, email: "x@example.com" }, "x@example.com"), { fetchImpl: reply("Err_Login_Expired"), secret: "acc-secret" })).status, 401);
+    // The email header must match the token's.
+    assert.strictEqual((await requireAccount(req(claims, "other@example.com"), { fetchImpl: reply([]), secret: "acc-secret" })).status, 401);
+    // Wrong signature, wrong issuer, expired.
+    assert.strictEqual((await requireAccount(req(claims), { fetchImpl: reply([]), secret: "other-secret" })).status, 401);
+    assert.strictEqual((await requireAccount(req({ ...claims, iss: "Intastellar Cron" }), { fetchImpl: reply([]), secret: "acc-secret" })).status, 401);
+    assert.strictEqual((await requireAccount(req({ ...claims, exp: 1 }), { fetchImpl: reply([]), secret: "acc-secret" })).status, 401);
+    // Accounts service down: refused, not let through.
+    assert.strictEqual((await requireAccount(req({ ...claims, email: "down@example.com" }, "down@example.com"), { fetchImpl: async () => { throw new Error("offline"); }, secret: "acc-secret" })).status, 503);
+});

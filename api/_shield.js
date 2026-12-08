@@ -247,6 +247,9 @@ export async function ensureShieldTables(db) {
         )
     `);
     await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS secret_enc TEXT`);
+    // Who created the site; for sites without an organisation, also who owns them.
+    await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS owner_email TEXT`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_sites_owner ON shield_sites (lower(owner_email)) WHERE organisation_id IS NULL`);
     await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS not_spam_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS not_spam_by TEXT`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_ip ON shield_events (ip_hash, created_at DESC) WHERE ip_hash IS NOT NULL`);
