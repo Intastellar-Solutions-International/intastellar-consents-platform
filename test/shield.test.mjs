@@ -170,3 +170,20 @@ test("shield: personal keys need a real Intastellar Account (no organisation)", 
     // Accounts service down: refused, not let through.
     assert.strictEqual((await requireAccount(req({ ...claims, email: "down@example.com" }, "down@example.com"), { fetchImpl: async () => { throw new Error("offline"); }, secret: "acc-secret" })).status, 503);
 });
+
+test("shield: inta.dev's portal key acts only for a named personal workspace", async () => {
+    const { portalMember } = await import("../api/shield-sites.js");
+    const KEY = "portal-key-0123456789-0123456789-abcdef";
+    const req = (headers) => ({ headers: { authorization: `Bearer ${KEY}`, ...headers } });
+    // Not the portal key (an Intastellar Accounts token, or nothing configured): not a portal request.
+    assert.strictEqual(portalMember({ headers: { authorization: "Bearer something-else" } }, KEY), null);
+    assert.strictEqual(portalMember(req({ "x-shield-owner": "user:1" }), undefined), null);
+    assert.strictEqual(portalMember(req({ "x-shield-owner": "user:1" }), "short"), null);
+    assert.deepStrictEqual(portalMember(req({ "x-shield-owner": "user:65f0c2a1", "x-user-email": "Dev@Example.com" }), KEY),
+        { ownerKey: "portal:user:65f0c2a1", email: "dev@example.com" });
+    assert.deepStrictEqual(portalMember(req({ "x-shield-owner": "github:12345" }), KEY), { ownerKey: "portal:github:12345", email: null });
+    for (const owner of ["", "nocolon", "user:", "user:has space", "USER:1", "account:x@y.dk; DROP"]) {
+        assert.strictEqual(portalMember(req({ "x-shield-owner": owner }), KEY).status, 400, owner);
+    }
+    assert.strictEqual(portalMember(req({ "x-shield-owner": "user:1", organisation: "7" }), KEY).status, 400);
+});

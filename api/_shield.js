@@ -250,6 +250,23 @@ export async function ensureShieldTables(db) {
     // Who created the site; for sites without an organisation, also who owns them.
     await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS owner_email TEXT`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_sites_owner ON shield_sites (lower(owner_email)) WHERE organisation_id IS NULL`);
+    // Personal workspaces (sites without an organisation) are keyed by owner:
+    // "account:<email>" for an Intastellar Accounts sign-in, "portal:<id>" for
+    // a user that inta.dev vouches for (GitHub sign-in included).
+    await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS owner_key TEXT`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_sites_owner_key ON shield_sites (owner_key) WHERE organisation_id IS NULL`);
+    await db.query(`
+        UPDATE shield_sites SET owner_key = 'account:' || lower(owner_email)
+         WHERE organisation_id IS NULL AND owner_key IS NULL AND owner_email IS NOT NULL
+    `);
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS shield_workspaces (
+            owner_key    TEXT PRIMARY KEY,
+            email        TEXT,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    `);
     await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS not_spam_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS not_spam_by TEXT`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_ip ON shield_events (ip_hash, created_at DESC) WHERE ip_hash IS NOT NULL`);

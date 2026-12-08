@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "crypto";
 import { getPool } from "./_db.js";
 import { requireMember, requireAccount } from "./_member-auth.js";
 import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors } from "./_shield.js";
@@ -16,14 +17,24 @@ import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret,
  * POST { action: "rotate", id }                 → { site, secretKey }
  * POST { action: "reveal", id }                 → { site, secretKey }   (409 for sites created before secrets were kept)
  * POST { action: "revoke", id }                 → { ok }
+ * POST { action: "start", label?, domains? }    → personal workspaces only: opens the workspace
+ *      on first use; with domains and no site yet it also creates the first one.
+ *      → { workspace: { created }, sites } or, with a new site, also { site, secretKey }
  *
  * Domains needn't be CMP domains: Shield is its own product, and a key only
  * works on the hostnames it lists, so listing someone else's domain gains
  * nothing.
  *
- * Headers: Authorization (Bearer), X-User-Email, and Organisation for the
- * organisation's sites. Without Organisation the request covers the signed-in
- * person's own sites (no organisation), e.g. keys created on inta.dev.
+ * Who a request acts for, by its headers:
+ * - Authorization: Bearer <Intastellar Accounts token> + Organisation →
+ *   that organisation's sites (membership checked).
+ * - Same without Organisation → the signed-in person's own workspace
+ *   ("account:<email>").
+ * - Authorization: Bearer <SHIELD_PORTAL_KEY> + X-Shield-Owner: <id> → a
+ *   workspace inta.dev's server vouches for ("portal:<id>"), e.g. a user who
+ *   only signed in there with GitHub. The key can't reach organisation sites
+ *   or account workspaces.
+ * X-User-Email is the person's email where known.
  */
 const ALLOWED_ORIGINS = [
     "https://www.intastellarconsents.com",
@@ -64,12 +75,34 @@ export function parseDomains(input) {
  */
 function scopeFor(member) {
     if (member.organisationId) {
-        return { organisationId: member.organisationId, value: member.organisationId,
+        return { organisationId: member.organisationId, ownerKey: null, value: member.organisationId,
             cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id = $${n}` };
     }
-    const email = member.email.toLowerCase();
-    return { organisationId: null, value: email,
-        cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id IS NULL AND lower(${a ? a + "." : ""}owner_email) = $${n}` };
+    const ownerKey = member.ownerKey || `account:${member.email.toLowerCase()}`;
+    return { organisationId: null, ownerKey, value: ownerKey,
+        cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id IS NULL AND ${a ? a + "." : ""}owner_key = $${n}` };
+}
+
+// A personal workspace can hold this many sites; organisations aren't capped.
+export const MAX_PERSONAL_SITES = 25;
+const PORTAL_OWNER = /^[a-z][a-z0-9-]{1,19}:[A-Za-z0-9._@-]{1,100}$/;
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+
+/**
+ * inta.dev's server, holding SHIELD_PORTAL_KEY, acting for one of its users.
+ * null when the request isn't using the portal key (then it's an
+ * Intastellar Accounts token), { status, error } when it is but is malformed.
+ */
+export function portalMember(req, key = process.env.SHIELD_PORTAL_KEY) {
+    if (!key || key.length < 32) return null;
+    const given = Buffer.from(String(req.headers.authorization || "").replace(/^Bearer\s+/i, ""));
+    const expected = Buffer.from(key);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+    if (req.headers.organisation) return { status: 400, error: "The portal key can't act for an organisation" };
+    const owner = String(req.headers["x-shield-owner"] || "").trim();
+    if (!PORTAL_OWNER.test(owner)) return { status: 400, error: "Missing or invalid X-Shield-Owner" };
+    const email = String(req.headers["x-user-email"] || "").trim().toLowerCase();
+    return { ownerKey: `portal:${owner}`, email: EMAIL.test(email) ? email : null };
 }
 
 const cleanLabel = (label) => String(label || "").trim().slice(0, 80) || null;
@@ -210,10 +243,10 @@ async function handler(req, res) {
 
     // With an Organisation header: that organisation's sites (membership
     // checked). Without: the signed-in person's own sites.
-    const member = req.headers.organisation ? await requireMember(req) : await requireAccount(req);
+    const member = portalMember(req) || (req.headers.organisation ? await requireMember(req) : await requireAccount(req));
     if (member.error) return res.status(member.status).json({ error: member.error });
     const scope = scopeFor(member);
-    const { email } = member;
+    const email = member.email || null;
 
     const db = getPool();
     await ensureShieldTables(db);
@@ -232,16 +265,47 @@ async function handler(req, res) {
 
     const body = req.body && typeof req.body === "object" ? req.body : {};
 
-    if (body.action === "create") {
+    async function createSite() {
         const parsed = parseDomains(body.domains);
-        if (parsed.error) return res.status(400).json({ error: parsed.error });
+        if (parsed.error) return { status: 400, error: parsed.error };
+        if (scope.ownerKey) {
+            const { rows: [{ n }] } = await db.query(
+                `SELECT COUNT(*)::int AS n FROM shield_sites s WHERE ${scope.cond(1)} AND s.revoked_at IS NULL`, [scope.value]);
+            if (n >= MAX_PERSONAL_SITES) return { status: 409, error: `A personal workspace holds up to ${MAX_PERSONAL_SITES} sites.` };
+        }
         const secretKey = newSecretKey();
         const { rows } = await db.query(
-            `INSERT INTO shield_sites (organisation_id, owner_email, label, domains, site_key, secret_hash, secret_prefix, secret_enc)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-            [scope.organisationId, email.toLowerCase(), cleanLabel(body.label), parsed.domains, newSiteKey(), sha256Hex(secretKey), secretKey.slice(0, 12), encryptSecret(secretKey)]
+            `INSERT INTO shield_sites (organisation_id, owner_key, owner_email, label, domains, site_key, secret_hash, secret_prefix, secret_enc)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+            [scope.organisationId, scope.ownerKey, email, cleanLabel(body.label), parsed.domains, newSiteKey(), sha256Hex(secretKey), secretKey.slice(0, 12), encryptSecret(secretKey)]
         );
-        return res.status(200).json({ site: toSite(rows[0]), secretKey });
+        return { site: toSite(rows[0]), secretKey };
+    }
+
+    if (body.action === "create") {
+        const out = await createSite();
+        return out.error ? res.status(out.status).json({ error: out.error }) : res.status(200).json(out);
+    }
+
+    // First visit without an organisation: open the personal workspace and,
+    // when the form already has domains, create the first site with it, so
+    // sign in → name the site → keys is one round trip.
+    if (body.action === "start") {
+        if (!scope.ownerKey) return res.status(400).json({ error: "start is for personal workspaces; organisations use create" });
+        const { rows: [ws] } = await db.query(
+            `INSERT INTO shield_workspaces (owner_key, email) VALUES ($1, $2)
+             ON CONFLICT (owner_key) DO UPDATE SET last_seen_at = NOW(), email = COALESCE(EXCLUDED.email, shield_workspaces.email)
+             RETURNING (xmax = 0) AS created`,
+            [scope.ownerKey, email]
+        );
+        const workspace = { created: ws.created };
+        const sites = await listSites(db, scope);
+        if (sites.length || body.domains == null || String(body.domains).trim() === "") {
+            return res.status(200).json({ workspace, sites });
+        }
+        const out = await createSite();
+        if (out.error) return res.status(out.status).json({ error: out.error, workspace });
+        return res.status(200).json({ workspace, sites: [out.site], site: out.site, secretKey: out.secretKey });
     }
 
     // A blocked submission someone says was real: feedback for tuning the checks.
@@ -253,7 +317,7 @@ async function handler(req, res) {
                FROM shield_sites s
               WHERE e.id = $1 AND e.site_id = s.id AND ${scope.cond(2)} AND e.kind = 'verify' AND NOT e.success
               RETURNING e.id, e.not_spam_at`,
-            body.undo ? [body.eventId, scope.value] : [body.eventId, scope.value, email]
+            body.undo ? [body.eventId, scope.value] : [body.eventId, scope.value, email || scope.ownerKey]
         );
         return rows[0]
             ? res.status(200).json({ id: String(rows[0].id), notSpamAt: rows[0].not_spam_at })
