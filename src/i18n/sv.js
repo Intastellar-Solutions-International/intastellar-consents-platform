@@ -1252,6 +1252,12 @@ const sv = {
     "The event could not be saved.": "Händelsen kunde inte sparas.",
     "Type": "Typ",
     // Settings → Spam protection (Shield)
+    "Spam text (sales pitch, listing offer, SEO)": "Spamtext (säljpitch, listningserbjudande, SEO)",
+    "Sales-like wording": "Säljaktig formulering",
+    "Advertises the sender's own website": "Gör reklam för avsändarens egen webbplats",
+    "Fake phone number": "Falskt telefonnummer",
+    "Many links or a link shortener": "Många länkar eller en länkförkortare",
+    "Send the form's fields as {fields} to have the text checked too: sales pitches, listing and SEO offers, the sender advertising their own site, fake phone numbers, lots of links. They're checked in memory and not stored. Leave passwords and card numbers out.": "Skicka formulärets fält som {fields} för att även få texten kontrollerad: säljpitchar, erbjudanden om listning och SEO, avsändare som gör reklam för sin egen webbplats, falska telefonnummer, många länkar. De kontrolleras i minnet och sparas inte. Utelämna lösenord och kortnummer.",
     "Verify with the API": "Verifiera via API:t",
     "For servers that don't use IntaShield.php, in any language. Verify each token once, from your server, before you accept the submission.": "För servrar som inte använder IntaShield.php, i valfritt språk. Verifiera varje token en gång från din server innan du godtar inskicket.",
     "Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.": "Godta inskicket bara när {success} är true. Body kan också vara form-encoded, och den hemliga nyckeln kan skickas som fältet {secret} i stället för i headern. Svaret har samma format som hos Cloudflare Turnstile och reCAPTCHA.",

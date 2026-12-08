@@ -1252,6 +1252,12 @@ const nl = {
     "The event could not be saved.": "De gebeurtenis kon niet worden opgeslagen.",
     "Type": "Type",
     // Settings → Spam protection (Shield)
+    "Spam text (sales pitch, listing offer, SEO)": "Spamtekst (verkooppraatje, vermeldingsaanbod, SEO)",
+    "Sales-like wording": "Verkoopachtige bewoordingen",
+    "Advertises the sender's own website": "Maakt reclame voor de eigen website van de afzender",
+    "Fake phone number": "Nep-telefoonnummer",
+    "Many links or a link shortener": "Veel links of een linkverkorter",
+    "Send the form's fields as {fields} to have the text checked too: sales pitches, listing and SEO offers, the sender advertising their own site, fake phone numbers, lots of links. They're checked in memory and not stored. Leave passwords and card numbers out.": "Stuur de velden van het formulier mee als {fields} om ook de tekst te laten controleren: verkooppraatjes, vermeldings- en SEO-aanbiedingen, afzenders die hun eigen site aanprijzen, nep-telefoonnummers, veel links. Ze worden in het geheugen gecontroleerd en niet opgeslagen. Laat wachtwoorden en kaartnummers weg.",
     "Verify with the API": "Verifiëren via de API",
     "For servers that don't use IntaShield.php, in any language. Verify each token once, from your server, before you accept the submission.": "Voor servers die IntaShield.php niet gebruiken, in elke taal. Verifieer elk token één keer vanaf je server voordat je de inzending accepteert.",
     "Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.": "Accepteer de inzending alleen als {success} true is. De body mag ook form-encoded zijn, en de geheime sleutel kan als veld {secret} worden meegestuurd in plaats van in de header. Het antwoord heeft dezelfde vorm als bij Cloudflare Turnstile en reCAPTCHA.",

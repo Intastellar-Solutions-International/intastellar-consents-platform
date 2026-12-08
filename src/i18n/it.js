@@ -1252,6 +1252,12 @@ const it = {
     "The event could not be saved.": "Impossibile salvare l’evento.",
     "Type": "Tipo",
     // Settings → Spam protection (Shield)
+    "Spam text (sales pitch, listing offer, SEO)": "Testo di spam (proposta commerciale, offerta di inserimento, SEO)",
+    "Sales-like wording": "Formulazione commerciale",
+    "Advertises the sender's own website": "Pubblicizza il sito del mittente",
+    "Fake phone number": "Numero di telefono falso",
+    "Many links or a link shortener": "Molti link o un accorciatore di link",
+    "Send the form's fields as {fields} to have the text checked too: sales pitches, listing and SEO offers, the sender advertising their own site, fake phone numbers, lots of links. They're checked in memory and not stored. Leave passwords and card numbers out.": "Invia i campi del modulo come {fields} per far controllare anche il testo: proposte commerciali, offerte di inserimento e SEO, mittenti che pubblicizzano il proprio sito, numeri di telefono falsi, molti link. Vengono controllati in memoria e non salvati. Non includere password e numeri di carta.",
     "Verify with the API": "Verifica tramite API",
     "For servers that don't use IntaShield.php, in any language. Verify each token once, from your server, before you accept the submission.": "Per i server che non usano IntaShield.php, in qualsiasi linguaggio. Verifica ogni token una sola volta, dal tuo server, prima di accettare l'invio.",
     "Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.": "Accetta l'invio solo quando {success} è true. Il corpo può anche essere form-encoded e la chiave segreta può essere inviata nel campo {secret} invece che nell'intestazione. La risposta ha lo stesso formato di Cloudflare Turnstile e reCAPTCHA.",

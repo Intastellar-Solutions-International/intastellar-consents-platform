@@ -45,6 +45,16 @@ if (!$check['success']) {
 // … send the mail / save the lead as before
 ```
 
+`verify()` also sends the form's fields (`$_POST`, without the Shield fields and anything that
+looks like a password or card number), so the text is checked too: sales pitches, listing and
+SEO offers, the sender advertising their own website, fake phone numbers like `1000000000`, and
+lots of links. The fields are checked in memory and not stored; only the reason codes are kept.
+Pass your own array as the fourth argument, or `array()` to skip the content check:
+
+```php
+$check = IntaShield::verify(getenv('INTA_SHIELD_SECRET'), null, true, array('message' => $message));
+```
+
 `$check` also has `score` (0–1) and `reasons`, for example `["honeypot"]`, `["too-fast"]` or
 `["no-interaction", "hosting-network"]`. Log them if you want to see why something was blocked.
 
@@ -61,8 +71,11 @@ POST https://analytics.consentsmanagement.com/api/shield-siteverify
 Authorization: Bearer shs_YOUR_SECRET_KEY
 Content-Type: application/json
 
-{ "response": "<the form's inta-shield-response field>" }
+{ "response": "<the form's inta-shield-response field>",
+  "fields": { "name": "…", "email": "…", "message": "…" } }
 ```
+
+`fields` is optional: the form's fields as name → value, for the content check.
 ```sh
 curl -X POST https://analytics.consentsmanagement.com/api/shield-siteverify \
   -H "Authorization: Bearer $INTA_SHIELD_SECRET" \
@@ -87,6 +100,10 @@ Accept the submission only when `success` is `true`. Each token can be verified 
 | `invalid-input-response` | The token is malformed or belongs to another site |
 | `timeout-or-duplicate` | The token is older than 5 minutes or was already verified |
 | `low-score` | Looks like spam; see `reasons` |
+
+Content reasons (only when `fields` is sent): `spam-content` (several kinds of sales/listing/SEO
+pitch at once: fails on its own), `sales-pitch`, `promotes-own-site`, `fake-phone`, `many-links`
+(each lowers the score by 0.3).
 
 ## Forms sent with JavaScript (fetch/XHR)
 

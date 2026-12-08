@@ -17,7 +17,8 @@ const VERIFY_EXAMPLE = `POST ${VERIFY_URL}
 Authorization: Bearer shs_…
 Content-Type: application/json
 
-{ "response": "<the form's inta-shield-response field>" }
+{ "response": "<the form's inta-shield-response field>",
+  "fields": { "name": "…", "email": "…", "message": "…" } }
 
 → { "success": true, "challenge_ts": "2026-12-08T09:30:00.000Z",
     "hostname": "www.example.com", "score": 1, "reasons": [],
@@ -45,6 +46,11 @@ const REASONS = {
     "no-interaction": "No mouse, touch or keyboard use",
     "hosting-network": "From a data centre network",
     "rate-limited": "Too many submissions from one IP",
+    "spam-content": "Spam text (sales pitch, listing offer, SEO)",
+    "sales-pitch": "Sales-like wording",
+    "promotes-own-site": "Advertises the sender's own website",
+    "fake-phone": "Fake phone number",
+    "many-links": "Many links or a link shortener",
 };
 
 async function callShield(body) {
@@ -250,6 +256,7 @@ export default function SpamProtection() {
                         </div>
                         <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
                             <p className="tw-m-0">{tx("Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.", { success: <code>success</code>, secret: <code>secret</code> })}</p>
+                            <p className="tw-m-0">{tx("Send the form's fields as {fields} to have the text checked too: sales pitches, listing and SEO offers, the sender advertising their own site, fake phone numbers, lots of links. They're checked in memory and not stored. Leave passwords and card numbers out.", { fields: <code>fields</code> })}</p>
                             <ul className="tw-m-0 tw-pl-4 tw-grid tw-gap-1">
                                 {ERROR_CODES.map(([code, text]) => <li key={code}><code>{code}</code>: {t(text)}</li>)}
                             </ul>

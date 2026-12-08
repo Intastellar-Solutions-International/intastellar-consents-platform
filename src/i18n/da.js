@@ -1252,6 +1252,12 @@ const da = {
     "The event could not be saved.": "Hændelsen kunne ikke gemmes.",
     "Type": "Type",
     // Settings → Spam protection (Shield)
+    "Spam text (sales pitch, listing offer, SEO)": "Spamtekst (salgstale, optagelsestilbud, SEO)",
+    "Sales-like wording": "Salgsagtig formulering",
+    "Advertises the sender's own website": "Reklamerer for afsenderens eget website",
+    "Fake phone number": "Falsk telefonnummer",
+    "Many links or a link shortener": "Mange links eller en linkforkorter",
+    "Send the form's fields as {fields} to have the text checked too: sales pitches, listing and SEO offers, the sender advertising their own site, fake phone numbers, lots of links. They're checked in memory and not stored. Leave passwords and card numbers out.": "Send formularens felter som {fields} for også at få teksten tjekket: salgstaler, tilbud om optagelse og SEO, afsenderen der reklamerer for sit eget website, falske telefonnumre, mange links. De tjekkes i hukommelsen og gemmes ikke. Udelad adgangskoder og kortnumre.",
     "Verify with the API": "Verificér via API'et",
     "For servers that don't use IntaShield.php, in any language. Verify each token once, from your server, before you accept the submission.": "Til servere, der ikke bruger IntaShield.php, i et hvilket som helst sprog. Verificér hvert token én gang fra din server, før du accepterer indsendelsen.",
     "Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.": "Acceptér kun indsendelsen, når {success} er true. Body kan også være form-encoded, og den hemmelige nøgle kan sendes som feltet {secret} i stedet for i headeren. Svaret har samme format som hos Cloudflare Turnstile og reCAPTCHA.",
