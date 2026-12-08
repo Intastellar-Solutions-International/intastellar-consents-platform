@@ -166,7 +166,7 @@ function ReportCard({ report, onDelete, onDuplicate }) {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function SavedReports() {
-    document.title = "My Reports | Site Analytics";
+    document.title = "My Reports | Intastellar Analytics";
 
     const { domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate } = useAnalyticsPageChrome();
     const history = useHistory();

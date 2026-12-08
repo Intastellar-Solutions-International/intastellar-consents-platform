@@ -107,7 +107,7 @@ export default function ShellRail() {
     }, []);
 
     // Analytics has its own grouped sidebar (AnalyticsSideNav), like the classic rail.
-    if (detectDashboardMode(path) === "analytics") return null;
+    if (detectDashboardMode(path) !== "cmp") return null;
 
     const groups = buildGroups(platform, currentDomain, Number(getOrg?.()?.id) === 1)
         .map((g) => ({ ...g, items: g.items.filter((i) => !i.tier || canAccess(i.tier)) }))

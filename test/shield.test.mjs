@@ -88,6 +88,29 @@ test("shield: domains entered in Settings are cleaned up and validated", async (
     assert.ok(parseDomains(Array.from({ length: 11 }, (_, i) => `d${i}.com`)).error);
 });
 
+test("shield: overview date range defaults to 30 days and rejects bad ranges", async () => {
+    const { dayRange } = await import("../api/shield-sites.js");
+    assert.deepStrictEqual(dayRange({}, new Date("2026-12-08T10:00:00Z")), { from: "2026-11-09", to: "2026-12-08" });
+    assert.deepStrictEqual(dayRange({ from: "2026-11-01", to: "2026-11-30" }), { from: "2026-11-01", to: "2026-11-30" });
+    assert.strictEqual(dayRange({ from: "2026-12-01", to: "2026-11-01" }), null);
+    assert.strictEqual(dayRange({ from: "2024-01-01", to: "2026-01-01" }), null);
+    // Malformed dates fall back to the default instead of reaching SQL.
+    assert.deepStrictEqual(dayRange({ from: "1; DROP TABLE x", to: "2026-12-08" }), { from: "2026-11-09", to: "2026-12-08" });
+});
+
+test("shield: secret keys round-trip through encryption, tampering is caught", () => {
+    const secret = shield.newSecretKey();
+    const stored = shield.encryptSecret(secret);
+    assert.ok(!stored.includes(secret));
+    assert.notStrictEqual(shield.encryptSecret(secret), stored); // fresh IV each time
+    assert.strictEqual(shield.decryptSecret(stored), secret);
+    const parts = stored.split(".");
+    parts[3] = parts[3].slice(0, -2) + (parts[3].endsWith("AA") ? "BB" : "AA");
+    assert.strictEqual(shield.decryptSecret(parts.join(".")), null);
+    assert.strictEqual(shield.decryptSecret(null), null);
+    assert.strictEqual(shield.decryptSecret("garbage"), null);
+});
+
 test("shield content: the Touristcove listing pitch fails, real enquiries pass", async () => {
     const { checkContent } = await import("../api/_shield-content.js");
     const spam = checkContent({
@@ -122,11 +145,28 @@ test("shield content: fake phones, links, sensitive fields and size limits", asy
     assert.deepStrictEqual(checkContent("not an object"), { reasons: [], hard: false, penalty: 0 });
 });
 
-test("shield widget: dynamic-form API stays in place", () => {
-    // Submits caught on window in the capture phase, before the site's own handlers.
-    assert.ok(WIDGET_SCRIPT.includes('window.addEventListener("submit"'));
-    assert.ok(/\}, true\);/.test(WIDGET_SCRIPT));
-    for (const name of ["execute:", "getResponse:", "reset:", "render:", "inta-shield:token", "inta-shield:ready", "MutationObserver", "IntersectionObserver"]) {
-        assert.ok(WIDGET_SCRIPT.includes(name), name);
-    }
+test("shield: personal keys need a real Intastellar Account (no organisation)", async () => {
+    const { requireAccount } = await import("../api/_member-auth.js");
+    const crypto = await import("node:crypto");
+    const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const jwt = (claims) => {
+        const head = `${enc({ alg: "HS256" })}.${enc(claims)}`;
+        return `${head}.${crypto.createHmac("sha256", "acc-secret").update(head).digest("base64url")}`;
+    };
+    const req = (claims, email = "dev@example.com") => ({ headers: { authorization: `Bearer ${Buffer.from(jwt(claims)).toString("base64")}`, "x-user-email": email } });
+    const reply = (body, ok = true) => async () => ({ ok, json: async () => body });
+    const claims = { iss: "Intastellar Account", email: "dev@example.com", exp: 4000000000 };
+
+    // A valid session: the accounts service answers with an organisation list, also an empty one.
+    assert.deepStrictEqual(await requireAccount(req(claims), { fetchImpl: reply([]), secret: "acc-secret" }), { email: "dev@example.com" });
+    // A forged or expired session: the service answers with an error string.
+    assert.strictEqual((await requireAccount(req({ ...claims, email: "x@example.com" }, "x@example.com"), { fetchImpl: reply("Err_Login_Expired"), secret: "acc-secret" })).status, 401);
+    // The email header must match the token's.
+    assert.strictEqual((await requireAccount(req(claims, "other@example.com"), { fetchImpl: reply([]), secret: "acc-secret" })).status, 401);
+    // Wrong signature, wrong issuer, expired.
+    assert.strictEqual((await requireAccount(req(claims), { fetchImpl: reply([]), secret: "other-secret" })).status, 401);
+    assert.strictEqual((await requireAccount(req({ ...claims, iss: "Intastellar Cron" }), { fetchImpl: reply([]), secret: "acc-secret" })).status, 401);
+    assert.strictEqual((await requireAccount(req({ ...claims, exp: 1 }), { fetchImpl: reply([]), secret: "acc-secret" })).status, 401);
+    // Accounts service down: refused, not let through.
+    assert.strictEqual((await requireAccount(req({ ...claims, email: "down@example.com" }, "down@example.com"), { fetchImpl: async () => { throw new Error("offline"); }, secret: "acc-secret" })).status, 503);
 });

@@ -1,6 +1,6 @@
 import punycode from "punycode";
 import AnalyticsSidebar from "./AnalyticsSidebar.js";
-import { buildAnalyticsLinks, buildCmpLinks } from "./SideNavLinks/index.js";
+import { buildAnalyticsLinks, buildCmpLinks, buildShieldLinks } from "./SideNavLinks/index.js";
 import { DomainContext } from "../../App.js";
 import { detectDashboardMode, isCombinedOrClearDomain } from "../../Functions/domainPathSegments.js";
 import { isNewShell, setNewShell } from "../../Functions/featureFlags.js";
@@ -9,6 +9,7 @@ import Authentication from "../../Authentication/Auth";
 import { Icon } from "../ui/icons.js";
 import { OPEN_HELP_EVENT } from "../Help/index.js";
 import { t } from "../../i18n/index.js";
+import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { DATA_RESIDENCY } from "../../Functions/trustCopy.js";
 
 const { useContext, useMemo } = React;
@@ -31,6 +32,7 @@ export default function AnalyticsSideNav() {
     const platform = localStorage.getItem("platform") || "gdpr";
 
     const domainLabel = useMemo(() => {
+        if (mode === "shield") return SHIELD_NAME;
         if (isCombinedOrClearDomain(globalDomain)) return mode === "analytics" ? "Analytics" : "Consents";
         try {
             return punycode.toUnicode(String(globalDomain).trim());
@@ -40,13 +42,13 @@ export default function AnalyticsSideNav() {
     }, [globalDomain, mode]);
 
     const links = useMemo(
-        () => (mode === "analytics"
-            ? buildAnalyticsLinks(globalDomain)
+        () => (mode === "analytics" ? buildAnalyticsLinks(globalDomain)
+            : mode === "shield" ? buildShieldLinks()
             : buildCmpLinks(platform, globalDomain, Number(getOrg?.()?.id) === 1)),
         [mode, globalDomain, platform]
     );
 
-    if (mode !== "analytics" && !newShell) return null;
+    if (mode === "cmp" && !newShell) return null;
 
     // What the old rail's footer offered, now in both products' sidebar.
     const footer = (

@@ -28,6 +28,9 @@ export const RATE_WINDOW_MIN = 10;
 export const RATE_LIMIT = 10;            // solves per IP per site per window
 export const PASS_SCORE = 0.5;
 export const SHIELD_RETENTION_DAYS = 30;
+// Blocked submissions someone marked as "not spam" are the data for tuning
+// the checks, so they're kept longer (they hold no content, only reasons).
+export const SHIELD_NOT_SPAM_RETENTION_DAYS = 365;
 
 // Hard signals fail the submission outright; soft ones lower the score, so a
 // single soft signal (a VPN user, say) still passes and two don't.
@@ -176,6 +179,33 @@ export function newSiteKey() {
     return "shk_" + crypto.randomBytes(16).toString("hex");
 }
 
+// Secret keys are stored twice: as SHA-256 for siteverify's lookup, and
+// encrypted (AES-256-GCM, key derived from SHIELD_SECRET) so the platform
+// can show them again. Sites created before this only have the hash.
+function secretCipherKey() {
+    return crypto.createHash("sha256").update(`shield-secret-key|${secret()}`).digest();
+}
+
+export function encryptSecret(plain) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", secretCipherKey(), iv);
+    const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+    return `v1.${b64url(iv)}.${b64url(cipher.getAuthTag())}.${b64url(data)}`;
+}
+
+/** Null when missing, tampered with, or encrypted under another SHIELD_SECRET. */
+export function decryptSecret(stored) {
+    const parts = String(stored || "").split(".");
+    if (parts.length !== 4 || parts[0] !== "v1") return null;
+    try {
+        const decipher = crypto.createDecipheriv("aes-256-gcm", secretCipherKey(), fromB64url(parts[1]));
+        decipher.setAuthTag(fromB64url(parts[2]));
+        return Buffer.concat([decipher.update(fromB64url(parts[3])), decipher.final()]).toString("utf8");
+    } catch {
+        return null;
+    }
+}
+
 export function newSecretKey() {
     return "shs_" + crypto.randomBytes(24).toString("hex");
 }
@@ -216,6 +246,11 @@ export async function ensureShieldTables(db) {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     `);
+    await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS secret_enc TEXT`);
+    // Who created the site; for sites without an organisation, also who owns them.
+    await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS owner_email TEXT`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_sites_owner ON shield_sites (lower(owner_email)) WHERE organisation_id IS NULL`);
+    await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS not_spam_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS not_spam_by TEXT`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_ip ON shield_events (ip_hash, created_at DESC) WHERE ip_hash IS NOT NULL`);
     ready = true;
@@ -280,4 +315,21 @@ export function setBrowserCors(req, res, domains) {
         res.setHeader("Access-Control-Allow-Headers", "Content-Type");
         res.setHeader("Access-Control-Max-Age", "86400");
     }
+}
+
+/**
+ * An unexpected error (database down, missing env) answers 500 instead of
+ * escaping: on Vercel that's the same, but under `vercel dev` an escaped
+ * rejection takes the whole local server down. siteverify's 500 keeps its
+ * response shape, so IntaShield.php's fail-open still applies.
+ */
+export function withShieldErrors(handler, body = () => ({ error: "Spam protection is temporarily unavailable" })) {
+    return async function shieldHandler(req, res) {
+        try {
+            return await handler(req, res);
+        } catch (err) {
+            console.error("[shield]", err?.message || err);
+            if (!res.headersSent) return res.status(500).json(body());
+        }
+    };
 }

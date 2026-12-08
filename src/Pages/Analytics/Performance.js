@@ -1411,8 +1411,8 @@ export default function AnalyticsPerformance() {
     const cName         = isCountryView ? countryName(country) : null;
 
     document.title = isCountryView
-        ? `${cName} — Performance | Site Analytics`
-        : "Performance | Site Analytics";
+        ? `${cName} — Performance | Intastellar Analytics`
+        : "Performance | Intastellar Analytics";
 
     const {
         domain,

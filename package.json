@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node test/run.mjs",
     "start": "webpack serve --open --mode development --hot",
-    "dev:api": "vercel dev --listen 3000",
+    "dev:api": "node scripts/dev-api.mjs",
+    "dev:api:vercel": "vercel dev --listen 3000",
     "startNodeServer": "nodemon index.js",
     "buildProd": "webpack build --mode=production",
     "buildDev": "webpack build --mode=development"

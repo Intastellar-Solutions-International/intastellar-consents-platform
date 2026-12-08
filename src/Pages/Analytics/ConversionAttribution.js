@@ -194,7 +194,7 @@ function ConversionRow({ ev, onPush, resolvedIds }) {
 }
 
 export default function ConversionAttribution() {
-    document.title = "Attribution | Site Analytics";
+    document.title = "Attribution | Intastellar Analytics";
 
     const { domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate }
         = useAnalyticsPageChrome();

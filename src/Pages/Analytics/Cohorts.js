@@ -49,7 +49,7 @@ function fmtWeek(isoDate) {
 }
 
 export default function AnalyticsCohorts() {
-    document.title = "Retention Cohorts | Site Analytics";
+    document.title = "Retention Cohorts | Intastellar Analytics";
 
     const {
         domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate, fromIso, toIso,

@@ -12,7 +12,7 @@
  * backlog can't hit maxDuration; whatever's left is picked up the next day.
  */
 import { getPool } from "./_db.js";
-import { SHIELD_RETENTION_DAYS } from "./_shield.js";
+import { SHIELD_RETENTION_DAYS, SHIELD_NOT_SPAM_RETENTION_DAYS } from "./_shield.js";
 
 export const DEFAULT_EVENT_RETENTION_DAYS = 425;
 
@@ -75,13 +75,14 @@ export default async function handler(req, res) {
     // they expire; events are kept SHIELD_RETENTION_DAYS.
     for (const [table, where] of [
         ["shield_used", "expires_at < NOW()"],
-        ["shield_events", `created_at < NOW() - make_interval(days => ${SHIELD_RETENTION_DAYS})`],
+        ["shield_events", `created_at < NOW() - make_interval(days => ${SHIELD_RETENTION_DAYS}) AND not_spam_at IS NULL`],
+        ["shield_events", `created_at < NOW() - make_interval(days => ${SHIELD_NOT_SPAM_RETENTION_DAYS})`],
     ]) {
         const { rowCount } = await db.query(`DELETE FROM ${table} WHERE ${where}`).catch(err => {
             console.error(`[cron-cleanup-events] ${table}:`, err.message);
             return { rowCount: 0 };
         });
-        deleted[table] = rowCount || 0;
+        deleted[table] = (deleted[table] || 0) + (rowCount || 0);
     }
 
     return res.status(200).json({ ok: true, complete, deleted });

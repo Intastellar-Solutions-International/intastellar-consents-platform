@@ -1,4 +1,4 @@
-import { PrimaryHost, LoginHost, ScannerHost } from "./host";
+import { PrimaryHost, LoginHost, ScannerHost, ShieldHost } from "./host";
 import Authentication from "../Authentication/Auth";
 import { excludeBotsHeader } from "../Functions/botFilter.js";
 
@@ -567,10 +567,10 @@ const API = {
     },
     // Shield (spam protection) sites and keys — api/shield-sites.js
     shieldSites: {
-        url: `${ScannerHost}/api/shield-sites`,
+        url: `${ShieldHost}/api/shield-sites`,
         headers: { "Authorization": Authentication.getToken(), "Organisation": Authentication.getOrganisation(), "X-User-Email": Authentication.getUserId(), "Content-Type": "application/json" }
     },
-    shieldPhp: `${ScannerHost}/api/shield-php`,
+    shieldPhp: `${ShieldHost}/api/shield-php`,
     legalBasis: {
         url: `${ScannerHost}/api/legal-basis`,
         headers: { "Authorization": Authentication.getToken(), "Organisation": Authentication.getOrganisation(), "X-User-Email": Authentication.getUserId(), "Content-Type": "application/json" }

@@ -280,7 +280,7 @@ export default function ReportBuilder() {
             metrics: tpl.metrics, breakdown: tpl.breakdown, filters: tpl.filters, dateRangeDays: tpl.dateRangeDays }
         : EMPTY_CONFIG;
 
-    document.title = isNew ? "New Report | Site Analytics" : "Edit Report | Site Analytics";
+    document.title = isNew ? "New Report | Intastellar Analytics" : "Edit Report | Intastellar Analytics";
 
     const { domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate } = useAnalyticsPageChrome();
 

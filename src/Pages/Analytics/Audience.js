@@ -165,7 +165,7 @@ function InterestsPanel({ domain, ruleInterests, topicInterests, maxTopics, deta
 }
 
 export default function AnalyticsAudience() {
-    document.title = "Audience | Site Analytics";
+    document.title = "Audience | Intastellar Analytics";
 
     const {
         domain, hasDomain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate,

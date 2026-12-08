@@ -40,7 +40,7 @@ function useEventDetail(domain, eventName, fromIso, toIso) {
 }
 
 export default function EventDetail() {
-    document.title = "Event | Site Analytics";
+    document.title = "Event | Intastellar Analytics";
 
     const { eventName: rawEventName } = useParams();
     const eventName = decodeURIComponent(rawEventName || "");

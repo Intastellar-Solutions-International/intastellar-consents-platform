@@ -1,0 +1,150 @@
+const { useState, useEffect } = React;
+const useHistory = window.ReactRouterDOM.useHistory;
+import StickyPageTitle from "../../Components/Header/Sticky/index.js";
+import { Badge, Card, EmptyState, ErrorState, KpiTile, Table } from "../../Components/ui/index.js";
+import { errorMessage } from "../../Functions/apiResult.js";
+import { formatDate, formatNumber, formatPercent } from "../../Functions/format.js";
+import { SHIELD_PATHS } from "../../Functions/domainPathSegments.js";
+import { SHIELD_NAME } from "../../Functions/productNames.js";
+import { t } from "../../i18n/index.js";
+import DailyChart from "./DailyChart.js";
+import { callShield, fillDays, isShieldAdmin, reasonLabel, requireView, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
+
+const blockRate = (passed, blocked) => (passed + blocked ? (blocked / (passed + blocked)) * 100 : null);
+
+/**
+ * Whether a site's server actually checks tokens. Tokens issued but never
+ * verified means the widget is on the page and the backend skips the check,
+ * so spam still gets through.
+ */
+function serverCheck(site) {
+    if (site.passed + site.blocked > 0) return { tone: "success", icon: "check-circle", label: t("Checking") };
+    if (site.tokens > 0) return { tone: "warning", icon: "alert-triangle", label: t("Server isn't checking tokens") };
+    return { tone: "neutral", icon: "minus-circle", label: t("No submissions yet") };
+}
+
+export default function ShieldOverview() {
+    document.title = `${t("Overview")} | ${SHIELD_NAME}`;
+    const history = useHistory();
+    const { fromIso, toIso, titleProps } = useShieldRange();
+    const { sites, loading: sitesLoading } = useShieldSites();
+    const [siteId, setSiteId] = useState("");
+    const [data, setData] = useState(null);
+    const [error, setError] = useState(null);
+    const [attempt, setAttempt] = useState(0);
+
+    useEffect(() => {
+        let cancelled = false;
+        setError(null);
+        callShield({ query: { view: "overview", from: fromIso, to: toIso, ...(siteId ? { site: siteId } : {}) } })
+            .then((d) => requireView(d, "totals"))
+            .then((d) => { if (!cancelled) setData(d); })
+            .catch((err) => { if (!cancelled) setError(errorMessage(err)); });
+        return () => { cancelled = true; };
+    }, [fromIso, toIso, siteId, attempt]);
+
+    const title = (
+        <StickyPageTitle title={SHIELD_NAME} {...titleProps}
+            toolbar={sites.length > 1 ? <SiteSelect sites={sites} value={siteId} onChange={setSiteId} /> : null} />
+    );
+
+    if (!sitesLoading && !sites.length) {
+        return (
+            <div style={{ flex: 1, minWidth: 0 }}>
+                {title}
+                <div className="dashboard-content tw-pb-8">
+                    <EmptyState icon="shield-ban" title={t("Protect your first form")}
+                        message={t("Add a site to get its keys, put the widget in the form, and check each submission on your server. Visitors see no puzzles and get no cookies.")}
+                        action={isShieldAdmin()
+                            ? { label: t("Add a site"), onClick: () => history.push(SHIELD_PATHS.sites) }
+                            : { label: t("How to install"), onClick: () => history.push(SHIELD_PATHS.install) }} />
+                </div>
+            </div>
+        );
+    }
+
+    const totals = data?.totals;
+    const loading = !data && !error;
+    const days = data ? fillDays(data.daily, data.range?.from || fromIso, data.range?.to || toIso) : [];
+    const reasonTotal = (data?.reasons || []).reduce((n, r) => n + r.count, 0);
+
+    return (
+        <div style={{ flex: 1, minWidth: 0 }}>
+            {title}
+            <div className="dashboard-content tw-pb-8">
+                {error ? <ErrorState title={t("Couldn't load spam protection")} message={error} onRetry={() => setAttempt((n) => n + 1)} /> : <>
+                    <div className="tw-grid tw-gap-3 tw-grid-cols-2 lg:tw-grid-cols-4 tw-mb-4">
+                        <KpiTile loading={loading} label={t("Submissions checked")} value={formatNumber(totals?.checked)} hint={t("Verified by your server")} />
+                        <KpiTile loading={loading} label={t("Passed")} value={formatNumber(totals?.passed)} />
+                        <KpiTile loading={loading} label={t("Blocked")} value={formatNumber(totals?.blocked)}
+                            hint={totals?.notSpam ? t("{n} marked as not spam", { n: formatNumber(totals.notSpam) }) : undefined} />
+                        <KpiTile loading={loading} label={t("Blocked share")} value={formatPercent(blockRate(totals?.passed || 0, totals?.blocked || 0))}
+                            noData={totals && !totals.checked ? t("No submissions in this period") : undefined} />
+                    </div>
+
+                    <div className="tw-grid tw-gap-4 xl:tw-grid-cols-[2fr_1fr] tw-mb-4">
+                        <Card title={t("Submissions per day")}>
+                            {loading ? <div style={{ height: 250 }} /> : <DailyChart days={days} />}
+                        </Card>
+                        <Card title={t("Why submissions were blocked")} description={t("One submission can have several reasons.")}>
+                            {!data?.reasons?.length ? (
+                                <EmptyState compact icon="check-circle" title={t("Nothing blocked")} message={t("No blocked submissions in this period.")} />
+                            ) : (
+                                <ul className="tw-m-0 tw-p-0 tw-list-none tw-grid tw-gap-3">
+                                    {data.reasons.map((r) => (
+                                        <li key={r.reason} className="tw-grid tw-gap-1">
+                                            <span className="tw-flex tw-justify-between tw-gap-3 tw-text-sm">
+                                                <span className="tw-text-text-secondary">{reasonLabel(r.reason)}</span>
+                                                <span className="tw-text-text-primary tw-tabular-nums">{formatNumber(r.count)}</span>
+                                            </span>
+                                            {r.notSpam > 0 && (
+                                                <span className="tw-text-xs tw-text-text-muted">
+                                                    {t("{n} of these marked as not spam", { n: formatNumber(r.notSpam) })}
+                                                </span>
+                                            )}
+                                            <span aria-hidden="true" className="tw-block tw-h-1.5 tw-rounded-full tw-bg-bg-sunken">
+                                                <span className="tw-block tw-h-full tw-rounded-full" style={{ width: `${(r.count / reasonTotal) * 100}%`, background: "rgb(var(--c-data-3))" }} />
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </Card>
+                    </div>
+
+                    <Card title={t("Sites")} padding="none">
+                        <Table
+                            caption={t("Spam protection per site")}
+                            loading={loading}
+                            rows={data?.sites || []}
+                            getRowKey={(s) => s.id}
+                            columns={[
+                                {
+                                    key: "site", header: t("Site"),
+                                    render: (s) => (
+                                        <span className="tw-grid">
+                                            <span className="tw-text-text-primary">{siteName(s)}</span>
+                                            <span className="tw-text-xs">{s.domains.join(", ")}</span>
+                                        </span>
+                                    ),
+                                },
+                                { key: "passed", header: t("Passed"), align: "right", render: (s) => formatNumber(s.passed) },
+                                { key: "blocked", header: t("Blocked"), align: "right", render: (s) => formatNumber(s.blocked) },
+                                { key: "rate", header: t("Blocked share"), align: "right", hideOnMobile: true, render: (s) => formatPercent(blockRate(s.passed, s.blocked)) },
+                                {
+                                    key: "check", header: t("Server check"),
+                                    render: (s) => {
+                                        const c = serverCheck(s);
+                                        return <Badge tone={c.tone} icon={c.icon}>{c.label}</Badge>;
+                                    },
+                                },
+                                { key: "last", header: t("Last checked"), hideOnMobile: true, render: (s) => (s.lastVerifiedAt ? formatDate(s.lastVerifiedAt, { dateStyle: "medium", timeStyle: "short" }) : t("Never")) },
+                            ]}
+                            empty={{ title: t("No sites yet"), message: t("Add one under Sites & keys.") }}
+                        />
+                    </Card>
+                </>}
+            </div>
+        </div>
+    );
+}

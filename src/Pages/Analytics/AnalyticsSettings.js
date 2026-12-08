@@ -972,7 +972,7 @@ function InterestRulesSection({ domain }) {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function AnalyticsSettings() {
-    document.title = "Analytics Settings | Site Analytics";
+    document.title = "Analytics Settings | Intastellar Analytics";
 
     const { domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate, fromIso, toIso }
         = useAnalyticsPageChrome();

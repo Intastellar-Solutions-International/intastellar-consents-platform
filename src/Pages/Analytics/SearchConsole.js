@@ -308,7 +308,7 @@ function CoverageTable({ rows, verdict, setVerdict }) {
 }
 
 export default function SearchConsole() {
-    document.title = "Search Console | Site Analytics";
+    document.title = "Search Console | Intastellar Analytics";
 
     const { handle, section: sectionParam } = useParams();
     const history = useHistory();

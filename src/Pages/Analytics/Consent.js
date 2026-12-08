@@ -10,7 +10,7 @@ import { reportsPath } from "../../Functions/domainPathSegments.js";
 import { appLocale } from "../../Functions/format.js";
 
 export default function AnalyticsConsent() {
-    document.title = "Consent | Site Analytics";
+    document.title = "Consent | Intastellar Analytics";
 
     const {
         domain, hasDomain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate,

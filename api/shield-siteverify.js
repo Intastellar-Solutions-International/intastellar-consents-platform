@@ -12,7 +12,7 @@
  * Each token can be verified once.
  */
 import { getPool } from "./_db.js";
-import { ensureShieldTables, siteBySecret, unsign, markUsed, logEvent, PASS_SCORE } from "./_shield.js";
+import { ensureShieldTables, siteBySecret, unsign, markUsed, logEvent, PASS_SCORE, withShieldErrors } from "./_shield.js";
 import { checkContent } from "./_shield-content.js";
 
 function parseFields(fields) {
@@ -24,7 +24,7 @@ function fail(res, status, codes, extra = {}) {
     return res.status(status).json({ success: false, "error-codes": codes, ...extra });
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
     if (req.method !== "POST") return fail(res, 405, ["bad-request"]);
 
@@ -32,12 +32,18 @@ export default async function handler(req, res) {
     const bearer = String(req.headers.authorization || "").match(/^Bearer\s+(shs_\S+)$/i);
     const secret = body.secret || (bearer && bearer[1]);
     if (!secret) return fail(res, 400, ["missing-input-secret"]);
-    if (!body.response) return fail(res, 200, ["missing-input-response"]);
 
     const db = getPool();
     await ensureShieldTables(db);
     const site = await siteBySecret(db, String(secret));
     if (!site) return fail(res, 401, ["invalid-input-secret"]);
+
+    // Logged so the dashboard counts it: a form posted without the widget's
+    // token is the most common kind of spam.
+    if (!body.response) {
+        await logEvent(db, { siteId: site.id, kind: "verify", success: false, reasons: ["missing-input-response"] });
+        return fail(res, 200, ["missing-input-response"]);
+    }
 
     const token = unsign(String(body.response), "t");
     if (!token || token.s !== site.id) {
@@ -67,3 +73,5 @@ export default async function handler(req, res) {
     await logEvent(db, { siteId: site.id, kind: "verify", success, score, reasons, hostname: token.h });
     return res.status(200).json({ success, ...base, score, reasons, "error-codes": success ? [] : ["low-score"] });
 }
+
+export default withShieldErrors(handler, () => ({ success: false, "error-codes": ["internal-error"] }));

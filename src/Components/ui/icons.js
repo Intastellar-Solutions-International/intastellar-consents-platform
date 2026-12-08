@@ -28,6 +28,7 @@ const PATHS = {
     "arrow-down": <path d="M12 5v14M6 13l6 6 6-6" />,
     "refresh": <><path d="M20 11a8 8 0 0 0-14.7-4.3L3 9" /><path d="M3 4v5h5" /><path d="M4 13a8 8 0 0 0 14.7 4.3L21 15" /><path d="M21 20v-5h-5" /></>,
     "search": <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
+    "eye": <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     "filter": <path d="M3 5h18l-7 8.5V19l-4 2v-7.5L3 5Z" />,
     "external-link": <><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></>,
     "menu": <path d="M4 6h16M4 12h16M4 18h16" />,
@@ -43,6 +44,7 @@ const PATHS = {
     "trending-up": <><path d="m3 17 6-6 4 4 8-8" /><path d="M15 7h6v6" /></>,
     "globe": <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
     "shield-check": <><path d="M12 2 4 5v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V5l-8-3Z" /><path d="m9 12 2 2 4-4" /></>,
+    "shield-ban": <><path d="M12 2 4 5v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V5l-8-3Z" /><path d="m8.5 8.5 7 7" /></>,
     // Cookie categories (Compliance)
     "cookie": <><path d="M21 12.5A9 9 0 1 1 11.5 3a3 3 0 0 0 3.5 3.5 3 3 0 0 0 3.5 3.5 3 3 0 0 0 2.5 2.5Z" /><circle cx="8.5" cy="10" r="0.9" fill="currentColor" stroke="none" /><circle cx="9" cy="15.5" r="0.9" fill="currentColor" stroke="none" /><circle cx="14.5" cy="14.5" r="0.9" fill="currentColor" stroke="none" /></>,
     "megaphone": <><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1Z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /></>,

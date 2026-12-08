@@ -181,7 +181,7 @@ export default function ReportView() {
                 if (!r.ok) throw new Error(r.status);
                 const json = await r.json();
                 const found = (json.reports||[]).find(r => String(r.id) === String(reportId));
-                if (found) { setReport(found); document.title = `${found.name} | Site Analytics`; }
+                if (found) { setReport(found); document.title = `${found.name} | Intastellar Analytics`; }
                 else setLoadErr("Report not found.");
             })
             .catch(() => setLoadErr("Could not load report."));

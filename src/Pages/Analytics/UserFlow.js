@@ -63,7 +63,7 @@ function flowHeaderNote(data) {
 }
 
 export default function AnalyticsUserFlow() {
-    document.title = `${t("User Flow")} | Site Analytics`;
+    document.title = `${t("User Flow")} | Intastellar Analytics`;
 
     const {
         domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate, fromIso, toIso,

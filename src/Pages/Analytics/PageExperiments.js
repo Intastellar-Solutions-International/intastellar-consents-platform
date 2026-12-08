@@ -11,7 +11,7 @@ import AnalyticsSiteGate from "./components/AnalyticsSiteGate.js";
 const STATUS_LABEL = { draft: "Draft", running: "Running", paused: "Paused", archived: "Archived", completed: "Completed" };
 
 export default function PageExperiments() {
-    document.title = "Page Experiments | Site Analytics";
+    document.title = "Page Experiments | Intastellar Analytics";
 
     const history = useHistory();
     const { domain } = useAnalyticsPageChrome();

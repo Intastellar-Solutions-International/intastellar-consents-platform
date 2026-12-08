@@ -252,7 +252,7 @@ function NewAlertForm({ domain, onCreated }) {
 }
 
 export default function AnalyticsAlerts() {
-    document.title = "Alerts | Site Analytics";
+    document.title = "Alerts | Intastellar Analytics";
 
     const {
         domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate,

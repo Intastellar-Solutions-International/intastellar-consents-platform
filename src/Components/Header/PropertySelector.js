@@ -14,6 +14,7 @@ import SiteIcon from "../ui/SiteIcon.js";
 import Authentication from "../../Authentication/Auth.js";
 import { ScannerHost } from "../../API/host.js";
 import { t } from "../../i18n/index.js";
+import { ANALYTICS_NAME, SHIELD_NAME } from "../../Functions/productNames.js";
 
 const { useState, useEffect, useMemo, useRef } = React;
 
@@ -21,7 +22,8 @@ const { useState, useEffect, useMemo, useRef } = React;
 // drawn with currentColor so they follow the button's active/inactive colour.
 const MODES = [
     { id: "cmp", label: t("CMP Dashboard"), icon: "shield-check" },
-    { id: "analytics", label: t("Site Analytics"), icon: "bar-chart" },
+    { id: "analytics", label: ANALYTICS_NAME, icon: "bar-chart" },
+    { id: "shield", label: SHIELD_NAME, icon: "shield-ban" },
 ];
 
 function getDomainVerificationStatus(domain, orgId) {
@@ -258,7 +260,8 @@ export default function PropertySelector(props) {
     }
 
     const currentModeMeta = MODES.find((m) => m.id === mode) || MODES[0];
-    const domainLabel = currentDomain === "combined view" ? t("All domains") : currentDomain;
+    const domainLabel = mode === "shield" ? currentModeMeta.label
+        : currentDomain === "combined view" ? t("All domains") : currentDomain;
 
     return (
         <div ref={containerRef} className="property-selector">
@@ -339,143 +342,146 @@ export default function PropertySelector(props) {
                         </div>
                     )}
 
-                    <div className="property-selector__search-row">
-                        <input
-                            type="search"
-                            className="property-selector__search"
-                            placeholder={t("Search workspaces & domains")}
-                            value={query}
-                            onChange={(e) => setQuery(e.target.value)}
-                            autoComplete="off"
-                        />
-                    </div>
+                    {/* Shield covers its own sites, not CMP domains: no domain list. */}
+                    {mode !== "shield" && (<>
+                        <div className="property-selector__search-row">
+                            <input
+                                type="search"
+                                className="property-selector__search"
+                                placeholder={t("Search workspaces & domains")}
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                                autoComplete="off"
+                            />
+                        </div>
 
-                    <div className="property-selector__tabs">
-                        {[
-                            { id: "all", label: t("All") },
-                            ...(mode === "analytics" ? [{ id: "with-analytics", label: t("With analytics") }] : []),
-                            { id: "favourites", label: t("Favourites") },
-                            { id: "recent", label: t("Recent") },
-                        ].map((tab) => (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                className={
-                                    "property-selector__tab" +
-                                    (activeTab === tab.id ? " property-selector__tab--active" : "")
-                                }
-                                onClick={() => setActiveTab(tab.id)}
-                            >
-                                {tab.label}
-                            </button>
-                        ))}
-                    </div>
+                        <div className="property-selector__tabs">
+                            {[
+                                { id: "all", label: t("All") },
+                                ...(mode === "analytics" ? [{ id: "with-analytics", label: t("With analytics") }] : []),
+                                { id: "favourites", label: t("Favourites") },
+                                { id: "recent", label: t("Recent") },
+                            ].map((tab) => (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    className={
+                                        "property-selector__tab" +
+                                        (activeTab === tab.id ? " property-selector__tab--active" : "")
+                                    }
+                                    onClick={() => setActiveTab(tab.id)}
+                                >
+                                    {tab.label}
+                                </button>
+                            ))}
+                        </div>
 
-                    <div className="property-selector__columns">
-                        <div className="property-selector__col">
-                            <div className="property-selector__col-title">{t("Workspaces")}</div>
-                            <ul className="property-selector__list">
-                                {filteredWorkspaces.map((item) => {
-                                    const active =
-                                        item.type === "all" ? !activeWorkspace : activeWorkspace?.id === item.id;
-                                    return (
-                                        <li key={item.key}>
-                                            <button
-                                                type="button"
-                                                className={
-                                                    "property-selector__row" +
-                                                    (active ? " property-selector__row--active" : "")
-                                                }
-                                                onClick={() => handleWorkspaceClick(item)}
-                                            >
-                                                {item.type === "workspace" ? (
-                                                    <span className="property-selector__ws-icon" aria-hidden="true">W</span>
-                                                ) : (
-                                                    <span className="property-selector__ws-icon property-selector__ws-icon--all" aria-hidden="true">
-                                                        ⊕
+                        <div className="property-selector__columns">
+                            <div className="property-selector__col">
+                                <div className="property-selector__col-title">{t("Workspaces")}</div>
+                                <ul className="property-selector__list">
+                                    {filteredWorkspaces.map((item) => {
+                                        const active =
+                                            item.type === "all" ? !activeWorkspace : activeWorkspace?.id === item.id;
+                                        return (
+                                            <li key={item.key}>
+                                                <button
+                                                    type="button"
+                                                    className={
+                                                        "property-selector__row" +
+                                                        (active ? " property-selector__row--active" : "")
+                                                    }
+                                                    onClick={() => handleWorkspaceClick(item)}
+                                                >
+                                                    {item.type === "workspace" ? (
+                                                        <span className="property-selector__ws-icon" aria-hidden="true">W</span>
+                                                    ) : (
+                                                        <span className="property-selector__ws-icon property-selector__ws-icon--all" aria-hidden="true">
+                                                            ⊕
+                                                        </span>
+                                                    )}
+                                                    <span className="property-selector__row-text">
+                                                        <span className="property-selector__row-name">
+                                                            {item.label || item.name}
+                                                        </span>
+                                                        {item.sublabel && (
+                                                            <span className="property-selector__row-sub">{item.sublabel}</span>
+                                                        )}
                                                     </span>
-                                                )}
-                                                <span className="property-selector__row-text">
-                                                    <span className="property-selector__row-name">
+                                                </button>
+                                            </li>
+                                        );
+                                    })}
+                                    {filteredWorkspaces.length === 0 && (
+                                        <li className="property-selector__empty">{t("No matches")}</li>
+                                    )}
+                                </ul>
+                            </div>
+
+                            <div className="property-selector__col">
+                                <div className="property-selector__col-title">
+                                    {activeWorkspace ? t("Domains & Apps") : t("Domains")}
+                                </div>
+                                <ul className="property-selector__list">
+                                    {filteredDomains.map((item) => {
+                                        const active = item.name === currentDomain;
+                                        const isFav = favourites.includes(item.name);
+                                        const isRealDomain = item.type !== "workspace-combined" && item.name !== "combined view";
+                                        const dimForNoAnalytics = mode === "analytics" && isRealDomain && !item.hasAnalytics;
+                                        return (
+                                            <li key={item.key}>
+                                                <div
+                                                    className={
+                                                        "property-selector__row property-selector__row--domain" +
+                                                        (active ? " property-selector__row--active" : "") +
+                                                        (dimForNoAnalytics ? " property-selector__row--no-analytics" : "")
+                                                    }
+                                                    onClick={() => handleDomainClick(item)}
+                                                    title={dimForNoAnalytics ? t("Analytics not set up yet on this domain — click to open and enable it") : undefined}
+                                                >
+                                                    {active && (
+                                                        <span className="property-selector__check" aria-hidden="true">✓</span>
+                                                    )}
+                                                    {isRealDomain && <SiteIcon className="property-selector__favicon" src={item.icon} name={item.name} />}
+                                                    <span className="property-selector__row-name property-selector__row-name--mono">
                                                         {item.label || item.name}
                                                     </span>
-                                                    {item.sublabel && (
-                                                        <span className="property-selector__row-sub">{item.sublabel}</span>
+                                                    {mode === "analytics" && isRealDomain && analyticsBadge(item.hasAnalytics)}
+                                                    {verifyBadge(item.verificationStatus)}
+                                                    {item.isPrimary && (
+                                                        <span className="property-selector__primary-tag">{t("Primary")}</span>
                                                     )}
-                                                </span>
-                                            </button>
+                                                    {item.type !== "workspace-combined" && item.name !== "combined view" && (
+                                                        <button
+                                                            type="button"
+                                                            className={
+                                                                "property-selector__star" +
+                                                                (isFav ? " property-selector__star--active" : "")
+                                                            }
+                                                            onClick={(e) => handleToggleFavourite(e, item.name)}
+                                                            aria-label={isFav ? t("Remove favourite") : t("Add favourite")}
+                                                            title={isFav ? t("Remove favourite") : t("Add favourite")}
+                                                        >
+                                                            {isFav ? "★" : "☆"}
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </li>
+                                        );
+                                    })}
+                                    {filteredDomains.length === 0 && (
+                                        <li className="property-selector__empty">
+                                            {activeTab === "with-analytics" && analyticsDomainsLoading
+                                                ? t("Loading…")
+                                                : activeTab === "with-analytics"
+                                                    ? t("No domains have analytics set up yet")
+                                                    : t("No matches")}
                                         </li>
-                                    );
-                                })}
-                                {filteredWorkspaces.length === 0 && (
-                                    <li className="property-selector__empty">{t("No matches")}</li>
-                                )}
-                            </ul>
-                        </div>
-
-                        <div className="property-selector__col">
-                            <div className="property-selector__col-title">
-                                {activeWorkspace ? t("Domains & Apps") : t("Domains")}
+                                    )}
+                                </ul>
                             </div>
-                            <ul className="property-selector__list">
-                                {filteredDomains.map((item) => {
-                                    const active = item.name === currentDomain;
-                                    const isFav = favourites.includes(item.name);
-                                    const isRealDomain = item.type !== "workspace-combined" && item.name !== "combined view";
-                                    const dimForNoAnalytics = mode === "analytics" && isRealDomain && !item.hasAnalytics;
-                                    return (
-                                        <li key={item.key}>
-                                            <div
-                                                className={
-                                                    "property-selector__row property-selector__row--domain" +
-                                                    (active ? " property-selector__row--active" : "") +
-                                                    (dimForNoAnalytics ? " property-selector__row--no-analytics" : "")
-                                                }
-                                                onClick={() => handleDomainClick(item)}
-                                                title={dimForNoAnalytics ? t("Analytics not set up yet on this domain — click to open and enable it") : undefined}
-                                            >
-                                                {active && (
-                                                    <span className="property-selector__check" aria-hidden="true">✓</span>
-                                                )}
-                                                {isRealDomain && <SiteIcon className="property-selector__favicon" src={item.icon} name={item.name} />}
-                                                <span className="property-selector__row-name property-selector__row-name--mono">
-                                                    {item.label || item.name}
-                                                </span>
-                                                {mode === "analytics" && isRealDomain && analyticsBadge(item.hasAnalytics)}
-                                                {verifyBadge(item.verificationStatus)}
-                                                {item.isPrimary && (
-                                                    <span className="property-selector__primary-tag">{t("Primary")}</span>
-                                                )}
-                                                {item.type !== "workspace-combined" && item.name !== "combined view" && (
-                                                    <button
-                                                        type="button"
-                                                        className={
-                                                            "property-selector__star" +
-                                                            (isFav ? " property-selector__star--active" : "")
-                                                        }
-                                                        onClick={(e) => handleToggleFavourite(e, item.name)}
-                                                        aria-label={isFav ? t("Remove favourite") : t("Add favourite")}
-                                                        title={isFav ? t("Remove favourite") : t("Add favourite")}
-                                                    >
-                                                        {isFav ? "★" : "☆"}
-                                                    </button>
-                                                )}
-                                            </div>
-                                        </li>
-                                    );
-                                })}
-                                {filteredDomains.length === 0 && (
-                                    <li className="property-selector__empty">
-                                        {activeTab === "with-analytics" && analyticsDomainsLoading
-                                            ? t("Loading…")
-                                            : activeTab === "with-analytics"
-                                                ? t("No domains have analytics set up yet")
-                                                : t("No matches")}
-                                    </li>
-                                )}
-                            </ul>
                         </div>
-                    </div>
+                    </>)}
                 </div>
             )}
         </div>
