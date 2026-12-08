@@ -1252,6 +1252,13 @@ const es = {
     "The event could not be saved.": "No se pudo guardar el evento.",
     "Type": "Tipo",
     // Shield (spam protection)
+    "Marked as not spam": "Marcado como no spam",
+    "Reason": "Motivo",
+    "Tells us the checks got this one wrong. It doesn't bring the message back.": "Nos indica que las comprobaciones se equivocaron. El mensaje no se recupera.",
+    "This wasn't spam": "No era spam",
+    "Undo": "Deshacer",
+    "{n} marked as not spam": "{n} marcados como no spam",
+    "{n} of these marked as not spam": "{n} de ellos marcados como no spam",
     "It also sends the form's fields so the text is checked for spam (passwords and card numbers are left out). Pass array() as the fourth argument to skip that.": "También envía los campos del formulario para comprobar si el texto es spam (se omiten contraseñas y números de tarjeta). Pasa array() como cuarto argumento para omitirlo.",
     "Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.": "Los visitantes no ven ningún acertijo, solo una pequeña insignia \"Protected by Intastellar Shield\" donde colocas el div. Si el sitio envía una Content-Security-Policy, permite analytics.consentsmanagement.com en script-src y connect-src.",
     "Keys": "Claves",

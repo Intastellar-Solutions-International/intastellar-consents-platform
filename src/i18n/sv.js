@@ -1252,6 +1252,13 @@ const sv = {
     "The event could not be saved.": "Händelsen kunde inte sparas.",
     "Type": "Typ",
     // Shield (spam protection)
+    "Marked as not spam": "Markerad som inte spam",
+    "Reason": "Orsak",
+    "Tells us the checks got this one wrong. It doesn't bring the message back.": "Talar om för oss att kontrollerna hade fel här. Meddelandet kommer inte tillbaka.",
+    "This wasn't spam": "Det var inte spam",
+    "Undo": "Ångra",
+    "{n} marked as not spam": "{n} markerade som inte spam",
+    "{n} of these marked as not spam": "{n} av dem markerade som inte spam",
     "It also sends the form's fields so the text is checked for spam (passwords and card numbers are left out). Pass array() as the fourth argument to skip that.": "Den skickar också formulärets fält så att texten kontrolleras för spam (lösenord och kortnummer utelämnas). Ange array() som fjärde argument för att hoppa över det.",
     "Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.": "Besökare ser inget pussel, bara en liten \"Protected by Intastellar Shield\"-märkning där du placerar div-elementet. Om webbplatsen skickar en Content-Security-Policy, tillåt analytics.consentsmanagement.com i script-src och connect-src.",
     "Keys": "Nycklar",

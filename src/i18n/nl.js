@@ -1252,6 +1252,13 @@ const nl = {
     "The event could not be saved.": "De gebeurtenis kon niet worden opgeslagen.",
     "Type": "Type",
     // Shield (spam protection)
+    "Marked as not spam": "Gemarkeerd als geen spam",
+    "Reason": "Reden",
+    "Tells us the checks got this one wrong. It doesn't bring the message back.": "Laat ons weten dat de controles het hier mis hadden. Het bericht komt daarmee niet terug.",
+    "This wasn't spam": "Dit was geen spam",
+    "Undo": "Ongedaan maken",
+    "{n} marked as not spam": "{n} gemarkeerd als geen spam",
+    "{n} of these marked as not spam": "{n} hiervan gemarkeerd als geen spam",
     "It also sends the form's fields so the text is checked for spam (passwords and card numbers are left out). Pass array() as the fourth argument to skip that.": "Het stuurt ook de velden van het formulier mee, zodat de tekst op spam wordt gecontroleerd (wachtwoorden en kaartnummers worden weggelaten). Geef array() als vierde argument om dat over te slaan.",
     "Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.": "Bezoekers zien geen puzzel, alleen een klein \"Protected by Intastellar Shield\"-label waar je de div plaatst. Stuurt de site een Content-Security-Policy, sta dan analytics.consentsmanagement.com toe in script-src en connect-src.",
     "Keys": "Sleutels",

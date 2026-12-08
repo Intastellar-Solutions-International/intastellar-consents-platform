@@ -8,8 +8,9 @@ import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret,
  * GET  → { sites: [{ id, label, domains, siteKey, secretPrefix, createdAt, last30: { passed, blocked, reasons } }] }
  * GET ?view=overview&from=YYYY-MM-DD&to=YYYY-MM-DD[&site=<id>]
  *      → { totals, daily: [{ date, passed, blocked }], reasons: [{ reason, count }], sites: [...] }
- * GET ?view=activity[&site=<id>][&outcome=passed|blocked][&from=&to=][&offset=]
- *      → { rows: [{ at, siteId, success, score, reasons, hostname }], total, limit, offset }
+ * GET ?view=activity[&site=<id>][&outcome=passed|blocked|not-spam][&from=&to=][&offset=]
+ *      → { rows: [{ id, at, siteId, success, score, reasons, hostname, notSpamAt }], total, limit, offset }
+ * POST { action: "not-spam", eventId, undo? }   → { id, notSpamAt }   (blocked submissions only)
  * POST { action: "create", label, domains }     → { site, secretKey }
  * POST { action: "update", id, label, domains } → { site }
  * POST { action: "rotate", id }                 → { site, secretKey }
@@ -118,7 +119,8 @@ async function overview(db, organisationId, range, siteId) {
                     COUNT(*) FILTER (WHERE NOT e.success)::int AS blocked
                ${from} ${where} AND e.kind = 'verify' GROUP BY 1 ORDER BY 1`, params),
         db.query(
-            `SELECT r AS reason, COUNT(*)::int AS count
+            `SELECT r AS reason, COUNT(*)::int AS count,
+                    COUNT(*) FILTER (WHERE e.not_spam_at IS NOT NULL)::int AS not_spam
                ${from} CROSS JOIN LATERAL unnest(e.reasons) AS r
                ${where} AND e.kind = 'verify' AND NOT e.success
               GROUP BY 1 ORDER BY 2 DESC`, params),
@@ -126,6 +128,7 @@ async function overview(db, organisationId, range, siteId) {
             `SELECT s.id, s.label, s.domains,
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.success)::int AS passed,
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND NOT e.success)::int AS blocked,
+                    COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.not_spam_at IS NOT NULL)::int AS not_spam,
                     COUNT(e.id) FILTER (WHERE e.kind = 'solve')::int AS tokens,
                     (SELECT MAX(v.created_at) FROM shield_events v WHERE v.site_id = s.id AND v.kind = 'verify') AS last_verified_at
                FROM shield_sites s
@@ -137,15 +140,19 @@ async function overview(db, organisationId, range, siteId) {
 
     const sites = perSite.rows.map((r) => ({
         id: String(r.id), label: r.label, domains: r.domains,
-        passed: r.passed, blocked: r.blocked, tokens: r.tokens, lastVerifiedAt: r.last_verified_at,
+        passed: r.passed, blocked: r.blocked, notSpam: r.not_spam, tokens: r.tokens, lastVerifiedAt: r.last_verified_at,
     }));
     const passed = sites.reduce((n, s) => n + s.passed, 0);
     const blocked = sites.reduce((n, s) => n + s.blocked, 0);
     return {
         range,
-        totals: { checked: passed + blocked, passed, blocked, tokens: sites.reduce((n, s) => n + s.tokens, 0) },
+        totals: {
+            checked: passed + blocked, passed, blocked,
+            notSpam: sites.reduce((n, s) => n + s.notSpam, 0),
+            tokens: sites.reduce((n, s) => n + s.tokens, 0),
+        },
         daily: daily.rows,
-        reasons: reasons.rows,
+        reasons: reasons.rows.map((r) => ({ reason: r.reason, count: r.count, notSpam: r.not_spam })),
         sites,
     };
 }
@@ -156,6 +163,7 @@ async function activity(db, organisationId, query) {
     if (validId(query.site)) { params.push(query.site); where.push(`s.id = $${params.length}`); }
     if (query.outcome === "passed") where.push(`e.success`);
     if (query.outcome === "blocked") where.push(`NOT e.success`);
+    if (query.outcome === "not-spam") where.push(`e.not_spam_at IS NOT NULL`);
     const range = (query.from || query.to) ? dayRange(query) : null;
     if (range) {
         params.push(range.from, range.to);
@@ -164,14 +172,14 @@ async function activity(db, organisationId, query) {
     const offset = Math.max(0, Math.min(10_000, parseInt(query.offset, 10) || 0));
     const sql = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id WHERE ${where.join(" AND ")}`;
     const [rows, total] = await Promise.all([
-        db.query(`SELECT e.created_at, e.site_id, e.success, e.score, e.reasons, e.hostname ${sql}
+        db.query(`SELECT e.id, e.created_at, e.site_id, e.success, e.score, e.reasons, e.hostname, e.not_spam_at ${sql}
                   ORDER BY e.created_at DESC LIMIT ${ACTIVITY_LIMIT} OFFSET ${offset}`, params),
         db.query(`SELECT COUNT(*)::int AS n ${sql}`, params),
     ]);
     return {
         rows: rows.rows.map((r) => ({
-            at: r.created_at, siteId: String(r.site_id), success: r.success,
-            score: r.score, reasons: r.reasons, hostname: r.hostname,
+            id: String(r.id), at: r.created_at, siteId: String(r.site_id), success: r.success,
+            score: r.score, reasons: r.reasons, hostname: r.hostname, notSpamAt: r.not_spam_at,
         })),
         total: total.rows[0].n,
         limit: ACTIVITY_LIMIT,
@@ -185,7 +193,7 @@ async function handler(req, res) {
 
     const member = await requireMember(req);
     if (member.error) return res.status(member.status).json({ error: member.error });
-    const { organisationId } = member;
+    const { organisationId, email } = member;
 
     const db = getPool();
     await ensureShieldTables(db);
@@ -214,6 +222,22 @@ async function handler(req, res) {
             [organisationId, cleanLabel(body.label), parsed.domains, newSiteKey(), sha256Hex(secretKey), secretKey.slice(0, 12), encryptSecret(secretKey)]
         );
         return res.status(200).json({ site: toSite(rows[0]), secretKey });
+    }
+
+    // A blocked submission someone says was real: feedback for tuning the checks.
+    // It doesn't bring the message back — the site's server already dropped it.
+    if (body.action === "not-spam") {
+        if (!validId(body.eventId)) return res.status(400).json({ error: "Missing event id" });
+        const { rows } = await db.query(
+            `UPDATE shield_events e SET not_spam_at = ${body.undo ? "NULL" : "NOW()"}, not_spam_by = ${body.undo ? "NULL" : "$3"}
+               FROM shield_sites s
+              WHERE e.id = $1 AND e.site_id = s.id AND s.organisation_id = $2 AND e.kind = 'verify' AND NOT e.success
+              RETURNING e.id, e.not_spam_at`,
+            body.undo ? [body.eventId, organisationId] : [body.eventId, organisationId, email]
+        );
+        return rows[0]
+            ? res.status(200).json({ id: String(rows[0].id), notSpamAt: rows[0].not_spam_at })
+            : res.status(404).json({ error: "Blocked submission not found" });
     }
 
     if (!validId(body.id)) return res.status(400).json({ error: "Missing site id" });

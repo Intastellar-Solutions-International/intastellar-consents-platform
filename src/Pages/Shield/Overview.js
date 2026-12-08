@@ -75,7 +75,8 @@ export default function ShieldOverview() {
                     <div className="tw-grid tw-gap-3 tw-grid-cols-2 lg:tw-grid-cols-4 tw-mb-4">
                         <KpiTile loading={loading} label={t("Submissions checked")} value={formatNumber(totals?.checked)} hint={t("Verified by your server")} />
                         <KpiTile loading={loading} label={t("Passed")} value={formatNumber(totals?.passed)} />
-                        <KpiTile loading={loading} label={t("Blocked")} value={formatNumber(totals?.blocked)} />
+                        <KpiTile loading={loading} label={t("Blocked")} value={formatNumber(totals?.blocked)}
+                            hint={totals?.notSpam ? t("{n} marked as not spam", { n: formatNumber(totals.notSpam) }) : undefined} />
                         <KpiTile loading={loading} label={t("Blocked share")} value={formatPercent(blockRate(totals?.passed || 0, totals?.blocked || 0))}
                             noData={totals && !totals.checked ? t("No submissions in this period") : undefined} />
                     </div>
@@ -95,6 +96,11 @@ export default function ShieldOverview() {
                                                 <span className="tw-text-text-secondary">{reasonLabel(r.reason)}</span>
                                                 <span className="tw-text-text-primary tw-tabular-nums">{formatNumber(r.count)}</span>
                                             </span>
+                                            {r.notSpam > 0 && (
+                                                <span className="tw-text-xs tw-text-text-muted">
+                                                    {t("{n} of these marked as not spam", { n: formatNumber(r.notSpam) })}
+                                                </span>
+                                            )}
                                             <span aria-hidden="true" className="tw-block tw-h-1.5 tw-rounded-full tw-bg-bg-sunken">
                                                 <span className="tw-block tw-h-full tw-rounded-full" style={{ width: `${(r.count / reasonTotal) * 100}%`, background: "rgb(var(--c-data-3))" }} />
                                             </span>

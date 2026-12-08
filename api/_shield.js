@@ -28,6 +28,9 @@ export const RATE_WINDOW_MIN = 10;
 export const RATE_LIMIT = 10;            // solves per IP per site per window
 export const PASS_SCORE = 0.5;
 export const SHIELD_RETENTION_DAYS = 30;
+// Blocked submissions someone marked as "not spam" are the data for tuning
+// the checks, so they're kept longer (they hold no content, only reasons).
+export const SHIELD_NOT_SPAM_RETENTION_DAYS = 365;
 
 // Hard signals fail the submission outright; soft ones lower the score, so a
 // single soft signal (a VPN user, say) still passes and two don't.
@@ -244,6 +247,7 @@ export async function ensureShieldTables(db) {
         )
     `);
     await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS secret_enc TEXT`);
+    await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS not_spam_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS not_spam_by TEXT`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_ip ON shield_events (ip_hash, created_at DESC) WHERE ip_hash IS NOT NULL`);
     ready = true;

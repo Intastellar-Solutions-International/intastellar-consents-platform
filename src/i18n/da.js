@@ -1252,6 +1252,13 @@ const da = {
     "The event could not be saved.": "Hændelsen kunne ikke gemmes.",
     "Type": "Type",
     // Shield (spam protection)
+    "Marked as not spam": "Markeret som ikke spam",
+    "Reason": "Årsag",
+    "Tells us the checks got this one wrong. It doesn't bring the message back.": "Fortæller os, at tjekkene tog fejl her. Beskeden kommer ikke tilbage.",
+    "This wasn't spam": "Det var ikke spam",
+    "Undo": "Fortryd",
+    "{n} marked as not spam": "{n} markeret som ikke spam",
+    "{n} of these marked as not spam": "{n} af dem markeret som ikke spam",
     "It also sends the form's fields so the text is checked for spam (passwords and card numbers are left out). Pass array() as the fourth argument to skip that.": "Den sender også formularens felter, så teksten tjekkes for spam (adgangskoder og kortnumre udelades). Giv array() som fjerde argument for at springe det over.",
     "Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.": "Besøgende ser ingen opgave, kun et lille \"Protected by Intastellar Shield\"-mærke, hvor du placerer div'en. Hvis sitet sender en Content-Security-Policy, så tillad analytics.consentsmanagement.com i script-src og connect-src.",
     "Keys": "Nøgler",

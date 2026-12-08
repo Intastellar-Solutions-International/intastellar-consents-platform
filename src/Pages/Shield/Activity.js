@@ -1,12 +1,16 @@
 const { useState, useEffect } = React;
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
-import { Badge, Card, Pagination, Table } from "../../Components/ui/index.js";
+import { Badge, Button, Card, Pagination, Table } from "../../Components/ui/index.js";
 import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDateTime } from "../../Functions/format.js";
 import { t } from "../../i18n/index.js";
 import { callShield, reasonLabel, requireView, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
 
-/** Every submission a site's server checked, newest first. */
+/**
+ * Every submission a site's server checked, newest first. Blocked ones can be
+ * marked "this wasn't spam": the false-positive data for tuning the checks
+ * (Overview counts them per reason). Marking doesn't bring the message back.
+ */
 export default function ShieldActivity() {
     document.title = `${t("Activity")} | ${t("Spam protection")} | Intastellar Consents`;
     const { fromIso, toIso, titleProps } = useShieldRange();
@@ -17,6 +21,21 @@ export default function ShieldActivity() {
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     const [attempt, setAttempt] = useState(0);
+    const [busyId, setBusyId] = useState(null);
+    const [markError, setMarkError] = useState(null);
+
+    async function markNotSpam(row, undo = false) {
+        setBusyId(row.id);
+        setMarkError(null);
+        try {
+            const r = await callShield({ body: { action: "not-spam", eventId: row.id, undo } });
+            setData((d) => ({ ...d, rows: d.rows.map((x) => (x.id === row.id ? { ...x, notSpamAt: r.notSpamAt } : x)) }));
+        } catch (err) {
+            setMarkError(errorMessage(err));
+        } finally {
+            setBusyId(null);
+        }
+    }
 
     useEffect(() => { setPage(0); }, [fromIso, toIso, siteId, outcome]);
 
@@ -42,6 +61,7 @@ export default function ShieldActivity() {
                 <option value="">{t("All results")}</option>
                 <option value="passed">{t("Passed")}</option>
                 <option value="blocked">{t("Blocked")}</option>
+                <option value="not-spam">{t("Marked as not spam")}</option>
             </select>
         </span>
     );
@@ -50,6 +70,7 @@ export default function ShieldActivity() {
         <div style={{ flex: 1, minWidth: 0 }}>
             <StickyPageTitle title={t("Activity")} {...titleProps} toolbar={toolbar} />
             <div className="dashboard-content tw-pb-8">
+                {markError && <p role="alert" className="settings-subpage__status settings-subpage__status--error tw-mb-3">{markError}</p>}
                 <Card padding="none">
                     <Table
                         caption={t("Checked submissions")}
@@ -58,7 +79,7 @@ export default function ShieldActivity() {
                         rows={data?.rows || []}
                         getRowKey={(r, i) => `${r.at}-${i}`}
                         columns={[
-                            { key: "at", header: t("Time"), render: (r) => formatDateTime(r.at) },
+                            { key: "at", header: t("Time"), render: (r) => <span className="tw-whitespace-nowrap">{formatDateTime(r.at)}</span> },
                             { key: "site", header: t("Site"), render: (r) => siteName(byId.get(r.siteId)) },
                             {
                                 key: "result", header: t("Result"),
@@ -67,11 +88,29 @@ export default function ShieldActivity() {
                                     : <Badge tone="danger" icon="x-circle">{t("Blocked")}</Badge>,
                             },
                             {
-                                key: "reasons", header: t("Why"),
+                                key: "reasons", header: t("Reason"),
                                 render: (r) => (r.reasons?.length ? r.reasons.map(reasonLabel).join(" · ") : "—"),
                             },
-                            { key: "score", header: t("Score"), align: "right", hideOnMobile: true, render: (r) => (r.score != null ? r.score.toFixed(1) : "—") },
-                            { key: "hostname", header: t("Page"), hideOnMobile: true, render: (r) => r.hostname || "—" },
+                            {
+                                key: "feedback", header: "", align: "right",
+                                render: (r) => {
+                                    if (r.success) return null;
+                                    if (r.notSpamAt) {
+                                        return (
+                                            <span className="tw-inline-flex tw-items-center tw-gap-2 tw-whitespace-nowrap">
+                                                <Badge tone="info" icon="check">{t("Marked as not spam")}</Badge>
+                                                <Button size="sm" variant="ghost" loading={busyId === r.id} onClick={() => markNotSpam(r, true)}>{t("Undo")}</Button>
+                                            </span>
+                                        );
+                                    }
+                                    return (
+                                        <Button size="sm" loading={busyId === r.id} onClick={() => markNotSpam(r)}
+                                            title={t("Tells us the checks got this one wrong. It doesn't bring the message back.")}>
+                                            {t("This wasn't spam")}
+                                        </Button>
+                                    );
+                                },
+                            },
                         ]}
                         empty={{ title: t("No submissions"), message: t("Nothing was checked in this period with these filters.") }}
                     />
