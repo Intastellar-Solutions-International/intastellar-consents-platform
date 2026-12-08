@@ -105,12 +105,32 @@ Content reasons (only when `fields` is sent): `spam-content` (several kinds of s
 pitch at once: fails on its own), `sales-pitch`, `promotes-own-site`, `fake-phone`, `many-links`
 (each lowers the score by 0.3).
 
-## Forms sent with JavaScript (fetch/XHR)
+## Forms sent with JavaScript, React/Next, modals, several forms
+
+Nothing extra is needed when the `div` is inside a `<form>` that is sent through its submit
+event, including forms whose own handler calls `preventDefault()` and sends with `fetch`:
+
+- The widget catches the submit before your handlers, puts a **new token** in the form, then
+  submits again, so your handler runs as usual with the token in `new FormData(form)`. Every
+  attempt gets its own token, so the form can be sent again after an error.
+- In a React `onSubmit` that builds its own request body, read the token with
+  `IntaShield.getResponse(event.currentTarget)` (or listen for the `inta-shield:token` event).
+- Widgets that appear later (React/Next mounting, modals, wizard steps) are found
+  automatically, and if a re-render removes the hidden field or badge they're put back.
+- A form starts its small calculation when it comes on screen or is first touched, so hidden
+  modals and many forms on one page don't all work at once.
+
+Code that sends without a submit event (`form.submit()`, a request built from component state
+with no `<form>`) uses manual mode:
 
 ```html
 <div class="inta-shield" data-sitekey="shk_…" data-mode="manual"></div>
 ```
 ```js
-const token = await IntaShield.execute(form);   // also fills the hidden field
-fetch('/contact.php', { method: 'POST', body: new FormData(form) });
+const token = await IntaShield.execute('#contact');   // a new token each call; also fills the hidden field
+await fetch('/contact.php', { method: 'POST', body: JSON.stringify({ ...data, 'inta-shield-response': token }) });
 ```
+
+The script loads `async`; to call it as soon as it's ready, add `?onload=myFunction` to the
+script URL or listen for `inta-shield:ready` on `window`. `IntaShield.reset(target)` clears the
+token and prepares a new one.

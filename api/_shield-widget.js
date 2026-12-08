@@ -46,7 +46,7 @@ export const WIDGET_SCRIPT = `(function () {
   function renderBadge(el) {
     var host = document.createElement("span");
     // Without a shadow root the badge's styles would leak into the page.
-    if (!host.attachShadow) return;
+    if (!host.attachShadow) return null;
     host.className = "inta-shield-badge";
     var root = host.attachShadow({ mode: "open" });
     var style = document.createElement("style");
@@ -65,6 +65,7 @@ export const WIDGET_SCRIPT = `(function () {
     root.appendChild(style);
     root.appendChild(link);
     el.appendChild(host);
+    return host;
   }
 
   function hex(buf) {
@@ -101,16 +102,14 @@ export const WIDGET_SCRIPT = `(function () {
     });
   }
 
-  function render(el) {
-    if (el.__intaShield) return el.__intaShield;
-    var sitekey = el.getAttribute("data-sitekey");
-    var form = el.closest("form");
-    var fieldName = el.getAttribute("data-response-field") || FIELD;
+  function emit(target, name, detail) {
+    try { target.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: detail })); } catch (e) { /* old browsers */ }
+  }
 
+  function makeParts(el, fieldName) {
     var field = document.createElement("input");
     field.type = "hidden";
     field.name = fieldName;
-    el.appendChild(field);
 
     // Invisible to people and screen readers; bots that fill every input fill it.
     var trap = document.createElement("div");
@@ -122,20 +121,37 @@ export const WIDGET_SCRIPT = `(function () {
     hp.tabIndex = -1;
     hp.autocomplete = "off";
     trap.appendChild(hp);
-    el.appendChild(trap);
-    renderBadge(el);
+    return { field: field, trap: trap, hp: hp };
+  }
+
+  function render(el) {
+    if (el.__intaShield) return el.__intaShield;
+    var sitekey = el.getAttribute("data-sitekey");
+    var manual = el.getAttribute("data-mode") === "manual";
+    var parts = makeParts(el, el.getAttribute("data-response-field") || FIELD);
+    var badgeHost = null;
+
+    // React and other frameworks own this div and can drop children they
+    // didn't render (hydration, re-renders): put ours back when that happens.
+    function ensureParts() {
+      if (!el.contains(parts.field)) el.appendChild(parts.field);
+      if (!el.contains(parts.trap)) el.appendChild(parts.trap);
+      if (!badgeHost || !el.contains(badgeHost)) badgeHost = renderBadge(el);
+    }
+    ensureParts();
+    if (window.MutationObserver) new MutationObserver(ensureParts).observe(el, { childList: true });
 
     var interactions = 0;
-    ["pointerdown", "keydown", "input", "touchstart"].forEach(function (type) {
-      (form || document).addEventListener(type, function (e) { if (e.isTrusted) interactions++; }, { capture: true, passive: true });
-    });
+    var solved = null;      // Promise<{ payload, number, expiresAt }> for the next token
+    var lastPayload = null; // carries the first challenge's start time into renewals
+    var stale = false;      // a token was handed out: prepare a new solution on the next interaction
 
-    var solved = null;   // Promise<{ payload, number, expiresAt }>
-    var lastPayload = null;
+    function scope() { return el.closest("form") || el; }
 
     function prepare() {
       var url = API + "/api/shield-challenge?sitekey=" + encodeURIComponent(sitekey || "");
       if (lastPayload) url += "&prev=" + encodeURIComponent(lastPayload);
+      stale = false;
       solved = fetch(url, { credentials: "omit" }).then(getJson).then(function (c) {
         lastPayload = c.payload;
         var expiresAt = Date.now() + (c.expiresIn - 60) * 1000;
@@ -146,13 +162,41 @@ export const WIDGET_SCRIPT = `(function () {
     }
 
     function fresh() {
-      if (!solved) return prepare();
+      if (!solved || stale) return prepare();
       return solved.then(function (s) { return s.expiresAt > Date.now() ? s : prepare(); }, prepare);
     }
 
+    // People interact before they submit. Counted on the form (or the widget
+    // when there's none), looked up at event time since frameworks move things.
+    ["pointerdown", "keydown", "input", "touchstart", "focusin"].forEach(function (type) {
+      document.addEventListener(type, function (e) {
+        if (!e.isTrusted || !scope().contains(e.target)) return;
+        if (type !== "focusin") interactions++;
+        if (!solved || stale) prepare();
+      }, { capture: true, passive: true });
+    });
+
+    // Solve once the form is on screen (or touched, above), not for every
+    // hidden modal or form further down the page.
+    if (window.IntersectionObserver) {
+      var io = new IntersectionObserver(function (entries) {
+        if (entries.some(function (en) { return en.isIntersecting; })) {
+          io.disconnect();
+          if (!solved) prepare();
+        }
+      });
+      io.observe(scope());
+    } else {
+      prepare();
+    }
+
+    // One token per submission: each call solves (or reuses the prepared
+    // solution), sends the submit-time signals and fills the hidden field.
     function execute() {
+      ensureParts();
       return fresh().then(function (s) {
-        solved = null; // each solution works once
+        solved = null;
+        stale = true;
         return fetch(API + "/api/shield-solve", {
           method: "POST",
           credentials: "omit",
@@ -160,55 +204,81 @@ export const WIDGET_SCRIPT = `(function () {
           body: JSON.stringify({
             payload: s.payload,
             number: s.number,
-            signals: { interactions: interactions, webdriver: navigator.webdriver === true, honeypot: hp.value }
+            signals: { interactions: interactions, webdriver: navigator.webdriver === true, honeypot: parts.hp.value }
           })
         }).then(getJson);
       }).then(function (r) {
-        field.value = r.token;
+        parts.field.value = r.token;
+        emit(el, "inta-shield:token", { token: r.token });
+        var cb = el.getAttribute("data-callback");
+        if (cb && typeof window[cb] === "function") window[cb](r.token);
         return r.token;
       });
     }
 
-    if (form && el.getAttribute("data-mode") !== "manual") {
-      var passing = false, pending = false;
-      form.addEventListener("submit", function (e) {
-        if (passing || e.defaultPrevented) return;
-        e.preventDefault();
-        if (pending) return;
-        pending = true;
-        var submitter = e.submitter;
-        execute().catch(function (err) {
-          // Submit anyway: the site's backend rejects the missing token and
-          // can show its own message, instead of the button doing nothing.
-          console.warn("[IntaShield]", err.message);
-          field.value = "";
-        }).then(function () {
-          pending = false;
-          passing = true;
-          try {
-            if (form.requestSubmit) {
-              form.requestSubmit(submitter && submitter.form === form ? submitter : undefined);
-            } else {
-              if (submitter && submitter.name) {
-                var s = document.createElement("input");
-                s.type = "hidden"; s.name = submitter.name; s.value = submitter.value;
-                form.appendChild(s);
-              }
-              form.submit();
-            }
-          } finally {
-            passing = false;
-          }
-        });
-      });
+    function reset() {
+      parts.field.value = "";
+      solved = null;
+      prepare();
     }
 
-    var api = { execute: execute, field: field };
+    var api = {
+      el: el, manual: manual, execute: execute, reset: reset,
+      getResponse: function () { return parts.field.value; },
+      passing: false, pending: false
+    };
     el.__intaShield = api;
-    prepare();
     return api;
   }
 
+  // ── Submits ───────────────────────────────────────────────────────────
+  // Caught on window in the capture phase, before any of the site's own
+  // handlers (form listeners, React's root listener, AJAX code that calls
+  // preventDefault). The first submit is held while a fresh token is made,
+  // then the form is submitted again; that second submit runs the site's
+  // handlers as usual, with the token already in the form. Every attempt
+  // gets a new token, so AJAX forms can be sent again after an error.
+  function widgetInForm(form) {
+    var el = form.querySelector(".inta-shield[data-sitekey]");
+    return el ? render(el) : null;
+  }
+
+  function resubmit(form, submitter) {
+    if (form.requestSubmit) {
+      form.requestSubmit(submitter && submitter.form === form ? submitter : undefined);
+      return;
+    }
+    // Old browsers: form.submit() skips submit handlers and the button's value.
+    if (submitter && submitter.name) {
+      var s = document.createElement("input");
+      s.type = "hidden"; s.name = submitter.name; s.value = submitter.value;
+      form.appendChild(s);
+    }
+    form.submit();
+  }
+
+  window.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form || form.tagName !== "FORM") return;
+    var w = widgetInForm(form);
+    if (!w || w.manual || w.passing) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (w.pending) return;
+    w.pending = true;
+    var submitter = e.submitter;
+    w.execute().catch(function (err) {
+      // Submit anyway: the site's backend rejects the missing token and
+      // can show its own message, instead of the button doing nothing.
+      console.warn("[IntaShield]", err.message);
+    }).then(function () {
+      w.pending = false;
+      w.passing = true;
+      try { resubmit(form, submitter); } finally { w.passing = false; }
+    });
+  }, true);
+
+  // ── Finding widgets ───────────────────────────────────────────────────
   function widgetFor(target) {
     if (typeof target === "string") target = document.querySelector(target);
     if (!target) throw new Error("IntaShield: element not found");
@@ -222,12 +292,34 @@ export const WIDGET_SCRIPT = `(function () {
     for (var i = 0; i < els.length; i++) render(els[i]);
   }
 
+  // Widgets added later (React/Next mounting, modals, steps of a wizard),
+  // batched to one scan per frame.
+  var scanQueued = false;
+  function queueScan() {
+    if (scanQueued) return;
+    scanQueued = true;
+    (window.requestAnimationFrame || setTimeout)(function () { scanQueued = false; renderAll(); });
+  }
+
   window.IntaShield = {
     render: function (target) { widgetFor(target); },
-    execute: function (target) { return widgetFor(target).execute(); }
+    execute: function (target) { return widgetFor(target).execute(); },
+    getResponse: function (target) { return widgetFor(target).getResponse(); },
+    reset: function (target) { widgetFor(target).reset(); }
   };
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", renderAll);
-  else renderAll();
+  function start() {
+    renderAll();
+    if (window.MutationObserver) {
+      new MutationObserver(queueScan).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-sitekey"] });
+    }
+    // <script src="…/shield-widget?onload=myFn"> calls myFn once the API exists.
+    var onload = script && script.src ? new URL(script.src).searchParams.get("onload") : null;
+    if (onload && typeof window[onload] === "function") window[onload]();
+    emit(window, "inta-shield:ready", {});
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
 })();
 `;

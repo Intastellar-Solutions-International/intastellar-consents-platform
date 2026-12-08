@@ -121,3 +121,12 @@ test("shield content: fake phones, links, sensitive fields and size limits", asy
     assert.deepStrictEqual(checkContent(null), { reasons: [], hard: false, penalty: 0 });
     assert.deepStrictEqual(checkContent("not an object"), { reasons: [], hard: false, penalty: 0 });
 });
+
+test("shield widget: dynamic-form API stays in place", () => {
+    // Submits caught on window in the capture phase, before the site's own handlers.
+    assert.ok(WIDGET_SCRIPT.includes('window.addEventListener("submit"'));
+    assert.ok(/\}, true\);/.test(WIDGET_SCRIPT));
+    for (const name of ["execute:", "getResponse:", "reset:", "render:", "inta-shield:token", "inta-shield:ready", "MutationObserver", "IntersectionObserver"]) {
+        assert.ok(WIDGET_SCRIPT.includes(name), name);
+    }
+});

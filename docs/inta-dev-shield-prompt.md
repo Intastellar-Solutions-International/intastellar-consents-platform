@@ -110,9 +110,27 @@ Requests that skip the widget (bots posting straight to the form URL) have no to
   - `data-sitekey` (required)
   - `data-response-field`: rename the token field (default `inta-shield-response`)
   - `data-mode="manual"`: don't hook the form's submit; call `IntaShield.execute()` yourself
-- JavaScript API: `IntaShield.execute(formOrElementOrSelector)` returns a Promise with the
-  token and fills the hidden field. `IntaShield.render(target)` initialises a widget added to
-  the page later (elements present at load are picked up automatically).
+  - `data-callback="fnName"`: a global function called with each new token
+- JavaScript API (all take a form, the widget element or a selector):
+  - `IntaShield.execute(target)` → Promise with a **new** token; also fills the hidden field
+  - `IntaShield.getResponse(target)` → the current token (string, may be empty)
+  - `IntaShield.reset(target)` → clears the token and prepares a new one
+  - `IntaShield.render(target)` → set up a widget now (normally automatic)
+  - Events: `inta-shield:token` (bubbles from the widget, `detail.token`) and
+    `inta-shield:ready` on `window`. Script URL `?onload=fnName` calls `fnName` when ready.
+- **Dynamic pages work without extra code** when the `div` is inside a `<form>` sent through
+  its submit event:
+  - The widget catches every submit before the site's own handlers, makes a new token, then
+    submits again, so the site's handler (also one that calls `preventDefault()` and sends with
+    `fetch(new FormData(form))`, or React's `onSubmit`) runs with the token in the form. One
+    token per attempt, so AJAX forms can be sent again after an error.
+  - Several forms and modals on one page: each form starts its calculation when it comes on
+    screen or is first touched.
+  - React/Next: widgets mounted later are found automatically; if a re-render removes the
+    widget's hidden field or badge, they're put back. In an `onSubmit` that builds its own
+    body, read `IntaShield.getResponse(e.currentTarget)`.
+  - Not covered automatically: `form.submit()` (no submit event) and requests built without a
+    `<form>`; use `data-mode="manual"` and `execute()` there.
 - If the widget can't reach Intastellar, the form is still submitted, without a token, so the
   server rejects it with its own message instead of the button doing nothing.
 - Needs HTTPS (or localhost): it uses the browser's Web Crypto API.
@@ -127,7 +145,9 @@ JavaScript-submitted forms:
 const token = await IntaShield.execute(form);   // also fills the hidden field
 await fetch('/contact.php', { method: 'POST', body: new FormData(form) });
 ```
-Each token works once: call `execute()` again for every submission.
+Each token works once: call `execute()` again for every submission (it always returns a new
+one). React example worth showing: an `onSubmit` with `e.preventDefault()` that reads
+`IntaShield.getResponse(e.currentTarget)` and posts it with the component's state.
 
 ### Siteverify API
 `POST https://analytics.consentsmanagement.com/api/shield-siteverify` (server-to-server only,
