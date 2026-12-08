@@ -309,3 +309,20 @@ export function setBrowserCors(req, res, domains) {
         res.setHeader("Access-Control-Max-Age", "86400");
     }
 }
+
+/**
+ * An unexpected error (database down, missing env) answers 500 instead of
+ * escaping: on Vercel that's the same, but under `vercel dev` an escaped
+ * rejection takes the whole local server down. siteverify's 500 keeps its
+ * response shape, so IntaShield.php's fail-open still applies.
+ */
+export function withShieldErrors(handler, body = () => ({ error: "Spam protection is temporarily unavailable" })) {
+    return async function shieldHandler(req, res) {
+        try {
+            return await handler(req, res);
+        } catch (err) {
+            console.error("[shield]", err?.message || err);
+            if (!res.headersSent) return res.status(500).json(body());
+        }
+    };
+}

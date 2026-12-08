@@ -1,6 +1,6 @@
 import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
-import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret } from "./_shield.js";
+import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors } from "./_shield.js";
 
 /**
  * /api/shield-sites — an organisation's Shield (spam protection) sites.
@@ -179,7 +179,7 @@ async function activity(db, organisationId, query) {
     };
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
     setCors(req, res);
     if (req.method === "OPTIONS") return res.status(204).end();
 
@@ -254,3 +254,5 @@ export default async function handler(req, res) {
 
     return res.status(400).json({ error: "Unknown action" });
 }
+
+export default withShieldErrors(handler);

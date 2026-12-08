@@ -12,7 +12,7 @@ import { getPool } from "./_db.js";
 import { clientIp, lookupNetwork } from "./_geoip.js";
 import {
     ensureShieldTables, checkSolution, score, makeToken, markUsed,
-    ipHash, recentSolves, logEvent, setBrowserCors, requestHostname, hostAllowed,
+    ipHash, recentSolves, logEvent, setBrowserCors, requestHostname, hostAllowed, withShieldErrors,
 } from "./_shield.js";
 
 function parseBody(body) {
@@ -20,7 +20,7 @@ function parseBody(body) {
     try { return JSON.parse(body || "{}"); } catch { return {}; }
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
     if (req.method === "OPTIONS") { setBrowserCors(req, res, null); return res.status(204).end(); }
     if (req.method !== "POST") return res.status(405).json({ error: "method-not-allowed" });
@@ -56,3 +56,5 @@ export default async function handler(req, res) {
     await logEvent(db, { siteId: challenge.s, kind: "solve", success: result.pass, score: result.score, reasons: result.reasons, hostname, ipHash: hash });
     return res.status(200).json({ token: makeToken({ siteId: challenge.s, hostname, t0: challenge.t0, result }) });
 }
+
+export default withShieldErrors(handler);

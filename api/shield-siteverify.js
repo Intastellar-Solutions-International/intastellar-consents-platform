@@ -9,13 +9,13 @@
  * Each token can be verified once.
  */
 import { getPool } from "./_db.js";
-import { ensureShieldTables, siteBySecret, unsign, markUsed, logEvent, PASS_SCORE } from "./_shield.js";
+import { ensureShieldTables, siteBySecret, unsign, markUsed, logEvent, PASS_SCORE, withShieldErrors } from "./_shield.js";
 
 function fail(res, status, codes, extra = {}) {
     return res.status(status).json({ success: false, "error-codes": codes, ...extra });
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
     if (req.method !== "POST") return fail(res, 405, ["bad-request"]);
 
@@ -60,3 +60,5 @@ export default async function handler(req, res) {
     await logEvent(db, { siteId: site.id, kind: "verify", success, score: token.sc, reasons: token.r, hostname: token.h });
     return res.status(200).json({ success, ...base, "error-codes": success ? [] : ["low-score"] });
 }
+
+export default withShieldErrors(handler, () => ({ success: false, "error-codes": ["internal-error"] }));

@@ -10,10 +10,10 @@ import { clientIp } from "./_geoip.js";
 import {
     BASE_MAX, RAISED_MAX, RATE_LIMIT,
     ensureShieldTables, siteByKey, requestHostname, hostAllowed,
-    makeChallenge, ipHash, recentSolves, setBrowserCors,
+    makeChallenge, ipHash, recentSolves, setBrowserCors, withShieldErrors,
 } from "./_shield.js";
 
-export default async function handler(req, res) {
+async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
     if (req.method === "OPTIONS") { setBrowserCors(req, res, null); return res.status(204).end(); }
     if (req.method !== "GET") return res.status(405).json({ error: "method-not-allowed" });
@@ -31,3 +31,5 @@ export default async function handler(req, res) {
     const max = solves >= RATE_LIMIT ? RAISED_MAX : BASE_MAX;
     return res.status(200).json(makeChallenge({ siteId: site.id, hostname, max, prev: req.query.prev }));
 }
+
+export default withShieldErrors(handler);
