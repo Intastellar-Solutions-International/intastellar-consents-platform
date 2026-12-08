@@ -39,7 +39,10 @@ export default function DailyChart({ days }) {
 
     const plotW = width - PAD.left - PAD.right;
     const plotH = HEIGHT - PAD.top - PAD.bottom;
-    const ticks = niceTicks(Math.max(0, ...days.map((d) => d.passed + d.blocked)), 4);
+    // Counts are whole numbers: below 4 a day, niceTicks' 0.5 steps round to
+    // the same label twice (duplicate keys, repeated "1"), so step by 1 there.
+    const peak = Math.max(0, ...days.map((d) => d.passed + d.blocked));
+    const ticks = peak < 4 ? Array.from({ length: Math.max(1, peak) + 1 }, (_, i) => i) : [...new Set(niceTicks(peak, 4))];
     const max = ticks[ticks.length - 1] || 1;
     const y = (v) => PAD.top + plotH - (v / max) * plotH;
     const band = plotW / Math.max(1, days.length);

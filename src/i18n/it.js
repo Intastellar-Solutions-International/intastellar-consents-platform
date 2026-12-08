@@ -1252,6 +1252,12 @@ const it = {
     "The event could not be saved.": "Impossibile salvare l’evento.",
     "Type": "Tipo",
     // Shield (spam protection)
+    "Keys": "Chiavi",
+    "Copy site key": "Copia chiave del sito",
+    "Copy secret key": "Copia chiave segreta",
+    "Show secret key": "Mostra chiave segreta",
+    "{n} passed": "{n} accettati",
+    "{n} blocked": "{n} bloccati",
     "Created before keys could be shown again. Create a new secret to see it here.": "Creata prima che le chiavi potessero essere mostrate di nuovo. Crea una nuova chiave segreta per vederla qui.",
     "Hidden": "Nascosta",
     "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Conserva la chiave segreta solo sul server, per esempio nella variabile d'ambiente INTA_SHIELD_SECRET. Non metterla mai nella pagina.",

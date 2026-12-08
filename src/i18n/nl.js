@@ -1252,6 +1252,12 @@ const nl = {
     "The event could not be saved.": "De gebeurtenis kon niet worden opgeslagen.",
     "Type": "Type",
     // Shield (spam protection)
+    "Keys": "Sleutels",
+    "Copy site key": "Sitesleutel kopiëren",
+    "Copy secret key": "Geheime sleutel kopiëren",
+    "Show secret key": "Geheime sleutel tonen",
+    "{n} passed": "{n} doorgelaten",
+    "{n} blocked": "{n} geblokkeerd",
     "Created before keys could be shown again. Create a new secret to see it here.": "Aangemaakt voordat sleutels opnieuw getoond konden worden. Maak een nieuwe geheime sleutel aan om hem hier te zien.",
     "Hidden": "Verborgen",
     "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Bewaar de geheime sleutel alleen op de server, bijvoorbeeld in de omgevingsvariabele INTA_SHIELD_SECRET. Zet hem nooit in de pagina.",

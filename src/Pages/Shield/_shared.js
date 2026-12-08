@@ -142,7 +142,7 @@ export async function copyText(value) {
     return navigator.clipboard.writeText(await pending);
 }
 
-export function CopyButton({ value, label = t("Copy"), onError }) {
+export function CopyButton({ value, label = t("Copy"), onError, iconOnly = false }) {
     const [state, setState] = useState("idle"); // idle | busy | copied
     useEffect(() => {
         if (state !== "copied") return undefined;
@@ -160,7 +160,9 @@ export function CopyButton({ value, label = t("Copy"), onError }) {
         }
     }
     return (
-        <Button size="sm" icon={state === "copied" ? "check" : "copy"} loading={state === "busy"} onClick={copy}
+        <Button size="sm" variant={iconOnly ? "ghost" : "secondary"} iconOnly={iconOnly}
+            icon={state === "copied" ? "check" : "copy"} loading={state === "busy"} onClick={copy}
+            aria-label={state === "copied" ? t("Copied") : label} title={iconOnly ? label : undefined}
             aria-live="polite">{state === "copied" ? t("Copied") : label}</Button>
     );
 }

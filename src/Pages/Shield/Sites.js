@@ -74,6 +74,15 @@ export default function ShieldSites() {
         }
     }
 
+    // shk_df52…dd74: keys are long and the copy button carries the full value.
+    const shortKey = (key) => (key && key.length > 16 ? `${key.slice(0, 8)}…${key.slice(-4)}` : key);
+    const keyRow = (label, children) => (
+        <span className="tw-grid tw-grid-cols-[4.5rem_auto] tw-items-center tw-gap-x-2">
+            <span className="tw-text-xs tw-text-text-muted">{label}</span>
+            <span className="tw-inline-flex tw-items-center tw-gap-1 tw-whitespace-nowrap">{children}</span>
+        </span>
+    );
+
     const columns = [
         {
             key: "site", header: t("Site"),
@@ -85,41 +94,44 @@ export default function ShieldSites() {
             ),
         },
         {
-            key: "siteKey", header: t("Site key"),
+            key: "keys", header: t("Keys"),
             render: (s) => (
-                <span className="tw-inline-flex tw-items-center tw-gap-2">
-                    <code className="tw-break-all">{s.siteKey}</code>
-                    <CopyButton value={s.siteKey} onError={setActionError} />
-                </span>
-            ),
-        },
-        {
-            key: "secret", header: t("Secret key"),
-            render: (s) => (
-                <span className="tw-inline-flex tw-items-center tw-gap-2">
-                    <code>{s.secretPrefix}…</code>
-                    {s.secretViewable ? <>
-                        <CopyButton onError={setActionError}
+                <span className="tw-grid tw-gap-1">
+                    {keyRow(t("Site key"), <>
+                        <code title={s.siteKey}>{shortKey(s.siteKey)}</code>
+                        <CopyButton iconOnly label={t("Copy site key")} value={s.siteKey} onError={setActionError} />
+                    </>)}
+                    {keyRow(t("Secret key"), s.secretViewable ? <>
+                        <code>{s.secretPrefix}…</code>
+                        <CopyButton iconOnly label={t("Copy secret key")} onError={setActionError}
                             value={() => callShield({ body: { action: "reveal", id: s.id } }).then((d) => d.secretKey)} />
-                        <Button size="sm" icon="eye" onClick={() => siteAction(s, "reveal")} disabled={busyId === s.id}>{t("Show")}</Button>
-                    </> : <span className="tw-text-xs" title={t("Created before keys could be shown again. Create a new secret to see it here.")}>{t("Hidden")}</span>}
+                        <Button size="sm" variant="ghost" iconOnly icon="eye" aria-label={t("Show secret key")} title={t("Show secret key")}
+                            onClick={() => siteAction(s, "reveal")} disabled={busyId === s.id} />
+                    </> : <>
+                        <code>{s.secretPrefix}…</code>
+                        <span className="tw-text-xs" title={t("Created before keys could be shown again. Create a new secret to see it here.")}>{t("Hidden")}</span>
+                    </>)}
                 </span>
             ),
         },
-        { key: "passed", header: t("Passed (30 days)"), align: "right", render: (s) => formatNumber(s.last30.passed) },
         {
-            key: "blocked", header: t("Blocked (30 days)"), align: "right",
+            key: "last30", header: t("Last 30 days"), hideOnMobile: true,
             render: (s) => {
                 const top = Object.entries(s.last30.reasons).sort((a, b) => b[1] - a[1]).slice(0, 3)
                     .map(([r, n]) => `${reasonLabel(r)}: ${n}`).join("\n");
-                return <span title={top || undefined}>{formatNumber(s.last30.blocked)}</span>;
+                return (
+                    <span className="tw-grid tw-whitespace-nowrap tw-tabular-nums">
+                        <span>{t("{n} passed", { n: formatNumber(s.last30.passed) })}</span>
+                        <span title={top || undefined}>{t("{n} blocked", { n: formatNumber(s.last30.blocked) })}</span>
+                    </span>
+                );
             },
         },
-        { key: "createdAt", header: t("Created"), hideOnMobile: true, render: (s) => formatDate(s.createdAt, { dateStyle: "medium" }) },
+        { key: "createdAt", header: t("Created"), hideOnMobile: true, render: (s) => <span className="tw-whitespace-nowrap">{formatDate(s.createdAt, { dateStyle: "medium" })}</span> },
         {
             key: "actions", header: "", align: "right",
             render: (s) => (
-                <span className="tw-inline-flex tw-gap-2">
+                <span className="tw-inline-flex tw-flex-wrap tw-justify-end tw-gap-2">
                     <Button size="sm" onClick={() => siteAction(s, "update")} disabled={busyId === s.id}>{t("Domains")}</Button>
                     <Button size="sm" onClick={() => siteAction(s, "rotate")} disabled={busyId === s.id}>{t("New secret")}</Button>
                     <Button size="sm" variant="danger" loading={busyId === s.id} onClick={() => siteAction(s, "revoke")}>{t("Remove")}</Button>

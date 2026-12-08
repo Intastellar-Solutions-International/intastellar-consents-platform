@@ -1252,6 +1252,12 @@ const da = {
     "The event could not be saved.": "Hændelsen kunne ikke gemmes.",
     "Type": "Type",
     // Shield (spam protection)
+    "Keys": "Nøgler",
+    "Copy site key": "Kopiér site-nøgle",
+    "Copy secret key": "Kopiér hemmelig nøgle",
+    "Show secret key": "Vis hemmelig nøgle",
+    "{n} passed": "{n} godkendt",
+    "{n} blocked": "{n} blokeret",
     "Created before keys could be shown again. Create a new secret to see it here.": "Oprettet, før nøgler kunne vises igen. Opret en ny hemmelig nøgle for at se den her.",
     "Hidden": "Skjult",
     "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Opbevar kun den hemmelige nøgle på serveren, fx i miljøvariablen INTA_SHIELD_SECRET. Sæt den aldrig ind på siden.",

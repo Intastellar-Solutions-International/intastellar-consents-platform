@@ -1252,6 +1252,12 @@ const sv = {
     "The event could not be saved.": "Händelsen kunde inte sparas.",
     "Type": "Typ",
     // Shield (spam protection)
+    "Keys": "Nycklar",
+    "Copy site key": "Kopiera webbplatsnyckel",
+    "Copy secret key": "Kopiera hemlig nyckel",
+    "Show secret key": "Visa hemlig nyckel",
+    "{n} passed": "{n} godkända",
+    "{n} blocked": "{n} blockerade",
     "Created before keys could be shown again. Create a new secret to see it here.": "Skapad innan nycklar kunde visas igen. Skapa en ny hemlig nyckel för att se den här.",
     "Hidden": "Dold",
     "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Förvara den hemliga nyckeln bara på servern, till exempel i miljövariabeln INTA_SHIELD_SECRET. Lägg den aldrig på sidan.",

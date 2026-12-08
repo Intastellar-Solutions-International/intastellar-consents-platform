@@ -1252,6 +1252,12 @@ const pl = {
     "The event could not be saved.": "Nie udało się zapisać zdarzenia.",
     "Type": "Typ",
     // Shield (spam protection)
+    "Keys": "Klucze",
+    "Copy site key": "Kopiuj klucz witryny",
+    "Copy secret key": "Kopiuj tajny klucz",
+    "Show secret key": "Pokaż tajny klucz",
+    "{n} passed": "{n} przepuszczonych",
+    "{n} blocked": "{n} zablokowanych",
     "Created before keys could be shown again. Create a new secret to see it here.": "Utworzony, zanim klucze można było ponownie wyświetlać. Utwórz nowy tajny klucz, aby zobaczyć go tutaj.",
     "Hidden": "Ukryty",
     "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Przechowuj tajny klucz tylko na serwerze, na przykład w zmiennej środowiskowej INTA_SHIELD_SECRET. Nigdy nie umieszczaj go na stronie.",

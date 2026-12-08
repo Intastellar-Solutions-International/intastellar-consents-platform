@@ -1252,6 +1252,12 @@ const nb = {
     "The event could not be saved.": "Hendelsen kunne ikke lagres.",
     "Type": "Type",
     // Shield (spam protection)
+    "Keys": "Nøkler",
+    "Copy site key": "Kopier nettstednøkkel",
+    "Copy secret key": "Kopier hemmelig nøkkel",
+    "Show secret key": "Vis hemmelig nøkkel",
+    "{n} passed": "{n} godkjent",
+    "{n} blocked": "{n} blokkert",
     "Created before keys could be shown again. Create a new secret to see it here.": "Opprettet før nøkler kunne vises igjen. Opprett en ny hemmelig nøkkel for å se den her.",
     "Hidden": "Skjult",
     "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Oppbevar den hemmelige nøkkelen bare på serveren, for eksempel i miljøvariabelen INTA_SHIELD_SECRET. Legg den aldri inn på siden.",
