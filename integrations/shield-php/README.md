@@ -50,6 +50,42 @@ A token works once and expires 5 minutes after the visitor submits the form. If 
 unreachable, `verify()` lets the submission through and adds `service-unavailable`. Pass
 `false` as the third argument to reject it instead.
 
+## Verifying without IntaShield.php (any language)
+
+Your server makes the same call that `IntaShield.php` makes:
+
+```
+POST https://analytics.consentsmanagement.com/api/shield-siteverify
+Authorization: Bearer shs_YOUR_SECRET_KEY
+Content-Type: application/json
+
+{ "response": "<the form's inta-shield-response field>" }
+```
+```sh
+curl -X POST https://analytics.consentsmanagement.com/api/shield-siteverify \
+  -H "Authorization: Bearer $INTA_SHIELD_SECRET" \
+  -d "response=$TOKEN"
+```
+
+You can also send the body form-encoded, and send the secret as a `secret` field instead of
+the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA:
+
+```json
+{ "success": true, "challenge_ts": "2026-12-08T09:30:00.000Z", "hostname": "www.example.com",
+  "score": 1, "reasons": [], "error-codes": [] }
+```
+
+Accept the submission only when `success` is `true`. Each token can be verified once.
+
+| error code | meaning |
+|---|---|
+| `missing-input-secret` | No secret key sent |
+| `invalid-input-secret` | The secret key is wrong or the site was removed |
+| `missing-input-response` | The form arrived without a token, usually a bot posting directly |
+| `invalid-input-response` | The token is malformed or belongs to another site |
+| `timeout-or-duplicate` | The token is older than 5 minutes or was already verified |
+| `low-score` | Looks like spam; see `reasons` |
+
 ## Forms sent with JavaScript (fetch/XHR)
 
 ```html

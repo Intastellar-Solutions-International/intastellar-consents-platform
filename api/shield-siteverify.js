@@ -1,6 +1,7 @@
 /**
  * POST /api/shield-siteverify   (server-to-server, from the site's backend)
  * Body, form-encoded or JSON: secret=<shs_…>&response=<token>
+ * The secret can instead go in an "Authorization: Bearer shs_…" header.
  *
  * Same response shape as Cloudflare Turnstile / reCAPTCHA siteverify, so a
  * site moving over only changes the URL and field name:
@@ -19,12 +20,14 @@ export default async function handler(req, res) {
     if (req.method !== "POST") return fail(res, 405, ["bad-request"]);
 
     const body = req.body && typeof req.body === "object" ? req.body : {};
-    if (!body.secret) return fail(res, 400, ["missing-input-secret"]);
+    const bearer = String(req.headers.authorization || "").match(/^Bearer\s+(shs_\S+)$/i);
+    const secret = body.secret || (bearer && bearer[1]);
+    if (!secret) return fail(res, 400, ["missing-input-secret"]);
     if (!body.response) return fail(res, 200, ["missing-input-response"]);
 
     const db = getPool();
     await ensureShieldTables(db);
-    const site = await siteBySecret(db, String(body.secret));
+    const site = await siteBySecret(db, String(secret));
     if (!site) return fail(res, 401, ["invalid-input-secret"]);
 
     const token = unsign(String(body.response), "t");

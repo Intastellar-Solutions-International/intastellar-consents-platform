@@ -10,6 +10,31 @@ import { t, tx } from "../../../i18n/index.js";
 import "../Style.css";
 
 const WIDGET_URL = "https://analytics.consentsmanagement.com/api/shield-widget";
+const VERIFY_URL = "https://analytics.consentsmanagement.com/api/shield-siteverify";
+
+// For backends that don't use IntaShield.php: the same call it makes.
+const VERIFY_EXAMPLE = `POST ${VERIFY_URL}
+Authorization: Bearer shs_…
+Content-Type: application/json
+
+{ "response": "<the form's inta-shield-response field>" }
+
+→ { "success": true, "challenge_ts": "2026-12-08T09:30:00.000Z",
+    "hostname": "www.example.com", "score": 1, "reasons": [],
+    "error-codes": [] }`;
+
+const VERIFY_CURL = `curl -X POST ${VERIFY_URL} \\
+  -H "Authorization: Bearer $INTA_SHIELD_SECRET" \\
+  -d "response=$TOKEN"`;
+
+const ERROR_CODES = [
+    ["missing-input-secret", "No secret key sent."],
+    ["invalid-input-secret", "The secret key is wrong or the site was removed."],
+    ["missing-input-response", "The form arrived without a token: usually a bot posting directly."],
+    ["invalid-input-response", "The token is malformed or belongs to another site."],
+    ["timeout-or-duplicate", "The token is older than 5 minutes or was already verified."],
+    ["low-score", "Looks like spam; see reasons."],
+];
 
 // Why a submission was blocked, as siteverify reports it (api/_shield.js).
 const REASONS = {
@@ -216,6 +241,21 @@ export default function SpamProtection() {
                         </div>
                     </Card>
                 )}
+
+                <Card title={t("Verify with the API")} description={t("For servers that don't use IntaShield.php, in any language. Verify each token once, from your server, before you accept the submission.")} className="tw-mb-5">
+                    <div className="tw-grid tw-gap-4 md:tw-grid-cols-2">
+                        <div className="tw-grid tw-gap-3 tw-content-start">
+                            <pre className="tw-m-0 tw-whitespace-pre-wrap tw-break-all tw-text-xs">{VERIFY_EXAMPLE}</pre>
+                            <pre className="tw-m-0 tw-whitespace-pre-wrap tw-break-all tw-text-xs">{VERIFY_CURL}</pre>
+                        </div>
+                        <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
+                            <p className="tw-m-0">{tx("Accept the submission only when {success} is true. The body can also be form-encoded, and the secret can be sent as a {secret} field instead of the header. The response has the same shape as Cloudflare Turnstile and reCAPTCHA.", { success: <code>success</code>, secret: <code>secret</code> })}</p>
+                            <ul className="tw-m-0 tw-pl-4 tw-grid tw-gap-1">
+                                {ERROR_CODES.map(([code, text]) => <li key={code}><code>{code}</code>: {t(text)}</li>)}
+                            </ul>
+                        </div>
+                    </div>
+                </Card>
 
                 <Card title={t("Sites")} padding="none" className="tw-mb-5">
                     <Table
