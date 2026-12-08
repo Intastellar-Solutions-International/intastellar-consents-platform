@@ -28,7 +28,7 @@ export const WIDGET_SCRIPT = `(function () {
 
   // Working product name: change it here and in BADGE_TEXT only.
   var PRODUCT = "Intastellar Shield";
-  var BADGE_URL = "https://www.intastellar.eu";
+  var BADGE_URL = "https://www.intastellar.eu/shield";
   var BADGE_TEXT = {
     en: "Protected by {name}", da: "Beskyttet af {name}", de: "Geschützt durch {name}",
     sv: "Skyddat av {name}", nb: "Beskyttet av {name}", nl: "Beschermd door {name}",
