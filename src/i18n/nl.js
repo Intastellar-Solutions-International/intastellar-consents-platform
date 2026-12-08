@@ -1252,6 +1252,10 @@ const nl = {
     "The event could not be saved.": "De gebeurtenis kon niet worden opgeslagen.",
     "Type": "Type",
     // Shield (spam protection)
+    "Created before keys could be shown again. Create a new secret to see it here.": "Aangemaakt voordat sleutels opnieuw getoond konden worden. Maak een nieuwe geheime sleutel aan om hem hier te zien.",
+    "Hidden": "Verborgen",
+    "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Bewaar de geheime sleutel alleen op de server, bijvoorbeeld in de omgevingsvariabele INTA_SHIELD_SECRET. Zet hem nooit in de pagina.",
+    "The server's spam protection API is older than this page. Deploy the latest version and try again.": "De spambeschermings-API van de server is ouder dan deze pagina. Zet de nieuwste versie live en probeer het opnieuw.",
     "2. On your server, before you accept the submission": "2. Op je server, voordat je de inzending accepteert",
     "API (any language)": "API (elke taal)",
     "Activity": "Activiteit",

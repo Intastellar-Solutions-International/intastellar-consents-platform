@@ -1252,6 +1252,10 @@ const de = {
     "The event could not be saved.": "Das Ereignis konnte nicht gespeichert werden.",
     "Type": "Typ",
     // Shield (spam protection)
+    "Created before keys could be shown again. Create a new secret to see it here.": "Erstellt, bevor Schlüssel erneut angezeigt werden konnten. Erstellen Sie einen neuen geheimen Schlüssel, um ihn hier zu sehen.",
+    "Hidden": "Verborgen",
+    "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Bewahren Sie den geheimen Schlüssel nur auf dem Server auf, zum Beispiel in der Umgebungsvariable INTA_SHIELD_SECRET. Fügen Sie ihn nie in die Seite ein.",
+    "The server's spam protection API is older than this page. Deploy the latest version and try again.": "Die Spamschutz-API des Servers ist älter als diese Seite. Stellen Sie die neueste Version bereit und versuchen Sie es erneut.",
     "2. On your server, before you accept the submission": "2. Auf Ihrem Server, bevor Sie die Einsendung annehmen",
     "API (any language)": "API (jede Sprache)",
     "Activity": "Aktivität",

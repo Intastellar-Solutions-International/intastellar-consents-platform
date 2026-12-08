@@ -1252,6 +1252,10 @@ const sv = {
     "The event could not be saved.": "Händelsen kunde inte sparas.",
     "Type": "Typ",
     // Shield (spam protection)
+    "Created before keys could be shown again. Create a new secret to see it here.": "Skapad innan nycklar kunde visas igen. Skapa en ny hemlig nyckel för att se den här.",
+    "Hidden": "Dold",
+    "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Förvara den hemliga nyckeln bara på servern, till exempel i miljövariabeln INTA_SHIELD_SECRET. Lägg den aldrig på sidan.",
+    "The server's spam protection API is older than this page. Deploy the latest version and try again.": "Serverns API för spamskydd är äldre än den här sidan. Driftsätt den senaste versionen och försök igen.",
     "2. On your server, before you accept the submission": "2. På din server, innan du godtar inskicket",
     "API (any language)": "API (valfritt språk)",
     "Activity": "Aktivitet",

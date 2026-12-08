@@ -1252,6 +1252,10 @@ const da = {
     "The event could not be saved.": "Hændelsen kunne ikke gemmes.",
     "Type": "Type",
     // Shield (spam protection)
+    "Created before keys could be shown again. Create a new secret to see it here.": "Oprettet, før nøgler kunne vises igen. Opret en ny hemmelig nøgle for at se den her.",
+    "Hidden": "Skjult",
+    "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Opbevar kun den hemmelige nøgle på serveren, fx i miljøvariablen INTA_SHIELD_SECRET. Sæt den aldrig ind på siden.",
+    "The server's spam protection API is older than this page. Deploy the latest version and try again.": "Serverens API til spambeskyttelse er ældre end denne side. Udrul den nyeste version, og prøv igen.",
     "2. On your server, before you accept the submission": "2. På din server, før du accepterer indsendelsen",
     "API (any language)": "API (alle sprog)",
     "Activity": "Aktivitet",

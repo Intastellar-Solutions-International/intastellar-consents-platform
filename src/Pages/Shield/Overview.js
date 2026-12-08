@@ -7,7 +7,7 @@ import { formatDate, formatNumber, formatPercent } from "../../Functions/format.
 import { SHIELD_PATHS } from "../../Functions/domainPathSegments.js";
 import { t } from "../../i18n/index.js";
 import DailyChart from "./DailyChart.js";
-import { callShield, fillDays, isShieldAdmin, reasonLabel, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
+import { callShield, fillDays, isShieldAdmin, reasonLabel, requireView, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
 
 const blockRate = (passed, blocked) => (passed + blocked ? (blocked / (passed + blocked)) * 100 : null);
 
@@ -36,6 +36,7 @@ export default function ShieldOverview() {
         let cancelled = false;
         setError(null);
         callShield({ query: { view: "overview", from: fromIso, to: toIso, ...(siteId ? { site: siteId } : {}) } })
+            .then((d) => requireView(d, "totals"))
             .then((d) => { if (!cancelled) setData(d); })
             .catch((err) => { if (!cancelled) setError(errorMessage(err)); });
         return () => { cancelled = true; };
@@ -63,7 +64,7 @@ export default function ShieldOverview() {
 
     const totals = data?.totals;
     const loading = !data && !error;
-    const days = data ? fillDays(data.daily, data.range.from, data.range.to) : [];
+    const days = data ? fillDays(data.daily, data.range?.from || fromIso, data.range?.to || toIso) : [];
     const reasonTotal = (data?.reasons || []).reduce((n, r) => n + r.count, 0);
 
     return (

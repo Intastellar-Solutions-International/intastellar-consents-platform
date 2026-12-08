@@ -93,3 +93,16 @@ test("shield: overview date range defaults to 30 days and rejects bad ranges", a
     // Malformed dates fall back to the default instead of reaching SQL.
     assert.deepStrictEqual(dayRange({ from: "1; DROP TABLE x", to: "2026-12-08" }), { from: "2026-11-09", to: "2026-12-08" });
 });
+
+test("shield: secret keys round-trip through encryption, tampering is caught", () => {
+    const secret = shield.newSecretKey();
+    const stored = shield.encryptSecret(secret);
+    assert.ok(!stored.includes(secret));
+    assert.notStrictEqual(shield.encryptSecret(secret), stored); // fresh IV each time
+    assert.strictEqual(shield.decryptSecret(stored), secret);
+    const parts = stored.split(".");
+    parts[3] = parts[3].slice(0, -2) + (parts[3].endsWith("AA") ? "BB" : "AA");
+    assert.strictEqual(shield.decryptSecret(parts.join(".")), null);
+    assert.strictEqual(shield.decryptSecret(null), null);
+    assert.strictEqual(shield.decryptSecret("garbage"), null);
+});

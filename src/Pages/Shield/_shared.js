@@ -2,7 +2,8 @@ const { useState, useEffect, useContext, useCallback, useMemo } = React;
 import API from "../../API/api.js";
 import Authentication from "../../Authentication/Auth";
 import { DateRangeContext } from "../../App.js";
-import { readJsonResult } from "../../Functions/apiResult.js";
+import { readJsonResult, errorMessage } from "../../Functions/apiResult.js";
+import { Button } from "../../Components/ui/index.js";
 import { toIsoDate } from "../Analytics/_shared.js";
 import { t } from "../../i18n/index.js";
 import "../Settings/Style.css";
@@ -21,6 +22,16 @@ export async function callShield({ query, body } = {}) {
     const data = await readJsonResult(response, t("The spam protection request failed."));
     if (!data || typeof data !== "object") throw new Error(t("The server sent a response that couldn't be read."));
     return data;
+}
+
+/**
+ * A view's response, or an error when the API answered without it: an older
+ * deployment ignores ?view= and returns the plain site list, which used to
+ * crash the page (reading `range` of undefined).
+ */
+export function requireView(data, field) {
+    if (data && data[field] != null) return data;
+    throw new Error(t("The server's spam protection API is older than this page. Deploy the latest version and try again."));
 }
 
 // Why a submission was blocked, as siteverify reports it (api/_shield.js,
@@ -107,5 +118,49 @@ export function SiteSelect({ sites, value, onChange }) {
             <option value="">{t("All sites")}</option>
             {sites.map((s) => <option key={s.id} value={s.id}>{siteName(s)}</option>)}
         </select>
+    );
+}
+
+/**
+ * Copies `value` — a string, or a function returning a Promise of one (the
+ * secret key, fetched on click) — in one click. Safari only lets a page write
+ * to the clipboard during the click itself, so a pending value goes in as a
+ * ClipboardItem promise; other browsers fall back to writeText after the fetch.
+ */
+export async function copyText(value) {
+    if (typeof value !== "function") return navigator.clipboard.writeText(value);
+    const pending = Promise.resolve().then(value);
+    if (window.ClipboardItem && navigator.clipboard?.write) {
+        try {
+            await navigator.clipboard.write([new ClipboardItem({ "text/plain": pending.then((v) => new Blob([v], { type: "text/plain" })) })]);
+            return;
+        } catch (err) {
+            // A failed fetch rejects here too — surface it rather than retrying.
+            await pending;
+        }
+    }
+    return navigator.clipboard.writeText(await pending);
+}
+
+export function CopyButton({ value, label = t("Copy"), onError }) {
+    const [state, setState] = useState("idle"); // idle | busy | copied
+    useEffect(() => {
+        if (state !== "copied") return undefined;
+        const timer = setTimeout(() => setState("idle"), 2000);
+        return () => clearTimeout(timer);
+    }, [state]);
+    async function copy() {
+        setState("busy");
+        try {
+            await copyText(value);
+            setState("copied");
+        } catch (err) {
+            setState("idle");
+            onError?.(errorMessage(err));
+        }
+    }
+    return (
+        <Button size="sm" icon={state === "copied" ? "check" : "copy"} loading={state === "busy"} onClick={copy}
+            aria-live="polite">{state === "copied" ? t("Copied") : label}</Button>
     );
 }

@@ -4,7 +4,7 @@ import { Badge, Card, Pagination, Table } from "../../Components/ui/index.js";
 import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDateTime } from "../../Functions/format.js";
 import { t } from "../../i18n/index.js";
-import { callShield, reasonLabel, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
+import { callShield, reasonLabel, requireView, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
 
 /** Every submission a site's server checked, newest first. */
 export default function ShieldActivity() {
@@ -28,6 +28,7 @@ export default function ShieldActivity() {
         if (siteId) query.site = siteId;
         if (outcome) query.outcome = outcome;
         callShield({ query })
+            .then((d) => requireView(d, "rows"))
             .then((d) => { if (!cancelled) setData(d); })
             .catch((err) => { if (!cancelled) setError(errorMessage(err)); });
         return () => { cancelled = true; };

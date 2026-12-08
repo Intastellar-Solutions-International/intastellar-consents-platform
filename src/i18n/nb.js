@@ -1252,6 +1252,10 @@ const nb = {
     "The event could not be saved.": "Hendelsen kunne ikke lagres.",
     "Type": "Type",
     // Shield (spam protection)
+    "Created before keys could be shown again. Create a new secret to see it here.": "Opprettet før nøkler kunne vises igjen. Opprett en ny hemmelig nøkkel for å se den her.",
+    "Hidden": "Skjult",
+    "Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.": "Oppbevar den hemmelige nøkkelen bare på serveren, for eksempel i miljøvariabelen INTA_SHIELD_SECRET. Legg den aldri inn på siden.",
+    "The server's spam protection API is older than this page. Deploy the latest version and try again.": "Serverens API for spambeskyttelse er eldre enn denne siden. Rull ut den nyeste versjonen og prøv igjen.",
     "2. On your server, before you accept the submission": "2. På serveren din, før du godtar innsendingen",
     "API (any language)": "API (hvilket som helst språk)",
     "Activity": "Aktivitet",

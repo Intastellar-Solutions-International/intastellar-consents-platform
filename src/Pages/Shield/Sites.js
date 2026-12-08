@@ -5,22 +5,15 @@ import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDate, formatNumber } from "../../Functions/format.js";
 import { t } from "../../i18n/index.js";
 import { InstallSteps } from "./Install.js";
-import { callShield, reasonLabel, siteName, useShieldSites } from "./_shared.js";
+import { callShield, CopyButton, reasonLabel, siteName, useShieldSites } from "./_shared.js";
 
 function CopyField({ value, label }) {
-    const [copied, setCopied] = useState(false);
-    async function copy() {
-        try {
-            await navigator.clipboard.writeText(value);
-            setCopied(true);
-        } catch { /* the value stays selectable in the field */ }
-    }
     return (
         <label className="tw-grid tw-gap-1 tw-text-sm">
             <span>{label}</span>
             <span className="tw-flex tw-gap-2 tw-items-center">
                 <input className="settings-subpage__select tw-font-mono" readOnly value={value} onFocus={(e) => e.target.select()} />
-                <Button size="sm" icon={copied ? "check" : "copy"} onClick={copy}>{copied ? t("Copied") : t("Copy")}</Button>
+                <CopyButton value={value} />
             </span>
         </label>
     );
@@ -35,7 +28,7 @@ export default function ShieldSites() {
     const [domains, setDomains] = useState("");
     const [creating, setCreating] = useState(false);
     const [createError, setCreateError] = useState(null);
-    const [revealed, setRevealed] = useState(null); // { site, secretKey } — shown once, never stored
+    const [revealed, setRevealed] = useState(null); // { site, secretKey } — only in memory while shown
     const [busyId, setBusyId] = useState(null);
 
     async function createSite(event) {
@@ -68,7 +61,10 @@ export default function ShieldSites() {
         setActionError(null);
         try {
             const data = await callShield({ body });
-            if (data.secretKey) setRevealed({ site: data.site, secretKey: data.secretKey });
+            if (data.secretKey) {
+                setRevealed({ site: data.site, secretKey: data.secretKey });
+                window.scrollTo({ top: 0, behavior: "smooth" });
+            }
             else if (action === "revoke" && revealed?.site.id === site.id) setRevealed(null);
             await reload();
         } catch (err) {
@@ -88,7 +84,28 @@ export default function ShieldSites() {
                 </span>
             ),
         },
-        { key: "siteKey", header: t("Site key"), hideOnMobile: true, render: (s) => <code className="tw-break-all">{s.siteKey}</code> },
+        {
+            key: "siteKey", header: t("Site key"),
+            render: (s) => (
+                <span className="tw-inline-flex tw-items-center tw-gap-2">
+                    <code className="tw-break-all">{s.siteKey}</code>
+                    <CopyButton value={s.siteKey} onError={setActionError} />
+                </span>
+            ),
+        },
+        {
+            key: "secret", header: t("Secret key"),
+            render: (s) => (
+                <span className="tw-inline-flex tw-items-center tw-gap-2">
+                    <code>{s.secretPrefix}…</code>
+                    {s.secretViewable ? <>
+                        <CopyButton onError={setActionError}
+                            value={() => callShield({ body: { action: "reveal", id: s.id } }).then((d) => d.secretKey)} />
+                        <Button size="sm" icon="eye" onClick={() => siteAction(s, "reveal")} disabled={busyId === s.id}>{t("Show")}</Button>
+                    </> : <span className="tw-text-xs" title={t("Created before keys could be shown again. Create a new secret to see it here.")}>{t("Hidden")}</span>}
+                </span>
+            ),
+        },
         { key: "passed", header: t("Passed (30 days)"), align: "right", render: (s) => formatNumber(s.last30.passed) },
         {
             key: "blocked", header: t("Blocked (30 days)"), align: "right",
@@ -138,7 +155,7 @@ export default function ShieldSites() {
                 {revealed && (
                     <Card title={t("Keys for {site}", { site: siteName(revealed.site) })} className="tw-mb-5">
                         <div role="status" className="tw-grid tw-gap-4">
-                            <p className="tw-m-0">{t("Copy the secret key now: it won't be shown again. Keep it on the server only, for example in an environment variable INTA_SHIELD_SECRET.")}</p>
+                            <p className="tw-m-0">{t("Keep the secret key on the server only, for example in an environment variable INTA_SHIELD_SECRET. Never put it in the page.")}</p>
                             <div className="tw-grid tw-gap-3 md:tw-grid-cols-2">
                                 <CopyField label={t("Site key (public)")} value={revealed.site.siteKey} />
                                 <CopyField label={t("Secret key")} value={revealed.secretKey} />

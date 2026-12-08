@@ -28,6 +28,7 @@ const PATHS = {
     "arrow-down": <path d="M12 5v14M6 13l6 6 6-6" />,
     "refresh": <><path d="M20 11a8 8 0 0 0-14.7-4.3L3 9" /><path d="M3 4v5h5" /><path d="M4 13a8 8 0 0 0 14.7 4.3L21 15" /><path d="M21 20v-5h-5" /></>,
     "search": <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
+    "eye": <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     "filter": <path d="M3 5h18l-7 8.5V19l-4 2v-7.5L3 5Z" />,
     "external-link": <><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></>,
     "menu": <path d="M4 6h16M4 12h16M4 18h16" />,
