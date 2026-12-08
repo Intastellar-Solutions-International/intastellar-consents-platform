@@ -88,7 +88,7 @@ function useBotReport(domain, fromIso, toIso) {
 }
 
 export default function AnalyticsBots() {
-    document.title = "Bots | Site Analytics";
+    document.title = "Bots | Intastellar Analytics";
 
     const {
         domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate, fromIso, toIso,

@@ -14,6 +14,7 @@ import SiteIcon from "../ui/SiteIcon.js";
 import Authentication from "../../Authentication/Auth.js";
 import { ScannerHost } from "../../API/host.js";
 import { t } from "../../i18n/index.js";
+import { ANALYTICS_NAME, SHIELD_NAME } from "../../Functions/productNames.js";
 
 const { useState, useEffect, useMemo, useRef } = React;
 
@@ -21,8 +22,8 @@ const { useState, useEffect, useMemo, useRef } = React;
 // drawn with currentColor so they follow the button's active/inactive colour.
 const MODES = [
     { id: "cmp", label: t("CMP Dashboard"), icon: "shield-check" },
-    { id: "analytics", label: t("Site Analytics"), icon: "bar-chart" },
-    { id: "shield", label: t("Spam protection"), icon: "shield-ban" },
+    { id: "analytics", label: ANALYTICS_NAME, icon: "bar-chart" },
+    { id: "shield", label: SHIELD_NAME, icon: "shield-ban" },
 ];
 
 function getDomainVerificationStatus(domain, orgId) {

@@ -90,7 +90,7 @@ function sourceToPlatform(source) {
 }
 
 export default function AnalyticsAcquisition() {
-    document.title = "Acquisition | Site Analytics";
+    document.title = "Acquisition | Intastellar Analytics";
 
     const {
         domain, hasDomain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate,

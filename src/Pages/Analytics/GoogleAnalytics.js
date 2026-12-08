@@ -240,7 +240,7 @@ function TopPagesPanel({ topPages }) {
 
 /* ── Page ────────────────────────────────────────────────────────────────── */
 export default function GoogleAnalytics() {
-    document.title = "Google Analytics 4 | Site Analytics";
+    document.title = "Google Analytics 4 | Intastellar Analytics";
 
     const { handle } = useParams();
     const [globalDomain, setGlobalDomain] = useContext(DomainContext);

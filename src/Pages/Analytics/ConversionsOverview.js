@@ -317,7 +317,7 @@ function TimeAndDevice({ data }) {
 }
 
 export default function AnalyticsConversionsOverview() {
-    document.title = "Conversions | Site Analytics";
+    document.title = "Conversions | Intastellar Analytics";
     const { section } = useParams();
     const history = useHistory();
     const {

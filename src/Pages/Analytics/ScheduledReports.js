@@ -463,7 +463,7 @@ function ClientReportSync({ scope, onSynced }) {
 }
 
 export default function AnalyticsScheduledReports() {
-    document.title = "Scheduled Reports | Site Analytics";
+    document.title = "Scheduled Reports | Intastellar Analytics";
 
     const {
         domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate,

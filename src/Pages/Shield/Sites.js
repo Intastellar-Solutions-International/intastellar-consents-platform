@@ -3,6 +3,7 @@ import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Button, Card, Table } from "../../Components/ui/index.js";
 import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDate, formatNumber } from "../../Functions/format.js";
+import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
 import { InstallSteps } from "./Install.js";
 import { callShield, CopyButton, reasonLabel, siteName, useShieldSites } from "./_shared.js";
@@ -21,7 +22,7 @@ function CopyField({ value, label }) {
 
 /** Admins: add sites, get their keys, change domains, rotate the secret, remove. */
 export default function ShieldSites() {
-    document.title = `${t("Sites & keys")} | ${t("Spam protection")} | Intastellar Consents`;
+    document.title = `${t("Sites & keys")} | ${SHIELD_NAME}`;
     const { sites, loading, error, reload } = useShieldSites();
     const [actionError, setActionError] = useState(null);
     const [label, setLabel] = useState("");

@@ -435,7 +435,7 @@ function DiagnosticsPanel({ diagnostics }) {
 
 // ── Main page ─────────────────────────────────────────────────────────────
 export default function PageWeight() {
-    document.title = "Page Weight | Site Analytics";
+    document.title = "Page Weight | Intastellar Analytics";
 
     const {
         domain,

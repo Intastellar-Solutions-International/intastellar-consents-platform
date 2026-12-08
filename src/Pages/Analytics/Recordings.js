@@ -96,7 +96,7 @@ function EnableRecordingCard({ domain, onEnabled }) {
 }
 
 export default function AnalyticsRecordings() {
-    document.title = "Recordings | Site Analytics";
+    document.title = "Recordings | Intastellar Analytics";
 
     const {
         domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate, fromIso, toIso,
@@ -194,7 +194,7 @@ export default function AnalyticsRecordings() {
 }
 
 export function AnalyticsRecordingDetail() {
-    document.title = "Recording | Site Analytics";
+    document.title = "Recording | Intastellar Analytics";
 
     const { handle, recordingId } = useParams();
     const [globalDomain, setGlobalDomain] = useContext(DomainContext);

@@ -5,6 +5,7 @@ import { Badge, Card, EmptyState, ErrorState, KpiTile, Table } from "../../Compo
 import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDate, formatNumber, formatPercent } from "../../Functions/format.js";
 import { SHIELD_PATHS } from "../../Functions/domainPathSegments.js";
+import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
 import DailyChart from "./DailyChart.js";
 import { callShield, fillDays, isShieldAdmin, reasonLabel, requireView, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
@@ -23,7 +24,7 @@ function serverCheck(site) {
 }
 
 export default function ShieldOverview() {
-    document.title = `${t("Overview")} | ${t("Spam protection")} | Intastellar Consents`;
+    document.title = `${t("Overview")} | ${SHIELD_NAME}`;
     const history = useHistory();
     const { fromIso, toIso, titleProps } = useShieldRange();
     const { sites, loading: sitesLoading } = useShieldSites();
@@ -43,7 +44,7 @@ export default function ShieldOverview() {
     }, [fromIso, toIso, siteId, attempt]);
 
     const title = (
-        <StickyPageTitle title={t("Spam protection")} {...titleProps}
+        <StickyPageTitle title={SHIELD_NAME} {...titleProps}
             toolbar={sites.length > 1 ? <SiteSelect sites={sites} value={siteId} onChange={setSiteId} /> : null} />
     );
 

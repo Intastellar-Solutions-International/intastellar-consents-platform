@@ -2,6 +2,7 @@ const { useState } = React;
 import API from "../../API/api.js";
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Button, Card, Tabs, TabPanel } from "../../Components/ui/index.js";
+import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t, tx } from "../../i18n/index.js";
 import { siteName, useShieldSites } from "./_shared.js";
 
@@ -92,7 +93,7 @@ export function InstallSteps({ siteKey }) {
 }
 
 export default function ShieldInstall() {
-    document.title = `${t("Install")} | ${t("Spam protection")} | Intastellar Consents`;
+    document.title = `${t("Install")} | ${SHIELD_NAME}`;
     const { sites } = useShieldSites();
     const [siteId, setSiteId] = useState("");
     const site = sites.find((s) => s.id === siteId) || sites[0];

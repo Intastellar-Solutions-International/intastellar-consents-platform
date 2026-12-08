@@ -3,6 +3,7 @@ import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Badge, Button, Card, Pagination, Table } from "../../Components/ui/index.js";
 import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDateTime } from "../../Functions/format.js";
+import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
 import { callShield, reasonLabel, requireView, siteName, SiteSelect, useShieldRange, useShieldSites } from "./_shared.js";
 
@@ -12,7 +13,7 @@ import { callShield, reasonLabel, requireView, siteName, SiteSelect, useShieldRa
  * (Overview counts them per reason). Marking doesn't bring the message back.
  */
 export default function ShieldActivity() {
-    document.title = `${t("Activity")} | ${t("Spam protection")} | Intastellar Consents`;
+    document.title = `${t("Activity")} | ${SHIELD_NAME}`;
     const { fromIso, toIso, titleProps } = useShieldRange();
     const { sites } = useShieldSites();
     const [siteId, setSiteId] = useState("");

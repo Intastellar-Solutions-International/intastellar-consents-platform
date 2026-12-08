@@ -107,7 +107,7 @@ function ConditionRow({ condition, onChange, onRemove, revenueMode }) {
 }
 
 export default function Audiences() {
-    document.title = "Audiences | Site Analytics";
+    document.title = "Audiences | Intastellar Analytics";
 
     const { domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate } = useAnalyticsPageChrome();
     // "e.g. purchase" example only on revenue dashboards (showsRevenue(), _shared.js)

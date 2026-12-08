@@ -20,7 +20,7 @@ import { appLocale } from "../../Functions/format.js";
  * (_shared.js) — no separate data source from the widget.
  */
 export default function LiveView() {
-    document.title = "Live View | Site Analytics";
+    document.title = "Live View | Intastellar Analytics";
 
     const { domain } = useAnalyticsPageChrome();
     const siteConfig = useSiteConfig(domain);

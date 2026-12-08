@@ -378,7 +378,7 @@ function ScrollFunnel({ scrollDepth }) {
 }
 
 export default function AnalyticsHeatmap() {
-    document.title = "Heatmap | Site Analytics";
+    document.title = "Heatmap | Intastellar Analytics";
 
     const {
         domain, getLastDays, setLastDays, fromDate, setFromDate, toDate, setToDate, fromIso, toIso,
