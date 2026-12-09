@@ -6,9 +6,10 @@ single-use token, which your PHP checks with us.
 
 ## 1. Get keys
 
-In the platform, go to **Settings → Spam protection**, add the site's domains, and click **Create keys**.
-You get a **site key** (`shk_…`, public) and a **secret key** (`shs_…`, shown once). The same
-page lets you download `IntaShield.php`. Keep the secret key on the server only, for example
+In the platform, go to **Intastellar Shield → Sites & keys** (or use the Intastellar Shield
+page on inta.dev), add the site's domains, and click **Create keys**. You get a **site key**
+(`shk_…`, public) and a **secret key** (`shs_…`), which you can copy again later from the same
+page. Keep the secret key on the server only, for example
 in an environment variable `INTA_SHIELD_SECRET`.
 
 ## 2. In the page with the form
