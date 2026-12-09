@@ -75,7 +75,7 @@ export default async function handler(req, res) {
     // they expire; events are kept SHIELD_RETENTION_DAYS.
     for (const [table, where] of [
         ["shield_used", "expires_at < NOW()"],
-        ["shield_events", `created_at < NOW() - make_interval(days => ${SHIELD_RETENTION_DAYS}) AND not_spam_at IS NULL`],
+        ["shield_events", `created_at < NOW() - make_interval(days => ${SHIELD_RETENTION_DAYS}) AND not_spam_at IS NULL AND spam_at IS NULL`],
         ["shield_events", `created_at < NOW() - make_interval(days => ${SHIELD_NOT_SPAM_RETENTION_DAYS})`],
     ]) {
         const { rowCount } = await db.query(`DELETE FROM ${table} WHERE ${where}`).catch(err => {

@@ -100,6 +100,29 @@ export const REASONS = {
     "promotes-own-site": "Advertises the sender's own website",
     "fake-phone": "Fake phone number",
     "many-links": "Many links or a link shortener",
+    "known-spam": "Same text as spam you reported",
+    "mass-sent": "Same text sent to many other sites",
+    // Wording groups the content check matched: what feedback reweighs.
+    "g:listing": "Wording: listing your business",
+    "g:directory": "Wording: directory or catalogue offer",
+    "g:no-commission": "Wording: free, no commission",
+    "g:reply-yes": "Wording: reply \"yes\"",
+    "g:seo": "Wording: SEO and backlinks",
+    "g:growth": "Wording: more traffic or sales",
+    "g:agency": "Wording: agency services",
+    "g:money": "Wording: crypto, loans, casino",
+    "g:mass-mail": "Wording: unsubscribe or opt-out",
+    // Behaviour signals, recorded but not counted yet (observe only).
+    "b:mouse-teleport": "Pointer jumped to the click",
+    "b:straight-mouse": "Perfectly straight mouse paths",
+    "b:centre-clicks": "Every click in the exact centre",
+    "b:robotic-typing": "Typing at an even, machine-like pace",
+    "b:no-typing": "Message appeared without typing or pasting",
+    "b:hidden-tab": "Sent from a background tab",
+    "b:headless-no-languages": "Headless browser: no languages",
+    "b:headless-zero-window": "Headless browser: no window",
+    "b:headless-no-chrome-object": "Headless browser: incomplete Chrome",
+    "b:headless-software-gl": "Headless browser: software graphics",
 };
 
 export const reasonLabel = (reason) => t(REASONS[reason] || reason);

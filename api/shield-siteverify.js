@@ -4,7 +4,12 @@
  * The secret can instead go in an "Authorization: Bearer shs_…" header.
  * Optional `fields`: the form's fields ({ name: value }, or that object as a
  * JSON string) for the content check in api/_shield-content.js. Checked in
- * memory only; just the reason codes are logged.
+ * memory only; what's logged is the reason codes, the wording groups matched
+ * and the message's fingerprint (api/_shield-learn.js).
+ *
+ * The score is worked out here, from the token's browser signals and the
+ * content, with the site's learned weights: owners' spam / not-spam marks
+ * move how much each soft signal counts.
  *
  * Same response shape as Cloudflare Turnstile / reCAPTCHA siteverify, so a
  * site moving over only changes the URL and field name:
@@ -12,8 +17,9 @@
  * Each token can be verified once.
  */
 import { getPool } from "./_db.js";
-import { ensureShieldTables, siteBySecret, unsign, markUsed, logEvent, PASS_SCORE, withShieldErrors } from "./_shield.js";
+import { ensureShieldTables, siteBySecret, unsign, markUsed, logEvent, scoreReasons, PASS_SCORE, withShieldErrors } from "./_shield.js";
 import { checkContent } from "./_shield-content.js";
+import { loadWeights, fingerprint, bands, matchMessage } from "./_shield-learn.js";
 
 function parseFields(fields) {
     if (typeof fields !== "string") return fields;
@@ -65,12 +71,21 @@ async function handler(req, res) {
         return fail(res, 200, ["timeout-or-duplicate"], base);
     }
 
-    // What was written: lowers the browser-side score, or fails it outright.
-    const content = checkContent(parseFields(body.fields));
-    const score = content.hard ? 0 : Math.max(0, Math.round((token.sc - content.penalty) * 10) / 10);
-    const reasons = [...new Set([...(token.r || []), ...content.reasons])];
+    // What was written, and whether the same text was reported or mass-sent
+    // before: lowers the browser-side score, or fails it outright.
+    const weights = (await loadWeights(db)).site(site.id);
+    const content = checkContent(parseFields(body.fields), weights);
+    const fp = fingerprint(content.message);
+    const seen = await matchMessage(db, site, fp);
+    const reasons = [...new Set([...(token.r || []), ...content.reasons, ...seen])];
+    // Content reasons are already in content.penalty; the rest are scored by name.
+    const scored = reasons.filter((r) => !content.reasons.includes(r) || r === "spam-content");
+    const score = scoreReasons(scored, { weights, extra: content.penalty });
     const success = score >= PASS_SCORE;
-    await logEvent(db, { siteId: site.id, kind: "verify", success, score, reasons, hostname: token.h });
+    await logEvent(db, {
+        siteId: site.id, kind: "verify", success, score, reasons, hostname: token.h,
+        features: [...content.features, ...(Array.isArray(token.o) ? token.o : [])], fpHashes: fp, fpBands: fp && bands(fp),
+    });
     return res.status(200).json({ success, ...base, score, reasons, "error-codes": success ? [] : ["low-score"] });
 }
 

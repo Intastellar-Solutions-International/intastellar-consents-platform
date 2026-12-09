@@ -41,7 +41,7 @@ test("shield: renewal keeps the first challenge's start time for the same site o
 test("shield: scoring — hard signals fail, one soft signal passes, two don't", () => {
     const human = { interactions: 12, webdriver: false, honeypot: "" };
     const ua = "Mozilla/5.0 (Macintosh) Safari/605.1.15";
-    assert.deepStrictEqual(shield.score(human, { elapsedMs: 30_000, ua }), { score: 1, reasons: [], pass: true });
+    assert.deepStrictEqual(shield.score(human, { elapsedMs: 30_000, ua }), { score: 1, reasons: [], pass: true, observed: [] });
     for (const [signals, server, reason] of [
         [{ ...human, honeypot: "http://spam" }, { elapsedMs: 30_000, ua }, "honeypot"],
         [{ ...human, webdriver: true }, { elapsedMs: 30_000, ua }, "webdriver"],
@@ -55,6 +55,24 @@ test("shield: scoring — hard signals fail, one soft signal passes, two don't",
     }
     assert.strictEqual(shield.score(human, { elapsedMs: 30_000, ua, isHosting: true }).pass, true);
     assert.strictEqual(shield.score({ ...human, interactions: 0 }, { elapsedMs: 30_000, ua, isHosting: true }).pass, false);
+});
+
+test("shield: behaviour counts become observe-only codes that never change the score", () => {
+    const person = { mm: 840, jp: 0, sg: 12, ls: 1, md: 3, tp: 0, cc: 0, kd: 160, kn: 140, kcv: 0.62, nt: 0, hd: false, hl: [] };
+    assert.deepStrictEqual(shield.behaviour(person), []);
+    // Keyboard-only and touch visitors: no mouse at all is not a signal.
+    assert.deepStrictEqual(shield.behaviour({ ...person, mm: 0, sg: 0, ls: 0, md: 0 }), []);
+    const script = { mm: 2, jp: 0, sg: 0, ls: 0, md: 1, tp: 1, cc: 1, kd: 40, kn: 39, kcv: 0.02, nt: 1, hd: true, hl: ["software-gl", "made-up"] };
+    assert.deepStrictEqual(shield.behaviour(script),
+        ["mouse-teleport", "robotic-typing", "no-typing", "hidden-tab", "headless-software-gl"]);
+    assert.deepStrictEqual(shield.behaviour({ ...person, sg: 4, ls: 3 }), ["straight-mouse"]);
+    assert.deepStrictEqual(shield.behaviour({ ...person, cc: 3 }), ["centre-clicks"]);
+    assert.deepStrictEqual(shield.behaviour("junk"), []);
+    const human = { interactions: 12, webdriver: false, honeypot: "" };
+    const r = shield.score({ ...human, b: script }, { elapsedMs: 30_000, ua: "Mozilla/5.0 Safari/605.1.15" });
+    assert.strictEqual(r.score, 1, "observe only");
+    assert.ok(r.observed.includes("b:no-typing"));
+    assert.deepStrictEqual(shield.unsign(shield.makeToken({ siteId: "1", hostname: "a.dk", t0: 0, result: r }), "t").o, r.observed);
 });
 
 test("shield: hostnames match the domain and its subdomains only", () => {
@@ -143,8 +161,73 @@ test("shield content: fake phones, links, sensitive fields and size limits", asy
     assert.deepStrictEqual(checkContent({ m: "details: bit.ly/x1" }).reasons, ["many-links"]);
     assert.deepStrictEqual(cleanFields({ password: "add your business no commission reply yes", card_number: "4111", "inta-shield-response": "t", note: "ok" }).map((f) => f.name), ["note"]);
     assert.ok(cleanFields({ a: "x".repeat(6000) })[0].value.length === 5000);
-    assert.deepStrictEqual(checkContent(null), { reasons: [], hard: false, penalty: 0 });
-    assert.deepStrictEqual(checkContent("not an object"), { reasons: [], hard: false, penalty: 0 });
+    const empty = { reasons: [], hard: false, penalty: 0, features: [], message: "" };
+    assert.deepStrictEqual(checkContent(null), empty);
+    assert.deepStrictEqual(checkContent("not an object"), empty);
+});
+
+test("shield learning: feedback moves a site's soft signals, never the hard ones", async () => {
+    const { computeWeights } = await import("../api/_shield-learn.js");
+    const vote = (siteId, workspace, feature, spam, notSpam) => ({ siteId, workspace, feature, spam, notSpam });
+    const learned = computeWeights([
+        vote("1", "org:1", "hosting-network", 0, 8),   // a B2B site whose visitors use company VPNs
+        vote("1", "org:1", "g:seo", 6, 0),
+        vote("1", "org:1", "honeypot", 0, 20),
+    ]);
+    const w1 = learned.site("1");
+    assert.ok(w1.get("hosting-network") < 0.6, "relaxed on the site that marked it");
+    assert.ok(w1.get("g:seo") > 1.2, "stricter on the site that marked it");
+    assert.strictEqual(w1.has("honeypot"), false, "hard signals don't learn");
+    // Another site only feels the network, and one workspace can't move it far.
+    const w2 = learned.site("2");
+    assert.ok(w2.get("hosting-network") > 0.85 && w2.get("hosting-network") < 1);
+    // With the weights, VPN + no interaction passes on site 1 and still fails elsewhere.
+    assert.ok(shield.scoreReasons(["hosting-network", "no-interaction"], { weights: w1 }) >= shield.PASS_SCORE);
+    assert.ok(shield.scoreReasons(["hosting-network", "no-interaction"], { weights: w2 }) < shield.PASS_SCORE);
+    assert.strictEqual(shield.scoreReasons(["honeypot"], { weights: w1 }), 0);
+    // Weights stay within bounds however many marks.
+    const many = computeWeights([vote("3", "org:3", "many-links", 0, 10_000), vote("3", "org:3", "fake-phone", 10_000, 0)]).site("3");
+    assert.strictEqual(many.get("many-links"), 0.25);
+    assert.ok(many.get("fake-phone") > 1.99 && many.get("fake-phone") <= 2);
+});
+
+test("shield learning: wording groups weigh in per site", async () => {
+    const { checkContent } = await import("../api/_shield-content.js");
+    const text = { message: "We offer SEO and link building, and we can boost your traffic for you." };
+    assert.deepStrictEqual(checkContent(text).features.sort(), ["g:growth", "g:seo"]);
+    assert.strictEqual(checkContent(text).penalty, 0.6);
+    // A marketing agency's site, where "SEO" is what customers ask about.
+    assert.strictEqual(checkContent(text, new Map([["g:seo", 0.25], ["g:growth", 0.5]])).penalty, 0.22);
+    // Three groups fail it outright by default; a relaxed group needs more company.
+    const three = { message: "Boost your traffic with our SEO and link building. Reply yes to get started." };
+    assert.strictEqual(checkContent(three).hard, true);
+    assert.strictEqual(checkContent(three, new Map([["g:seo", 0.5]])).hard, false);
+});
+
+test("shield learning: fingerprints match reworded templates, not different messages", async () => {
+    const { fingerprint, bands, similarity, SAME_MESSAGE, judgeMatches } = await import("../api/_shield-learn.js");
+    const pitch = (name) => `Hello ${name}, We make Tourist, a travel catalogue, and we want to add your business. It is free and there is no commission. Send "yes" to ${name.toLowerCase()}@touristcove.com and I will do it for you. Or do it yourself here: touristcove.com`;
+    const a = fingerprint(pitch("Martin"));
+    const b = fingerprint(pitch("Anna"));
+    assert.strictEqual(a.length, 64);
+    assert.ok(similarity(a, b) >= SAME_MESSAGE, String(similarity(a, b)));
+    assert.ok(bands(a).some((x) => bands(b).includes(x)), "found by the band index");
+    const ferry = fingerprint("Hi, we are 4 people who would like to book a trip on the ferry on 12 July. Can we bring bikes and is there parking near the harbour please?");
+    assert.ok(similarity(a, ferry) < 0.2);
+    assert.strictEqual(fingerprint("Call me back please, thanks"), null, "too short to fingerprint");
+    // Emails, links and numbers don't change it.
+    assert.deepStrictEqual(fingerprint(pitch("Martin").replace("touristcove.com and", "example.org and") + " 12345"), fingerprint(pitch("Martin").replace("touristcove.com and", "example.org and")));
+
+    const at = (daysAgo) => new Date(Date.now() - daysAgo * 86400000);
+    const row = (ws, extra = {}) => ({ site_id: ws, organisation_id: ws, owner_key: null, created_at: at(1), ...extra });
+    assert.deepStrictEqual(judgeMatches("org:1", [row(1, { spam_at: at(1) })]), ["known-spam"]);
+    assert.deepStrictEqual(judgeMatches("org:1", [row(2, { spam_at: at(1) })]), [], "one other reporter isn't enough");
+    assert.deepStrictEqual(judgeMatches("org:1", [row(2, { spam_at: at(1) }), row(3, { spam_at: at(2) })]), ["known-spam"]);
+    const five = [2, 3, 4, 5, 6].map((n) => row(n));
+    assert.deepStrictEqual(judgeMatches("org:1", five), ["mass-sent"]);
+    assert.deepStrictEqual(judgeMatches("org:1", five.slice(1)), []);
+    assert.deepStrictEqual(judgeMatches("org:1", five.map((r) => ({ ...r, created_at: at(10) }))), [], "only the last 7 days");
+    assert.deepStrictEqual(judgeMatches("org:1", [...five, row(1, { not_spam_at: at(1) })]), [], "the owner's not-spam wins");
 });
 
 test("shield: personal keys need a real Intastellar Account (no organisation)", async () => {

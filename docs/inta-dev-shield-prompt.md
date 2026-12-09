@@ -57,8 +57,13 @@ Keep pages short and scannable. Lead with code. Be honest about what it doesn't 
 - **No cookies, no local storage, no tracking.** Nothing about the visitor is stored except a
   hash of their IP that changes every day (so a visitor can't be followed across days).
   Records are deleted after 30 days. All data is stored in the EU (Frankfurt).
-- **Form content:** when the site's server sends the form's fields for the content check, they
-  are checked in memory and never stored or logged; only the reason codes are kept.
+- **Form content:** when the site's server sends the form's fields for the content check, the
+  text is checked in memory and never stored or logged. What's kept is the reason codes and a
+  similarity fingerprint of the message (a set of numbers the text can't be rebuilt from), so
+  the same spam is recognised when it comes again or is sent to many sites. Deleted after 30
+  days, or after a year when the site owner marked the submission as spam or not spam.
+- **It learns from feedback:** site owners mark submissions "spam" or "not spam" in the
+  platform, and the checks adjust to that site. Don't promise accuracy numbers.
 - Because it sets no cookies and stores nothing on the device, it doesn't need an entry in
   the cookie banner. Say "designed to work without consent", not a legal guarantee.
 

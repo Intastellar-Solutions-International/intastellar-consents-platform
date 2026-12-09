@@ -8,9 +8,10 @@ import { t } from "../../i18n/index.js";
 import { callShield, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
 
 /**
- * Every submission a site's server checked, newest first. Blocked ones can be
- * marked "this wasn't spam": the false-positive data for tuning the checks
- * (Overview counts them per reason). Marking doesn't bring the message back.
+ * Every submission a site's server checked, newest first. Each can be marked:
+ * a blocked one "this wasn't spam", a passed one "this was spam". Shield
+ * learns from both (api/_shield-learn.js) and the Overview shows what changed.
+ * Marking doesn't bring a blocked message back.
  */
 export default function ShieldActivity() {
     document.title = `${t("Activity")} | ${SHIELD_NAME}`;
@@ -26,12 +27,12 @@ export default function ShieldActivity() {
     const [busyId, setBusyId] = useState(null);
     const [markError, setMarkError] = useState(null);
 
-    async function markNotSpam(row, undo = false) {
+    async function mark(row, label) {
         setBusyId(row.id);
         setMarkError(null);
         try {
-            const r = await callShield({ body: { action: "not-spam", eventId: row.id, undo } });
-            setData((d) => ({ ...d, rows: d.rows.map((x) => (x.id === row.id ? { ...x, notSpamAt: r.notSpamAt } : x)) }));
+            const r = await callShield({ body: { action: "feedback", eventId: row.id, label } });
+            setData((d) => ({ ...d, rows: d.rows.map((x) => (x.id === row.id ? { ...x, notSpamAt: r.notSpamAt, spamAt: r.spamAt } : x)) }));
         } catch (err) {
             setMarkError(errorMessage(err));
         } finally {
@@ -66,6 +67,7 @@ export default function ShieldActivity() {
                 <option value="passed">{t("Passed")}</option>
                 <option value="blocked">{t("Blocked")}</option>
                 <option value="not-spam">{t("Marked as not spam")}</option>
+                <option value="spam">{t("Marked as spam")}</option>
             </select>
         </span>
     );
@@ -93,23 +95,36 @@ export default function ShieldActivity() {
                             },
                             {
                                 key: "reasons", header: t("Reason"),
-                                render: (r) => (r.reasons?.length ? r.reasons.map(reasonLabel).join(" · ") : "—"),
+                                render: (r) => (
+                                    <span className="tw-grid">
+                                        <span>{r.reasons?.length ? r.reasons.map(reasonLabel).join(" · ") : "—"}</span>
+                                        {r.observed?.length > 0 && (
+                                            <span className="tw-text-xs tw-text-text-muted" title={t("Recorded while being tested; doesn't affect the result yet.")}>
+                                                {t("Being tested: {list}", { list: r.observed.map(reasonLabel).join(" · ") })}
+                                            </span>
+                                        )}
+                                    </span>
+                                ),
                             },
                             {
                                 key: "feedback", header: "", align: "right",
                                 render: (r) => {
-                                    if (r.success) return null;
-                                    if (r.notSpamAt) {
+                                    if (r.notSpamAt || r.spamAt) {
                                         return (
                                             <span className="tw-inline-flex tw-items-center tw-gap-2 tw-whitespace-nowrap">
-                                                <Badge tone="info" icon="check">{t("Marked as not spam")}</Badge>
-                                                <Button size="sm" variant="ghost" loading={busyId === r.id} onClick={() => markNotSpam(r, true)}>{t("Undo")}</Button>
+                                                <Badge tone="info" icon="check">{r.spamAt ? t("Marked as spam") : t("Marked as not spam")}</Badge>
+                                                <Button size="sm" variant="ghost" loading={busyId === r.id} onClick={() => mark(r, null)}>{t("Undo")}</Button>
                                             </span>
                                         );
                                     }
-                                    return (
-                                        <Button size="sm" loading={busyId === r.id} onClick={() => markNotSpam(r)}
-                                            title={t("Tells us the checks got this one wrong. It doesn't bring the message back.")}>
+                                    return r.success ? (
+                                        <Button size="sm" loading={busyId === r.id} onClick={() => mark(r, "spam")}
+                                            title={t("Spam got through. The checks get stricter on this site with signals like these, and the same message is blocked if it comes again.")}>
+                                            {t("This was spam")}
+                                        </Button>
+                                    ) : (
+                                        <Button size="sm" loading={busyId === r.id} onClick={() => mark(r, "not-spam")}
+                                            title={t("The checks got this one wrong: they'll count less on this site. It doesn't bring the message back.")}>
                                             {t("This wasn't spam")}
                                         </Button>
                                     );

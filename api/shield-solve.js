@@ -1,7 +1,8 @@
 /**
  * POST /api/shield-solve
  * Body (sent as text/plain JSON, so the browser skips the CORS preflight):
- *   { payload, number, signals: { interactions, webdriver, honeypot } }
+ *   { payload, number, signals: { interactions, webdriver, honeypot, b } }
+ * `b` is the widget's behaviour counts (see behaviour() in _shield.js).
  *
  * Checks the proof of work, scores the submission and returns a single-use
  * token for the form to carry to the site's backend. A low score still gets a
@@ -53,7 +54,7 @@ async function handler(req, res) {
         recentSolves: solves,
     });
 
-    await logEvent(db, { siteId: challenge.s, kind: "solve", success: result.pass, score: result.score, reasons: result.reasons, hostname, ipHash: hash });
+    await logEvent(db, { siteId: challenge.s, kind: "solve", success: result.pass, score: result.score, reasons: result.reasons, hostname, ipHash: hash, features: result.observed });
     return res.status(200).json({ token: makeToken({ siteId: challenge.s, hostname, t0: challenge.t0, result }) });
 }
 

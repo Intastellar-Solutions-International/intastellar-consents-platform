@@ -85,7 +85,9 @@ secondary goal is reading the docs.
    extra code when the form is sent through its submit event.
 7. **Privacy:** no cookies, no local storage, no fingerprinting stored. The only thing kept
    is a daily-changing hash of the IP for rate limiting, deleted after 30 days. Form text
-   sent for the content check is checked in memory and never stored. Everything is stored in
+   sent for the content check is checked in memory and never stored; only a similarity
+   fingerprint of the message is kept (numbers the text can't be rebuilt from), so repeated
+   and mass-sent spam is recognised. Everything is stored in
    the EU (Frankfurt). Say "designed to work without a consent banner entry", **not** "GDPR
    compliant" or any legal guarantee.
 8. **Compare:** a small table: Intastellar Shield vs Google reCAPTCHA, with rows for

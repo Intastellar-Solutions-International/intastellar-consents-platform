@@ -12,6 +12,91 @@ import { callShield, canManageKeys, fillDays, reasonLabel, requireView, ScopeSel
 const blockRate = (passed, blocked) => (passed + blocked ? (blocked / (passed + blocked)) * 100 : null);
 
 /**
+ * What owners' spam / not-spam marks have changed: for a site its own
+ * weights, for all sites what every site starts from.
+ */
+function LearnedCard({ siteId, scope, attempt }) {
+    const [data, setData] = useState(null);
+    const [error, setError] = useState(null);
+    useEffect(() => {
+        let cancelled = false;
+        setData(null);
+        setError(null);
+        callShield({ query: { view: "learning", ...(siteId ? { site: siteId } : {}) } })
+            .then((d) => requireView(d, "signals"))
+            .then((d) => { if (!cancelled) setData(d); })
+            .catch((err) => { if (!cancelled) setError(errorMessage(err)); });
+        return () => { cancelled = true; };
+    }, [siteId, scope, attempt]);
+
+    const marks = data ? data.marks.spam + data.marks.notSpam : 0;
+    const observed = data?.observed || [];
+    return (
+        <Card title={t("Learned from feedback")} className="tw-mb-4"
+            description={siteId
+                ? t("How much each signal counts on this site, after the marks in Activity. Marks on other sites move it a little too.")
+                : t("What every site starts from, learned from marks on all sites. Pick a site to see its own.")}>
+            {error ? <p role="alert" className="settings-subpage__status settings-subpage__status--error tw-m-0">{error}</p>
+                : !data ? <div style={{ height: 60 }} />
+                : !data.signals.length ? (
+                    <EmptyState compact icon="trending-up" title={t("Nothing learned yet")}
+                        message={t("In Activity, mark blocked submissions that were real and passed ones that were spam. The checks adjust to this site from the first marks.")} />
+                ) : (
+                    <>
+                        {marks > 0 && (
+                            <p className="tw-text-sm tw-mt-0 tw-mb-3">
+                                {t("{spam} marked as spam, {notSpam} as not spam.", { spam: formatNumber(data.marks.spam), notSpam: formatNumber(data.marks.notSpam) })}
+                            </p>
+                        )}
+                        <ul className="tw-m-0 tw-p-0 tw-list-none tw-grid tw-gap-x-6 tw-gap-y-3 md:tw-grid-cols-2">
+                            {data.signals.map((x) => {
+                                const share = Math.round((x.penalty / x.base) * 100);
+                                const less = share < 100;
+                                return (
+                                    <li key={x.feature} className="tw-flex tw-justify-between tw-items-start tw-gap-3 tw-text-sm">
+                                        <span className="tw-grid">
+                                            <span className="tw-text-text-primary">{reasonLabel(x.feature)}</span>
+                                            <span className="tw-text-xs tw-text-text-muted">
+                                                {t("{spam} spam · {notSpam} not spam", { spam: formatNumber(x.spam), notSpam: formatNumber(x.notSpam) })}
+                                            </span>
+                                        </span>
+                                        <Badge tone={share === 100 ? "neutral" : less ? "info" : "warning"} icon={share === 100 ? "minus-circle" : less ? "arrow-down" : "arrow-up"}>
+                                            {share === 100 ? t("Unchanged") : less ? t("Counts {n}% less", { n: 100 - share }) : t("Counts {n}% more", { n: share - 100 })}
+                                        </Badge>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </>
+                )}
+            {observed.length > 0 && (
+                <div className="tw-mt-4 tw-pt-4 tw-border-t tw-border-border-subtle">
+                    <h3 className="tw-text-sm tw-font-semibold tw-text-text-primary tw-m-0">{t("Being tested")}</h3>
+                    <p className="tw-text-xs tw-mt-1 tw-mb-3">
+                        {t("How visitors moved and typed. Recorded for the last 30 days but not counted yet: compare how often each shows up on spam and on real messages.")}
+                    </p>
+                    <ul className="tw-m-0 tw-p-0 tw-list-none tw-grid tw-gap-x-6 tw-gap-y-3 md:tw-grid-cols-2">
+                        {observed.map((x) => (
+                            <li key={x.feature} className="tw-grid tw-text-sm">
+                                <span className="tw-flex tw-justify-between tw-gap-3">
+                                    <span className="tw-text-text-primary">{reasonLabel(x.feature)}</span>
+                                    <span className="tw-tabular-nums">{formatPercent(data.checked ? (x.total / data.checked) * 100 : null)}</span>
+                                </span>
+                                <span className="tw-text-xs tw-text-text-muted">
+                                    {t("{n} submissions · {blocked} blocked · {spam} marked spam · {notSpam} marked not spam", {
+                                        n: formatNumber(x.total), blocked: formatNumber(x.blocked), spam: formatNumber(x.spam), notSpam: formatNumber(x.notSpam),
+                                    })}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+        </Card>
+    );
+}
+
+/**
  * Whether a site's server actually checks tokens. Tokens issued but never
  * verified means the widget is on the page and the backend skips the check,
  * so spam still gets through.
@@ -99,7 +184,8 @@ export default function ShieldOverview() {
                 {error ? <ErrorState title={t("Couldn't load spam protection")} message={error} onRetry={() => setAttempt((n) => n + 1)} /> : <>
                     <div className="tw-grid tw-gap-3 tw-grid-cols-2 lg:tw-grid-cols-4 tw-mb-4">
                         <KpiTile loading={loading} label={t("Submissions checked")} value={formatNumber(totals?.checked)} hint={t("Verified by your server")} />
-                        <KpiTile loading={loading} label={t("Passed")} value={formatNumber(totals?.passed)} />
+                        <KpiTile loading={loading} label={t("Passed")} value={formatNumber(totals?.passed)}
+                            hint={totals?.spam ? t("{n} marked as spam", { n: formatNumber(totals.spam) }) : undefined} />
                         <KpiTile loading={loading} label={t("Blocked")} value={formatNumber(totals?.blocked)}
                             hint={totals?.notSpam ? t("{n} marked as not spam", { n: formatNumber(totals.notSpam) }) : undefined} />
                         <KpiTile loading={loading} label={t("Blocked share")} value={formatPercent(blockRate(totals?.passed || 0, totals?.blocked || 0))}
@@ -135,6 +221,8 @@ export default function ShieldOverview() {
                             )}
                         </Card>
                     </div>
+
+                    <LearnedCard siteId={siteId} scope={scope} attempt={attempt} />
 
                     <Card title={t("Sites")} padding="none">
                         <Table

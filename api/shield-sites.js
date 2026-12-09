@@ -1,7 +1,8 @@
 import { timingSafeEqual } from "crypto";
 import { getPool } from "./_db.js";
 import { requireMember, requireAccount } from "./_member-auth.js";
-import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors } from "./_shield.js";
+import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors, BASE_PENALTY, SOFT_PENALTY } from "./_shield.js";
+import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shield-learn.js";
 
 /**
  * /api/shield-sites — an organisation's Shield (spam protection) sites.
@@ -9,8 +10,13 @@ import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret,
  * GET  → { sites: [{ id, label, domains, siteKey, secretPrefix, createdAt, last30: { passed, blocked, reasons } }] }
  * GET ?view=overview&from=YYYY-MM-DD&to=YYYY-MM-DD[&site=<id>]
  *      → { totals, daily: [{ date, passed, blocked }], reasons: [{ reason, count }], sites: [...] }
- * GET ?view=activity[&site=<id>][&outcome=passed|blocked|not-spam][&from=&to=][&offset=]
- *      → { rows: [{ id, at, siteId, success, score, reasons, hostname, notSpamAt }], total, limit, offset }
+ * GET ?view=activity[&site=<id>][&outcome=passed|blocked|not-spam|spam][&from=&to=][&offset=]
+ *      → { rows: [{ id, at, siteId, success, score, reasons, hostname, notSpamAt, spamAt }], total, limit, offset }
+ * GET ?view=learning[&site=<id>]
+ *      → { site, marks: { spam, notSpam }, signals: [{ feature, base, penalty, spam, notSpam }],
+ *          observed: [{ feature, total, blocked, spam, notSpam }] (last 30 days), checked }
+ *      what feedback has changed: the site's weights, or the whole network's without a site
+ * POST { action: "feedback", eventId, label: "spam" | "not-spam" | null } → { id, spamAt, notSpamAt }
  * POST { action: "not-spam", eventId, undo? }   → { id, notSpamAt }   (blocked submissions only)
  * POST { action: "create", label, domains }     → { site, secretKey }
  * POST { action: "update", id, label, domains } → { site }
@@ -204,6 +210,7 @@ async function overview(db, scope, range, siteId) {
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.success)::int AS passed,
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND NOT e.success)::int AS blocked,
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.not_spam_at IS NOT NULL)::int AS not_spam,
+                    COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.spam_at IS NOT NULL)::int AS spam,
                     COUNT(e.id) FILTER (WHERE e.kind = 'solve')::int AS tokens,
                     (SELECT MAX(v.created_at) FROM shield_events v WHERE v.site_id = s.id AND v.kind = 'verify') AS last_verified_at
                FROM shield_sites s
@@ -216,7 +223,7 @@ async function overview(db, scope, range, siteId) {
     const sites = perSite.rows.map((r) => ({
         id: String(r.id), label: r.label, domains: r.domains,
         origin: String(r.owner_key || "").startsWith("portal:") ? "inta.dev" : "platform",
-        passed: r.passed, blocked: r.blocked, notSpam: r.not_spam, tokens: r.tokens, lastVerifiedAt: r.last_verified_at,
+        passed: r.passed, blocked: r.blocked, notSpam: r.not_spam, spam: r.spam, tokens: r.tokens, lastVerifiedAt: r.last_verified_at,
     }));
     const passed = sites.reduce((n, s) => n + s.passed, 0);
     const blocked = sites.reduce((n, s) => n + s.blocked, 0);
@@ -225,6 +232,7 @@ async function overview(db, scope, range, siteId) {
         totals: {
             checked: passed + blocked, passed, blocked,
             notSpam: sites.reduce((n, s) => n + s.notSpam, 0),
+            spam: sites.reduce((n, s) => n + s.spam, 0),
             tokens: sites.reduce((n, s) => n + s.tokens, 0),
         },
         daily: daily.rows,
@@ -240,6 +248,7 @@ async function activity(db, scope, query) {
     if (query.outcome === "passed") where.push(`e.success`);
     if (query.outcome === "blocked") where.push(`NOT e.success`);
     if (query.outcome === "not-spam") where.push(`e.not_spam_at IS NOT NULL`);
+    if (query.outcome === "spam") where.push(`e.spam_at IS NOT NULL`);
     const range = (query.from || query.to) ? dayRange(query) : null;
     if (range) {
         params.push(range.from, range.to);
@@ -248,18 +257,72 @@ async function activity(db, scope, query) {
     const offset = Math.max(0, Math.min(10_000, parseInt(query.offset, 10) || 0));
     const sql = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id WHERE ${where.join(" AND ")}`;
     const [rows, total] = await Promise.all([
-        db.query(`SELECT e.id, e.created_at, e.site_id, e.success, e.score, e.reasons, e.hostname, e.not_spam_at ${sql}
+        db.query(`SELECT e.id, e.created_at, e.site_id, e.success, e.score, e.reasons, e.hostname, e.not_spam_at, e.spam_at,
+                         ARRAY(SELECT f FROM unnest(e.features) f WHERE f LIKE 'b:%') AS observed ${sql}
                   ORDER BY e.created_at DESC LIMIT ${ACTIVITY_LIMIT} OFFSET ${offset}`, params),
         db.query(`SELECT COUNT(*)::int AS n ${sql}`, params),
     ]);
     return {
         rows: rows.rows.map((r) => ({
             id: String(r.id), at: r.created_at, siteId: String(r.site_id), success: r.success,
-            score: r.score, reasons: r.reasons, hostname: r.hostname, notSpamAt: r.not_spam_at,
+            score: r.score, reasons: r.reasons, hostname: r.hostname, notSpamAt: r.not_spam_at, spamAt: r.spam_at,
+            observed: r.observed || [],
         })),
         total: total.rows[0].n,
         limit: ACTIVITY_LIMIT,
         offset,
+    };
+}
+
+// Content signals cost SOFT_PENALTY each at weight 1, like the browser ones.
+const basePenalty = (feature) => BASE_PENALTY[feature] ?? SOFT_PENALTY;
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * What feedback has changed. For a site: its weights and its own marks. For
+ * a whole scope: the network's weights (what every site starts from) and
+ * the scope's marks.
+ */
+async function learning(db, scope, siteId) {
+    const { rows: [marks] } = await db.query(
+        `SELECT COUNT(e.spam_at)::int AS spam, COUNT(e.not_spam_at)::int AS not_spam
+           FROM shield_events e JOIN shield_sites s ON s.id = e.site_id
+          WHERE ${scope.cond(1)} AND e.kind = 'verify' ${siteId ? "AND s.id = $2" : ""}`,
+        siteId ? [scope.value, siteId] : [scope.value]
+    );
+    const learned = await loadWeights(db);
+    const weights = siteId ? learned.site(siteId) : new Map([...learned.network].map(([f, n]) => [f, networkWeight(n)]));
+    const votes = siteId ? learned.siteVotes(siteId) : learned.network;
+    const signals = [...weights]
+        .filter(([feature]) => isLearnable(feature))
+        .map(([feature, w]) => ({
+            feature,
+            base: basePenalty(feature),
+            penalty: round2(basePenalty(feature) * w),
+            spam: votes.get(feature)?.spam || 0,
+            notSpam: votes.get(feature)?.notSpam || 0,
+        }))
+        .filter((x) => x.spam + x.notSpam > 0)
+        .sort((a, b) => Math.abs(b.penalty - b.base) - Math.abs(a.penalty - a.base));
+    // Behaviour signals still being tested ("b:…", observe only): how often
+    // each showed up, and on what, so they can be judged before they count.
+    const params = siteId ? [scope.value, siteId] : [scope.value];
+    const from = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id`;
+    const where = `WHERE ${scope.cond(1)} AND e.kind = 'verify' AND e.created_at > NOW() - INTERVAL '30 days' ${siteId ? "AND s.id = $2" : ""}`;
+    const [observed, checked] = await Promise.all([
+        db.query(
+            `SELECT f AS feature, COUNT(*)::int AS total, COUNT(*) FILTER (WHERE NOT e.success)::int AS blocked,
+                    COUNT(e.spam_at)::int AS spam, COUNT(e.not_spam_at)::int AS not_spam
+               ${from} CROSS JOIN LATERAL unnest(e.features) AS f ${where} AND f LIKE 'b:%'
+              GROUP BY 1 ORDER BY 2 DESC`, params),
+        db.query(`SELECT COUNT(*)::int AS n ${from} ${where}`, params),
+    ]);
+    return {
+        site: siteId || null,
+        marks: { spam: marks.spam, notSpam: marks.not_spam },
+        signals,
+        observed: observed.rows.map((r) => ({ feature: r.feature, total: r.total, blocked: r.blocked, spam: r.spam, notSpam: r.not_spam })),
+        checked: checked.rows[0].n,
     };
 }
 
@@ -286,6 +349,14 @@ async function handler(req, res) {
             return res.status(200).json(await overview(db, scope, range, validId(q.site) ? q.site : null));
         }
         if (q.view === "activity") return res.status(200).json(await activity(db, scope, q));
+        if (q.view === "learning") {
+            if (q.site && !validId(q.site)) return res.status(400).json({ error: "Invalid site" });
+            if (q.site) {
+                const { rows } = await db.query(`SELECT 1 FROM shield_sites s WHERE s.id = $1 AND ${scope.cond(2)}`, [q.site, scope.value]);
+                if (!rows[0]) return res.status(404).json({ error: "Site not found" });
+            }
+            return res.status(200).json(await learning(db, scope, q.site || null));
+        }
         return res.status(200).json({ sites: await listSites(db, scope) });
     }
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
@@ -335,17 +406,41 @@ async function handler(req, res) {
         return res.status(200).json({ workspace, sites: [out.site], site: out.site, secretKey: out.secretKey });
     }
 
-    // A blocked submission someone says was real: feedback for tuning the checks.
-    // It doesn't bring the message back — the site's server already dropped it.
+    // What a submission really was, as its site's owner sees it: Shield
+    // learns from it (api/_shield-learn.js). Marking a blocked one "not spam"
+    // doesn't bring the message back; the site's server already dropped it.
+    if (body.action === "feedback") {
+        if (!validId(body.eventId)) return res.status(400).json({ error: "Missing event id" });
+        const label = body.label ?? null;
+        if (![null, "spam", "not-spam"].includes(label)) return res.status(400).json({ error: "label is spam, not-spam or null" });
+        const by = email || scope.ownerKey;
+        const { rows } = await db.query(
+            `UPDATE shield_events e
+                SET spam_at = CASE WHEN $3::text = 'spam' THEN COALESCE(e.spam_at, NOW()) END,
+                    spam_by = CASE WHEN $3::text = 'spam' THEN $4::text END,
+                    not_spam_at = CASE WHEN $3::text = 'not-spam' THEN COALESCE(e.not_spam_at, NOW()) END,
+                    not_spam_by = CASE WHEN $3::text = 'not-spam' THEN $4::text END
+               FROM shield_sites s
+              WHERE e.id = $1 AND e.site_id = s.id AND ${scope.cond(2)} AND e.kind = 'verify'
+              RETURNING e.id, e.spam_at, e.not_spam_at`,
+            [body.eventId, scope.value, label, label ? by : null]
+        );
+        if (!rows[0]) return res.status(404).json({ error: "Submission not found" });
+        forgetWeights();
+        return res.status(200).json({ id: String(rows[0].id), spamAt: rows[0].spam_at, notSpamAt: rows[0].not_spam_at });
+    }
+
+    // The older form of feedback, for blocked submissions only.
     if (body.action === "not-spam") {
         if (!validId(body.eventId)) return res.status(400).json({ error: "Missing event id" });
         const { rows } = await db.query(
-            `UPDATE shield_events e SET not_spam_at = ${body.undo ? "NULL" : "NOW()"}, not_spam_by = ${body.undo ? "NULL" : "$3"}
+            `UPDATE shield_events e SET not_spam_at = ${body.undo ? "NULL" : "NOW()"}, not_spam_by = ${body.undo ? "NULL" : "$3"}${body.undo ? "" : ", spam_at = NULL, spam_by = NULL"}
                FROM shield_sites s
               WHERE e.id = $1 AND e.site_id = s.id AND ${scope.cond(2)} AND e.kind = 'verify' AND NOT e.success
               RETURNING e.id, e.not_spam_at`,
             body.undo ? [body.eventId, scope.value] : [body.eventId, scope.value, email || scope.ownerKey]
         );
+        forgetWeights();
         return rows[0]
             ? res.status(200).json({ id: String(rows[0].id), notSpamAt: rows[0].not_spam_at })
             : res.status(404).json({ error: "Blocked submission not found" });

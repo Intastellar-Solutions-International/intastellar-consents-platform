@@ -48,7 +48,9 @@ if (!$check['success']) {
 `verify()` also sends the form's fields (`$_POST`, without the Shield fields and anything that
 looks like a password or card number), so the text is checked too: sales pitches, listing and
 SEO offers, the sender advertising their own website, fake phone numbers like `1000000000`, and
-lots of links. The fields are checked in memory and not stored; only the reason codes are kept.
+lots of links. The fields are checked in memory and not stored. What's kept is the reason codes and a
+similarity fingerprint of the message (numbers the text can't be rebuilt from), so the same
+spam is recognised when it's sent again or to many sites.
 Pass your own array as the fourth argument, or `array()` to skip the content check:
 
 ```php
@@ -103,7 +105,10 @@ Accept the submission only when `success` is `true`. Each token can be verified 
 
 Content reasons (only when `fields` is sent): `spam-content` (several kinds of sales/listing/SEO
 pitch at once: fails on its own), `sales-pitch`, `promotes-own-site`, `fake-phone`, `many-links`
-(each lowers the score by 0.3).
+(each lowers the score by 0.3 by default), `known-spam` (the same text as a message marked as
+spam: fails on its own) and `mass-sent` (the same text reached many other sites' forms this
+week: lowers the score by 0.4). The soft penalties adapt per site to the "spam" / "not spam"
+marks in the platform's Activity page.
 
 ## Forms sent with JavaScript, React/Next, modals, several forms
 

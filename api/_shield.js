@@ -28,14 +28,27 @@ export const RATE_WINDOW_MIN = 10;
 export const RATE_LIMIT = 10;            // solves per IP per site per window
 export const PASS_SCORE = 0.5;
 export const SHIELD_RETENTION_DAYS = 30;
-// Blocked submissions someone marked as "not spam" are the data for tuning
-// the checks, so they're kept longer (they hold no content, only reasons).
+// Submissions someone marked as "spam" or "not spam" are what Shield learns
+// from, so they're kept longer (reasons and a fingerprint, no content).
 export const SHIELD_NOT_SPAM_RETENTION_DAYS = 365;
 
 // Hard signals fail the submission outright; soft ones lower the score, so a
 // single soft signal (a VPN user, say) still passes and two don't.
-const HARD = new Set(["webdriver", "honeypot", "too-fast", "bot-ua"]);
-const SOFT_PENALTY = 0.3;
+// spam-content and known-spam come from siteverify's content check.
+export const HARD_REASONS = new Set(["webdriver", "honeypot", "too-fast", "bot-ua", "spam-content", "known-spam"]);
+export const SOFT_PENALTY = 0.3;
+// What each soft signal costs before any feedback; owners' "spam" / "not
+// spam" marks move it per site (api/_shield-learn.js). mass-sent alone still
+// passes, so a real person sending one request to several companies isn't lost.
+export const BASE_PENALTY = {
+    "no-interaction": SOFT_PENALTY,
+    "hosting-network": SOFT_PENALTY,
+    "rate-limited": SOFT_PENALTY,
+    "promotes-own-site": SOFT_PENALTY,
+    "fake-phone": SOFT_PENALTY,
+    "many-links": SOFT_PENALTY,
+    "mass-sent": 0.4,
+};
 
 const BOT_UA = /bot|spider|crawler|crawling|headless|phantomjs|selenium|puppeteer|playwright|curl\/|wget\/|python-requests|python-urllib|go-http-client|okhttp|libwww|httpclient|axios\/|node-fetch|scrapy/i;
 
@@ -49,6 +62,8 @@ const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").
 const fromB64url = (str) => Buffer.from(String(str).replace(/-/g, "+").replace(/_/g, "/"), "base64");
 const hmac = (data) => crypto.createHmac("sha256", secret()).update(data).digest();
 export const sha256Hex = (str) => crypto.createHash("sha256").update(str).digest("hex");
+/** A key of its own for `purpose`, derived from SHIELD_SECRET. */
+export const derivedKey = (purpose) => crypto.createHash("sha256").update(`${purpose}|${secret()}`).digest();
 
 // "<payload>.<sig>", both base64url. Used for challenges and tokens alike;
 // the `k` field keeps one from being passed off as the other.
@@ -120,7 +135,48 @@ export function checkSolution(signed, number) {
  * signals: what the widget saw at submit time (all client-reported, so only
  * ever used to *lower* trust). server: what we know ourselves.
  */
-export function score(signals = {}, server = {}) {
+/**
+ * How the visitor moved and typed, from the widget's counts (it sends no
+ * paths, keystrokes or text). Each code is a soft hint at a script, but
+ * keyboard-only and screen-reader users, phones and autofill all look odd
+ * in some way, so these are recorded *without* counting ("observe only")
+ * until feedback shows which hold up. Stored as "b:<code>" features.
+ */
+export function behaviour(b) {
+    if (!b || typeof b !== "object") return [];
+    const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+    const codes = [];
+    // Clicked where the pointer never moved to, or the pointer jumped across the page.
+    if ((n(b.md) > 0 && n(b.tp) === n(b.md)) || n(b.jp) >= 3) codes.push("mouse-teleport");
+    // Mouse paths that are dead straight (people curve and wobble).
+    if (n(b.sg) >= 2 && n(b.ls) / n(b.sg) >= 0.5) codes.push("straight-mouse");
+    // Every click on the exact centre of its target.
+    if (n(b.md) >= 2 && n(b.cc) === n(b.md)) codes.push("centre-clicks");
+    // Keystrokes at an even pace (people's gaps vary a lot).
+    if (n(b.kn) >= 10 && b.kcv != null && n(b.kcv) < 0.15) codes.push("robotic-typing");
+    // A message box filled with no typing, pasting or dictation.
+    if (n(b.nt) > 0) codes.push("no-typing");
+    if (b.hd === true) codes.push("hidden-tab");
+    const HEADLESS = ["no-languages", "zero-window", "no-chrome-object", "software-gl"];
+    for (const f of Array.isArray(b.hl) ? b.hl : []) if (HEADLESS.includes(f)) codes.push(`headless-${f}`);
+    return codes;
+}
+
+/**
+ * Score from reason codes. `weights` (feature → multiplier, from feedback)
+ * scales each soft penalty; `extra` is penalty already worked out elsewhere
+ * (the content check's wording groups).
+ */
+export function scoreReasons(reasons, { weights = null, extra = 0 } = {}) {
+    if (reasons.some(r => HARD_REASONS.has(r))) return 0;
+    const penalty = reasons.reduce((sum, r) => {
+        const base = BASE_PENALTY[r];
+        return base == null ? sum : sum + base * (weights?.get(r) ?? 1);
+    }, extra);
+    return Math.max(0, Math.round((1 - penalty) * 100) / 100);
+}
+
+export function score(signals = {}, server = {}, weights = null) {
     const reasons = [];
     if (signals.webdriver === true) reasons.push("webdriver");
     if (typeof signals.honeypot === "string" && signals.honeypot.length > 0) reasons.push("honeypot");
@@ -130,10 +186,8 @@ export function score(signals = {}, server = {}) {
     if (server.isHosting) reasons.push("hosting-network");
     if (server.recentSolves != null && server.recentSolves >= RATE_LIMIT) reasons.push("rate-limited");
 
-    const hard = reasons.some(r => HARD.has(r));
-    const soft = reasons.filter(r => !HARD.has(r)).length;
-    const value = hard ? 0 : Math.max(0, Math.round((1 - soft * SOFT_PENALTY) * 10) / 10);
-    return { score: value, reasons, pass: value >= PASS_SCORE };
+    const value = scoreReasons(reasons, { weights });
+    return { score: value, reasons, pass: value >= PASS_SCORE, observed: behaviour(signals.b).map((c) => `b:${c}`) };
 }
 
 export function makeToken({ siteId, hostname, t0, result }) {
@@ -148,6 +202,7 @@ export function makeToken({ siteId, hostname, t0, result }) {
         exp: iat + TOKEN_TTL_S,
         sc: result.score,
         r: result.reasons,
+        o: result.observed || [],
     });
 }
 
@@ -291,6 +346,17 @@ export async function ensureShieldTables(db) {
         ON CONFLICT DO NOTHING
     `);
     await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS not_spam_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS not_spam_by TEXT`);
+    // Owners' feedback the other way: a passed (or blocked) submission that was spam.
+    await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS spam_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS spam_by TEXT`);
+    // What the content check matched (wording groups, "g:seo" …), for learning
+    // which of them a site's real visitors use. Not shown as reasons.
+    await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS features TEXT[] NOT NULL DEFAULT '{}'`);
+    // The message's similarity fingerprint (api/_shield-learn.js): MinHash
+    // numbers that can't be turned back into text, and their band hashes to
+    // find near-duplicates by index.
+    await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS fp_hashes INTEGER[], ADD COLUMN IF NOT EXISTS fp_bands INTEGER[]`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_fp ON shield_events USING GIN (fp_bands) WHERE fp_bands IS NOT NULL`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_labelled ON shield_events (site_id) WHERE spam_at IS NOT NULL OR not_spam_at IS NOT NULL`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_ip ON shield_events (ip_hash, created_at DESC) WHERE ip_hash IS NOT NULL`);
     ready = true;
@@ -308,7 +374,7 @@ export async function siteByKey(db, siteKey) {
 export async function siteBySecret(db, secretKey) {
     if (typeof secretKey !== "string" || !secretKey.startsWith("shs_")) return null;
     const { rows } = await db.query(
-        `SELECT id, domains FROM shield_sites WHERE secret_hash = $1 AND revoked_at IS NULL`,
+        `SELECT id, domains, organisation_id, owner_key FROM shield_sites WHERE secret_hash = $1 AND revoked_at IS NULL`,
         [sha256Hex(secretKey)]
     );
     return rows[0] || null;
@@ -336,9 +402,10 @@ export async function recentSolves(db, siteId, hash) {
 
 export async function logEvent(db, e) {
     await db.query(
-        `INSERT INTO shield_events (site_id, kind, success, score, reasons, hostname, ip_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [e.siteId, e.kind, e.success, e.score ?? null, e.reasons || [], e.hostname || null, e.ipHash || null]
+        `INSERT INTO shield_events (site_id, kind, success, score, reasons, hostname, ip_hash, features, fp_hashes, fp_bands)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [e.siteId, e.kind, e.success, e.score ?? null, e.reasons || [], e.hostname || null, e.ipHash || null,
+            e.features || [], e.fpHashes ?? null, e.fpBands ?? null]
     ).catch(err => console.error("[shield] logEvent:", err.message));
 }
 
