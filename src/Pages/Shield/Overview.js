@@ -7,7 +7,7 @@ import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
 import DailyChart from "./DailyChart.js";
 import { AddSiteCard, NewKeysCard } from "./CreateSite.js";
-import { callShield, canManageKeys, fillDays, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites } from "./_shared.js";
+import { callShield, canManageKeys, fillDays, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
 
 const blockRate = (passed, blocked) => (passed + blocked ? (blocked / (passed + blocked)) * 100 : null);
 
@@ -45,7 +45,7 @@ export default function ShieldOverview() {
     }, [fromIso, toIso, siteId, attempt, scope]);
 
     const title = (
-        <StickyPageTitle title={SHIELD_NAME} {...titleProps}
+        <StickyPageTitle title={SHIELD_NAME} titleLogo={SHIELD_SYMBOL} {...titleProps}
             toolbar={<span className="tw-inline-flex tw-gap-2">
                 <ScopeSelect />
                 {sites.length > 1 && <SiteSelect sites={sites} value={siteId} onChange={setSiteId} />}

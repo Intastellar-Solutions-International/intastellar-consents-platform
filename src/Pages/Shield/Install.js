@@ -4,7 +4,7 @@ import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Button, Card, Tabs, TabPanel } from "../../Components/ui/index.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t, tx } from "../../i18n/index.js";
-import { ScopeSelect, siteName, useShieldSites } from "./_shared.js";
+import { ScopeSelect, siteName, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
 
 const WIDGET_URL = "https://analytics.consentsmanagement.com/api/shield-widget";
 const VERIFY_URL = "https://analytics.consentsmanagement.com/api/shield-siteverify";
@@ -111,7 +111,7 @@ export default function ShieldInstall() {
 
     return (
         <div style={{ flex: 1, minWidth: 0 }}>
-            <StickyPageTitle title={t("Install")} toolbar={picker} />
+            <StickyPageTitle title={t("Install")} titleLogo={SHIELD_SYMBOL} toolbar={picker} />
             <div className="dashboard-content tw-pb-8">
                 <p className="settings-subpage__intro">
                     {t("The widget solves a small calculation in the visitor's browser while they fill in the form and adds a single-use token to it. Your server sends that token to us and accepts the submission only if it passes. Forms posted without the widget, by bots that skip the page, have no token and fail.")}

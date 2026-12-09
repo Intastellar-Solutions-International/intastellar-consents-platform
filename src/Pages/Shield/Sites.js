@@ -6,7 +6,7 @@ import { formatDate, formatNumber } from "../../Functions/format.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
 import { AddSiteCard, NewKeysCard } from "./CreateSite.js";
-import { callShield, canManageKeys, CopyButton, reasonLabel, ScopeSelect, siteName, useShieldScope, useShieldSites } from "./_shared.js";
+import { callShield, canManageKeys, CopyButton, reasonLabel, ScopeSelect, siteName, useShieldScope, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
 
 /**
  * Add sites, get their keys, change domains, rotate the secret, remove.
@@ -119,7 +119,7 @@ export default function ShieldSites() {
 
     return (
         <div style={{ flex: 1, minWidth: 0 }}>
-            <StickyPageTitle title={t("Sites & keys")} toolbar={<ScopeSelect />} />
+            <StickyPageTitle title={t("Sites & keys")} titleLogo={SHIELD_SYMBOL} toolbar={<ScopeSelect />} />
             <div className="dashboard-content tw-pb-8">
                 <p className="settings-subpage__intro">
                     {t("Stops spam bots on your website's forms. Visitors see no puzzles and get no cookies: their browser does a small calculation while they fill in the form, and your server checks the result. Each site gets a public site key for the page and a secret key for the server.")}

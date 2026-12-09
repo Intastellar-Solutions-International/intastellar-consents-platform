@@ -167,7 +167,7 @@ export default function StickyPageTitle({
                 }}>
                     <h1 className="sticky-title">
                         {titleLogo && (
-                            <img src={titleLogo} alt="" aria-hidden="true" style={{ height: 28, width: 28, objectFit: "contain", verticalAlign: "middle", marginRight: 10, flexShrink: 0 }} />
+                            <img src={titleLogo} alt="" aria-hidden="true" style={{ height: 28, width: "auto", maxWidth: 72, objectFit: "contain", verticalAlign: "middle", marginRight: 10, flexShrink: 0 }} />
                         )}
                         {/* Fixed page titles are translated here; names (domains etc.) pass through. */}
                         {typeof title === "string" ? t(title) : title}

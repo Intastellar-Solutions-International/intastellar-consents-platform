@@ -5,7 +5,7 @@ import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDateTime } from "../../Functions/format.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
-import { callShield, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites } from "./_shared.js";
+import { callShield, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
 
 /**
  * Every submission a site's server checked, newest first. Blocked ones can be
@@ -72,7 +72,7 @@ export default function ShieldActivity() {
 
     return (
         <div style={{ flex: 1, minWidth: 0 }}>
-            <StickyPageTitle title={t("Activity")} {...titleProps} toolbar={toolbar} />
+            <StickyPageTitle title={t("Activity")} titleLogo={SHIELD_SYMBOL} {...titleProps} toolbar={toolbar} />
             <div className="dashboard-content tw-pb-8">
                 {markError && <p role="alert" className="settings-subpage__status settings-subpage__status--error tw-mb-3">{markError}</p>}
                 <Card padding="none">

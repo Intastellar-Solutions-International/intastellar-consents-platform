@@ -35,6 +35,12 @@
     color: var(--color-accent-strong);
 }
 
+/* A product logo that is wider than high (Intastellar Shield). */
+.property-selector__mode-icon--image {
+    width: auto;
+    padding: 0 var(--space-1);
+}
+
 .property-selector__trigger-text {
     display: flex;
     flex-direction: column;

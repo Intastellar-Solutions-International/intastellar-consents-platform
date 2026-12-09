@@ -15,6 +15,7 @@ import Authentication from "../../Authentication/Auth.js";
 import { ScannerHost } from "../../API/host.js";
 import { t } from "../../i18n/index.js";
 import { ANALYTICS_NAME, SHIELD_NAME } from "../../Functions/productNames.js";
+import shieldSymbol from "../../icons/shield-icon.svg";
 
 const { useState, useEffect, useMemo, useRef } = React;
 
@@ -23,8 +24,15 @@ const { useState, useEffect, useMemo, useRef } = React;
 const MODES = [
     { id: "cmp", label: t("CMP Dashboard"), icon: "shield-check" },
     { id: "analytics", label: ANALYTICS_NAME, icon: "bar-chart" },
-    { id: "shield", label: SHIELD_NAME, icon: "shield-ban" },
+    { id: "shield", label: SHIELD_NAME, icon: "shield-ban", image: shieldSymbol },
 ];
+
+// Product logos are images (Shield's symbol is about 2.2x wider than high), the others line icons.
+function ModeIcon({ mode }) {
+    return mode.image
+        ? <img src={mode.image} alt="" style={{ height: 16, width: "auto", display: "block" }} />
+        : <Icon name={mode.icon} size={16} />;
+}
 
 function getDomainVerificationStatus(domain, orgId) {
     if (!orgId || !domain || domain === "combined view") return null;
@@ -272,8 +280,8 @@ export default function PropertySelector(props) {
                 aria-expanded={isOpen}
                 aria-haspopup="true"
             >
-                <span className="property-selector__mode-icon" aria-hidden="true">
-                    <Icon name={currentModeMeta.icon} size={16} />
+                <span className={"property-selector__mode-icon" + (currentModeMeta.image ? " property-selector__mode-icon--image" : "")} aria-hidden="true">
+                    <ModeIcon mode={currentModeMeta} />
                 </span>
                 <span className="property-selector__trigger-text">
                     <span className="property-selector__trigger-context">
@@ -301,7 +309,7 @@ export default function PropertySelector(props) {
                                 }}
                                 title={m.label}
                             >
-                                <Icon name={m.icon} size={16} />
+                                <ModeIcon mode={m} />
                                 <span>{m.label}</span>
                             </button>
                         ))}

@@ -75,6 +75,8 @@ test("shield: widget script parses and carries the badge", () => {
     assert.doesNotThrow(() => new Function(WIDGET_SCRIPT));
     assert.ok(WIDGET_SCRIPT.includes("Protected by {name}"));
     assert.ok(WIDGET_SCRIPT.includes('"Intastellar Shield"'));
+    // The badge shows the Intastellar Shield symbol (src/icons/shield-icon.svg).
+    assert.ok(WIDGET_SCRIPT.includes("viewBox='0 0 614.646 283.617'"));
     // A backslash in the template literal would be silently dropped.
     assert.ok(!WIDGET_SCRIPT.includes("\\"));
 });

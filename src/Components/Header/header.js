@@ -2,6 +2,7 @@ import { OrganisationContext, DomainContext, WorkspaceContext } from "../../App"
 import "./header.css";
 import logo from "./logo.svg";
 import logoAnalytics from "./logo-analytics.svg";
+import logoShield from "./logo-shield.svg";
 import Fetch from "../../Functions/fetch";
 import API from "../../API/api";
 import Authentication from "../../Authentication/Auth";
@@ -27,6 +28,12 @@ import NotificationCenter from "../Notifications/index.js";
 import HelpCenter from "../Help/index.js";
 import { isNewShell } from "../../Functions/featureFlags.js";
 import { redirectToLogin } from "../../Functions/session.js";
+
+// The header logo for each product (dashboardMode); CMP pages keep the Consents logo.
+const PRODUCT_LOGOS = {
+    analytics: { src: logoAnalytics, alt: "Intastellar Analytics" },
+    shield: { src: logoShield, alt: "Intastellar Shield" },
+};
 
 const { useState, useEffect, useContext, useMemo, useRef, useCallback } = React;
 
@@ -436,7 +443,7 @@ export default function Header(props) {
                                 <div className="menu-bar"></div>
                                 <div className="menu-bar"></div>
                             </button>
-                            <img className="dashboard-logo" src={dashboardMode === "analytics" ? logoAnalytics : logo} alt={dashboardMode === "analytics" ? "Intastellar Analytics" : "Intastellar Consents"} />
+                            <img className="dashboard-logo" src={PRODUCT_LOGOS[dashboardMode]?.src || logo} alt={PRODUCT_LOGOS[dashboardMode]?.alt || "Intastellar Consents"} />
                         </section>
                         <section className="company_container">
                             {/* Users outside an organisation still need the CMP/Analytics

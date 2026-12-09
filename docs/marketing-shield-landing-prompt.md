@@ -1,0 +1,116 @@
+# Prompt: Intastellar Shield landing page on intastellar.eu
+
+Paste everything below the line into a Claude Code session started in `~/website`
+(intastellar.eu). The page must live at **`https://www.intastellar.eu/shield`**: every
+"Protected by Intastellar Shield" badge on customer sites already links there.
+
+---
+
+Build the marketing landing page for **Intastellar Shield** at `/shield`: free spam
+protection for website forms, an alternative to Google reCAPTCHA. "Intastellar Shield" is a
+working name, so keep it in one place (a constant or one translation key family) to make a
+rename easy.
+
+## Follow the site's existing patterns
+
+Study `analytics.php` (and its `analytics/` subpages) first and build `shield.php` the same
+way:
+- `$pageKey`, `$pageTitle`, `$pageDescription`, `$pageOgImage`, then
+  `includes/head.php` and `includes/nav.php`
+- the sticky sub-header with brand + subnav
+- every visible text through `t('shield.…', 'English default')` with keys added to the
+  language files in `lang/` for every locale the site has
+- `locale_url()` for internal links, existing button/section classes, no new CSS framework
+- the URL rewrite in `.htaccess` (like `RewriteRule ^analytics/?$ /analytics.php [L]`) and in
+  `router.php` if local dev routes there, an entry in `sitemap.xml`, a line in `llms.txt`
+- a product entry in the main navigation/footer wherever Analytics and the cookie banner
+  are listed
+- an OG image at `/assets/og/shield-og.jpg` (make one in the style of the existing ones, or
+  leave a clearly named placeholder and say so)
+
+One page is enough for now (no subpages); use in-page anchors for the subnav.
+
+## Audience and goal
+
+Developers and site owners with a contact or signup form who get spam, use or consider
+reCAPTCHA, and care about privacy and EU data. **Primary goal: get free keys.** The
+secondary goal is reading the docs.
+
+- Primary CTA **"Get free keys"** → the Intastellar Shield page in the inta.dev account
+  area (find its route in `~/developers-portal/app/routes` or ask; sign-in with GitHub
+  works). Secondary CTA **"Read the docs"** → `https://inta.dev/docs/shield/v1` (check it
+  exists; otherwise link `https://inta.dev/docs`).
+- Customers of Intastellar Consents can also create keys in the platform (Intastellar
+  Shield → Sites & keys). Mention it once, near the end.
+
+## Sections (in this order)
+
+1. **Hero:** headline about stopping form spam without puzzles or tracking, one sentence
+   below it, the two CTAs, and a small "Free · No cookies · Data stored in the EU" line.
+   Visual: a simple contact form mockup with the real badge under it (shield icon +
+   "Protected by Intastellar Shield", small, muted), plus a blocked spam message beside it.
+2. **The problem with puzzles and trackers:** puzzles annoy real visitors, and Google
+   reCAPTCHA loads Google services and sets Google cookies, which in the EU usually means asking for
+   consent first. Shield shows no puzzle, sets no cookies and stores data in the EU.
+3. **How it works (4 steps):**
+   1. The script loads with the page.
+   2. While the visitor fills in the form, their browser solves a small calculation (about
+      0.3 s, invisible).
+   3. On submit, the form gets a single-use token.
+   4. Your server checks the token (and, optionally, the message text) with one API call.
+   Forms posted without the widget, which is what most spam bots do, have no token and fail.
+4. **What it catches:** a grid of cards. Bots that skip the page; automated browsers; forms
+   sent within 2 seconds; the hidden trap field; bot/script user agents; data-centre networks;
+   too many submissions from one IP; and **written spam**: sales and SEO pitches, "add your
+   business to our free directory, reply yes" offers, the sender advertising their own
+   site, fake phone numbers like 1000000000, link-stuffed messages (English, German, Danish).
+5. **Install in two steps:** real code.
+   ```html
+   <script src="https://analytics.consentsmanagement.com/api/shield-widget" async defer></script>
+   <form method="post" action="/contact.php">
+     …
+     <div class="inta-shield" data-sitekey="shk_YOUR_SITE_KEY"></div>
+     <button type="submit">Send</button>
+   </form>
+   ```
+   ```php
+   require __DIR__ . '/IntaShield.php';
+   $check = IntaShield::verify(getenv('INTA_SHIELD_SECRET'));
+   if (!$check['success']) { http_response_code(400); exit('Please try again.'); }
+   ```
+   Plus one line: any language can call the verify API directly, and the response has the
+   same shape as reCAPTCHA and Turnstile, so switching is mostly a URL and a field name.
+6. **Works with modern sites:** plain PHP and HTML forms, AJAX/fetch forms, React and
+   Next.js (late-mounted forms, re-renders), modals and several forms on one page, with no
+   extra code when the form is sent through its submit event.
+7. **Privacy:** no cookies, no local storage, no fingerprinting stored. The only thing kept
+   is a daily-changing hash of the IP for rate limiting, deleted after 30 days. Form text
+   sent for the content check is checked in memory and never stored. Everything is stored in
+   the EU (Frankfurt). Say "designed to work without a consent banner entry", **not** "GDPR
+   compliant" or any legal guarantee.
+8. **Compare:** a small table: Intastellar Shield vs Google reCAPTCHA, with rows for
+   puzzles shown, cookies set, where data goes, checks written content, price. Only
+   state what's well known about reCAPTCHA (Google cookies, Google's servers, image
+   challenges in v2, free tier with limits). Don't include Cloudflare Turnstile in the
+   table; mention it only as "same verify response shape" in the install section.
+9. **Pricing:** "Free". Keys for up to 25 sites per account; organisations in Intastellar
+   Consents aren't capped. No credit card.
+10. **FAQ** (5–6 short answers): Do visitors see anything? (Only the small badge.) Does it
+    need a cookie banner entry? (It sets no cookies and stores nothing on the device.) What
+    if Intastellar is unreachable? (The PHP library lets the submission through by default so
+    you never lose a lead; configurable.) Can I remove the badge? (No.) Does it stop
+    everything? (See below.) Where's my data? (EU.)
+11. **Final CTA band:** "Get free keys" + "Read the docs".
+
+## Honesty rules
+- Say plainly what it doesn't stop: people paid to fill in forms by hand, or a determined
+  attacker driving a normal browser slowly. The content check knows common pitches, not
+  every possible spam text.
+- No invented numbers (no "99.9% of spam", no customer counts, no testimonials).
+- Don't describe internals (database tables, Vercel, secrets).
+
+## Done when
+`/shield` renders in every locale with all texts translated, the CTAs point to real URLs,
+it's in the nav/footer, `sitemap.xml` and `llms.txt`, and the page passes the same
+checks/build the site uses (look for scripts in `scripts/` or `composer.json`). Report
+anything you couldn't verify, such as the inta.dev Shield URL or the OG image.
