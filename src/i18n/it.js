@@ -1252,6 +1252,8 @@ const it = {
     "The event could not be saved.": "Impossibile salvare l’evento.",
     "Type": "Tipo",
     // Shield (spam protection)
+    "Unsure": "Incerto",
+    "The checks weren't sure. Sites set up for it deliver these marked for checking. Marking it teaches the checks the most.": "I controlli non erano sicuri. I siti configurati per farlo consegnano questi messaggi contrassegnati da verificare. Contrassegnarlo è ciò che insegna di più ai controlli.",
     "Pointer jumped to the click": "Il puntatore è saltato al clic",
     "Perfectly straight mouse paths": "Movimenti del mouse perfettamente dritti",
     "Every click in the exact centre": "Ogni clic esattamente al centro",

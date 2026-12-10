@@ -9,7 +9,8 @@ import { callShield, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect
 
 /**
  * Every submission a site's server checked, newest first. Each can be marked:
- * a blocked one "this wasn't spam", a passed one "this was spam". Shield
+ * a blocked one "this wasn't spam", a passed one "this was spam", an unsure
+ * one (verdict "review") either. Shield
  * learns from both (api/_shield-learn.js) and the Overview shows what changed.
  * Marking doesn't bring a blocked message back.
  */
@@ -66,6 +67,7 @@ export default function ShieldActivity() {
                 <option value="">{t("All results")}</option>
                 <option value="passed">{t("Passed")}</option>
                 <option value="blocked">{t("Blocked")}</option>
+                <option value="review">{t("Unsure")}</option>
                 <option value="not-spam">{t("Marked as not spam")}</option>
                 <option value="spam">{t("Marked as spam")}</option>
             </select>
@@ -89,9 +91,11 @@ export default function ShieldActivity() {
                             { key: "site", header: t("Site"), render: (r) => siteName(byId.get(r.siteId)) },
                             {
                                 key: "result", header: t("Result"),
-                                render: (r) => r.success
-                                    ? <Badge tone="success" icon="check-circle">{t("Passed")}</Badge>
-                                    : <Badge tone="danger" icon="x-circle">{t("Blocked")}</Badge>,
+                                render: (r) => r.verdict === "review"
+                                    ? <Badge tone="warning" icon="help-circle" title={t("The checks weren't sure. Sites set up for it deliver these marked for checking. Marking it teaches the checks the most.")}>{t("Unsure")}</Badge>
+                                    : r.success
+                                        ? <Badge tone="success" icon="check-circle">{t("Passed")}</Badge>
+                                        : <Badge tone="danger" icon="x-circle">{t("Blocked")}</Badge>,
                             },
                             {
                                 key: "reasons", header: t("Reason"),
@@ -117,17 +121,20 @@ export default function ShieldActivity() {
                                             </span>
                                         );
                                     }
-                                    return r.success ? (
+                                    const spam = (
                                         <Button size="sm" loading={busyId === r.id} onClick={() => mark(r, "spam")}
                                             title={t("Spam got through. The checks get stricter on this site with signals like these, and the same message is blocked if it comes again.")}>
                                             {t("This was spam")}
                                         </Button>
-                                    ) : (
+                                    );
+                                    const notSpam = (
                                         <Button size="sm" loading={busyId === r.id} onClick={() => mark(r, "not-spam")}
                                             title={t("The checks got this one wrong: they'll count less on this site. It doesn't bring the message back.")}>
                                             {t("This wasn't spam")}
                                         </Button>
                                     );
+                                    if (r.verdict === "review") return <span className="tw-inline-flex tw-gap-2 tw-whitespace-nowrap">{spam}{notSpam}</span>;
+                                    return r.success ? spam : notSpam;
                                 },
                             },
                         ]}

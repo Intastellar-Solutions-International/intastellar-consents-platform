@@ -10,8 +10,8 @@ import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shiel
  * GET  → { sites: [{ id, label, domains, siteKey, secretPrefix, createdAt, last30: { passed, blocked, reasons } }] }
  * GET ?view=overview&from=YYYY-MM-DD&to=YYYY-MM-DD[&site=<id>]
  *      → { totals, daily: [{ date, passed, blocked }], reasons: [{ reason, count }], sites: [...] }
- * GET ?view=activity[&site=<id>][&outcome=passed|blocked|not-spam|spam][&from=&to=][&offset=]
- *      → { rows: [{ id, at, siteId, success, score, reasons, hostname, notSpamAt, spamAt }], total, limit, offset }
+ * GET ?view=activity[&site=<id>][&outcome=passed|blocked|review|not-spam|spam][&from=&to=][&offset=]
+ *      → { rows: [{ id, at, siteId, success, verdict, score, reasons, hostname, notSpamAt, spamAt }], total, limit, offset }
  * GET ?view=learning[&site=<id>]
  *      → { site, marks: { spam, notSpam }, signals: [{ feature, base, penalty, spam, notSpam }],
  *          observed: [{ feature, total, blocked, spam, notSpam }] (last 30 days), checked }
@@ -247,6 +247,7 @@ async function activity(db, scope, query) {
     if (validId(query.site)) { params.push(query.site); where.push(`s.id = $${params.length}`); }
     if (query.outcome === "passed") where.push(`e.success`);
     if (query.outcome === "blocked") where.push(`NOT e.success`);
+    if (query.outcome === "review") where.push(`e.verdict = 'review'`);
     if (query.outcome === "not-spam") where.push(`e.not_spam_at IS NOT NULL`);
     if (query.outcome === "spam") where.push(`e.spam_at IS NOT NULL`);
     const range = (query.from || query.to) ? dayRange(query) : null;
@@ -257,14 +258,14 @@ async function activity(db, scope, query) {
     const offset = Math.max(0, Math.min(10_000, parseInt(query.offset, 10) || 0));
     const sql = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id WHERE ${where.join(" AND ")}`;
     const [rows, total] = await Promise.all([
-        db.query(`SELECT e.id, e.created_at, e.site_id, e.success, e.score, e.reasons, e.hostname, e.not_spam_at, e.spam_at,
+        db.query(`SELECT e.id, e.created_at, e.site_id, e.success, e.verdict, e.score, e.reasons, e.hostname, e.not_spam_at, e.spam_at,
                          ARRAY(SELECT f FROM unnest(e.features) f WHERE f LIKE 'b:%') AS observed ${sql}
                   ORDER BY e.created_at DESC LIMIT ${ACTIVITY_LIMIT} OFFSET ${offset}`, params),
         db.query(`SELECT COUNT(*)::int AS n ${sql}`, params),
     ]);
     return {
         rows: rows.rows.map((r) => ({
-            id: String(r.id), at: r.created_at, siteId: String(r.site_id), success: r.success,
+            id: String(r.id), at: r.created_at, siteId: String(r.site_id), success: r.success, verdict: r.verdict,
             score: r.score, reasons: r.reasons, hostname: r.hostname, notSpamAt: r.not_spam_at, spamAt: r.spam_at,
             observed: r.observed || [],
         })),

@@ -1252,6 +1252,8 @@ const nb = {
     "The event could not be saved.": "Hendelsen kunne ikke lagres.",
     "Type": "Type",
     // Shield (spam protection)
+    "Unsure": "Usikker",
+    "The checks weren't sure. Sites set up for it deliver these marked for checking. Marking it teaches the checks the most.": "Kontrollene var ikke sikre. Nettsteder som er satt opp for det, leverer disse merket for gjennomgang. Å merke den lærer kontrollene mest.",
     "Pointer jumped to the click": "Pekeren hoppet til klikket",
     "Perfectly straight mouse paths": "Helt rette musebevegelser",
     "Every click in the exact centre": "Hvert klikk nøyaktig i midten",

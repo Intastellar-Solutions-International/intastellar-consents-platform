@@ -39,12 +39,24 @@ both `script-src` and `connect-src`.
 require __DIR__ . '/IntaShield.php';
 
 $check = IntaShield::verify(getenv('INTA_SHIELD_SECRET'));
-if (!$check['success']) {
+if (!$check['success'] && $check['verdict'] !== 'review') {
     http_response_code(400);
     exit('Your message could not be sent. Please try again.');
 }
+if ($check['verdict'] === 'review') {
+    $subject = '[Unsure] ' . $subject;   // the checks weren't sure: send it, marked
+}
 // … send the mail / save the lead as before
 ```
+
+`verdict` is `pass`, `review` or `block`. `review` means the checks weren't sure (a score
+between 0.35 and 0.65, with no hard reason). Sending those marked, instead of dropping them,
+means a real enquiry is never lost to a borderline score. Mark them in the platform's Activity
+page (they show as "Unsure"); those marks teach the checks the most. If you only check
+`success`, it works as before: unsure messages from 0.5 up pass, the rest are blocked.
+
+Before an unsure visitor gets a token, their browser does a second, harder proof-of-work task
+(about a second). People hardly notice it; a bot sending thousands of messages pays for every one.
 
 `verify()` also sends the form's fields (`$_POST`, without the Shield fields and anything that
 looks like a password or card number), so the text is checked too: sales pitches, listing and
@@ -90,10 +102,11 @@ the header. The response has the same shape as Cloudflare Turnstile and reCAPTCH
 
 ```json
 { "success": true, "challenge_ts": "2026-12-08T09:30:00.000Z", "hostname": "www.example.com",
-  "score": 1, "reasons": [], "error-codes": [] }
+  "score": 1, "reasons": [], "verdict": "pass", "error-codes": [] }
 ```
 
-Accept the submission only when `success` is `true`. Each token can be verified once.
+Accept the submission when `success` is `true`. Also accepting `"verdict": "review"` (unsure),
+marked for checking, means borderline messages aren't lost. Each token can be verified once.
 
 | error code | meaning |
 |---|---|

@@ -8,11 +8,15 @@
  * token for the form to carry to the site's backend. A low score still gets a
  * token: siteverify reports it as a failure with the reasons, so the site
  * owner sees why a submission was rejected.
+ *
+ * Unsure submissions (needsExtraWork) get { challenge } instead: a harder
+ * proof of work carrying this round's score, signed. Solving it and posting
+ * again gets the token; the second round isn't scored again.
  */
 import { getPool } from "./_db.js";
 import { clientIp, lookupNetwork } from "./_geoip.js";
 import {
-    ensureShieldTables, checkSolution, score, makeToken, markUsed,
+    EXTRA_MAX, PASS_SCORE, ensureShieldTables, checkSolution, score, needsExtraWork, verdictFor, makeChallenge, makeToken, markUsed,
     ipHash, recentSolves, logEvent, setBrowserCors, requestHostname, hostAllowed, withShieldErrors,
 } from "./_shield.js";
 
@@ -45,16 +49,26 @@ async function handler(req, res) {
     }
 
     const hash = ipHash(clientIp(req));
-    const [solves, network] = await Promise.all([recentSolves(db, challenge.s, hash), lookupNetwork(req)]);
-    const signals = body.signals && typeof body.signals === "object" ? body.signals : {};
-    const result = score(signals, {
-        elapsedMs: Date.now() - challenge.t0,
-        ua: String(req.headers["user-agent"] || ""),
-        isHosting: network.isHosting,
-        recentSolves: solves,
-    });
+    let result = challenge.x;
+    if (!result) {
+        const [solves, network] = await Promise.all([recentSolves(db, challenge.s, hash), lookupNetwork(req)]);
+        const signals = body.signals && typeof body.signals === "object" ? body.signals : {};
+        result = score(signals, {
+            elapsedMs: Date.now() - challenge.t0,
+            ua: String(req.headers["user-agent"] || ""),
+            isHosting: network.isHosting,
+            recentSolves: solves,
+        });
+        if (needsExtraWork(result)) {
+            return res.status(200).json({ challenge: makeChallenge({ siteId: challenge.s, hostname, max: EXTRA_MAX, t0: challenge.t0, result }) });
+        }
+    }
 
-    await logEvent(db, { siteId: challenge.s, kind: "solve", success: result.pass, score: result.score, reasons: result.reasons, hostname, ipHash: hash, features: result.observed });
+    const verdict = verdictFor(result.score, result.reasons);
+    await logEvent(db, {
+        siteId: challenge.s, kind: "solve", success: result.score >= PASS_SCORE, verdict, score: result.score, reasons: result.reasons, hostname, ipHash: hash,
+        features: [...result.observed, ...(challenge.x ? ["pow:extra"] : [])],
+    });
     return res.status(200).json({ token: makeToken({ siteId: challenge.s, hostname, t0: challenge.t0, result }) });
 }
 

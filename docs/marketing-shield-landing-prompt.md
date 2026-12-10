@@ -63,6 +63,9 @@ secondary goal is reading the docs.
    3. On submit, the form gets a single-use token.
    4. Your server checks the token (and, optionally, the message text) with one API call.
    Forms posted without the widget, which is what most spam bots do, have no token and fail.
+   One line under the steps: **when it isn't sure, it doesn't show a puzzle.** The browser
+   does a harder calculation first (about a second; bots sending thousands pay for each),
+   and your site can deliver the message marked "Unsure" instead of losing it.
 4. **What it catches:** a grid of cards. Bots that skip the page; automated browsers; forms
    sent within 2 seconds; the hidden trap field; bot/script user agents; data-centre networks;
    too many submissions from one IP; and **written spam**: sales and SEO pitches, "add your
@@ -96,7 +99,7 @@ secondary goal is reading the docs.
    ```php
    require __DIR__ . '/IntaShield.php';
    $check = IntaShield::verify(getenv('INTA_SHIELD_SECRET'));
-   if (!$check['success']) { http_response_code(400); exit('Please try again.'); }
+   if (!$check['success'] && $check['verdict'] !== 'review') { http_response_code(400); exit('Please try again.'); }
    ```
    Plus one line: any language can call the verify API directly, and the response has the
    same shape as reCAPTCHA and Turnstile, so switching is mostly a URL and a field name.
@@ -124,9 +127,10 @@ secondary goal is reading the docs.
     if Intastellar is unreachable? (The PHP library lets the submission through by default so
     you never lose a lead; configurable.) Can I remove the badge? (No.) Does it stop
     everything? (See below.) Where's my data? (EU.) What if a real message gets blocked?
-    (Mark it "This wasn't spam" in the dashboard: the checks that caught it count less on
-    your site from then on. The message itself isn't recovered, since your server already
-    turned it away.)
+    (Borderline messages come with an "Unsure" verdict, so your site can deliver them marked
+    instead of dropping them. If one is blocked anyway, mark it "This wasn't spam" in the
+    dashboard: the checks that caught it count less on your site from then on. A blocked
+    message itself isn't recovered, since your server already turned it away.)
 12. **Final CTA band:** "Get free keys" + "Read the docs".
 
 ## Honesty rules

@@ -21,12 +21,19 @@ import crypto from "crypto";
 
 export const BASE_MAX = 50_000;          // ~25k hashes on average
 export const RAISED_MAX = 500_000;       // for IPs over the rate limit
+export const EXTRA_MAX = 200_000;        // second round for unsure submissions, ~1 s more
 export const CHALLENGE_TTL_S = 20 * 60;  // a form can sit open a while
 export const TOKEN_TTL_S = 5 * 60;       // submit → siteverify is seconds in practice
 export const MIN_FILL_MS = 2_000;        // nobody fills a form faster than this
 export const RATE_WINDOW_MIN = 10;
 export const RATE_LIMIT = 10;            // solves per IP per site per window
 export const PASS_SCORE = 0.5;
+// Around PASS_SCORE the checks are unsure: the verdict is "review" instead of
+// "pass" or "block", so a site can deliver the message marked for checking
+// rather than lose it. `success` still splits at PASS_SCORE for integrations
+// that only read that.
+export const REVIEW_SCORE = 0.35;
+export const SURE_SCORE = 0.65;
 export const SHIELD_RETENTION_DAYS = 30;
 // Submissions someone marked as "spam" or "not spam" are what Shield learns
 // from, so they're kept longer (reasons and a fingerprint, no content).
@@ -101,10 +108,12 @@ export function ipHash(ip) {
  * `t0` is when the visitor first got a challenge on this page. A renewal
  * (challenge expired while the form was open) carries it over from the
  * previous signed challenge so the too-fast check still measures fill time.
+ * `result` makes it the extra round (needsExtraWork): the first round's score
+ * rides along signed, and solving it gets the token.
  */
-export function makeChallenge({ siteId, hostname, max, prev }) {
+export function makeChallenge({ siteId, hostname, max, prev, t0: start, result }) {
     const old = prev ? unsign(prev, "c") : null;
-    const t0 = old && old.s === siteId ? old.t0 : Date.now();
+    const t0 = start ?? (old && old.s === siteId ? old.t0 : Date.now());
     const salt = crypto.randomBytes(12).toString("hex");
     const n = crypto.randomInt(0, max + 1);
     const payload = {
@@ -117,6 +126,7 @@ export function makeChallenge({ siteId, hostname, max, prev }) {
         max,
         t0,
         exp: nowS() + CHALLENGE_TTL_S,
+        ...(result ? { x: { score: result.score, reasons: result.reasons, observed: result.observed || [] } } : {}),
     };
     return { algorithm: "SHA-256", challenge: payload.challenge, salt, max, expiresIn: CHALLENGE_TTL_S, payload: sign(payload) };
 }
@@ -175,6 +185,19 @@ export function scoreReasons(reasons, { weights = null, extra = 0 } = {}) {
     }, extra);
     return Math.max(0, Math.round((1 - penalty) * 100) / 100);
 }
+
+/** "pass", "review" (unsure) or "block". Hard reasons always block. */
+export function verdictFor(value, reasons = []) {
+    if (reasons.some(r => HARD_REASONS.has(r)) || value < REVIEW_SCORE) return "block";
+    return value >= SURE_SCORE ? "pass" : "review";
+}
+
+/**
+ * Unsure or failing on soft signals only: the browser does a second, harder
+ * proof of work before it gets a token. A visitor waits about a second; a
+ * bot sending thousands pays for each. Hard failures fail anyway.
+ */
+export const needsExtraWork = (result) => !result.reasons.some(r => HARD_REASONS.has(r)) && result.score < SURE_SCORE;
 
 export function score(signals = {}, server = {}, weights = null) {
     const reasons = [];
@@ -355,6 +378,8 @@ export async function ensureShieldTables(db) {
     // numbers that can't be turned back into text, and their band hashes to
     // find near-duplicates by index.
     await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS fp_hashes INTEGER[], ADD COLUMN IF NOT EXISTS fp_bands INTEGER[]`);
+    // "pass", "review" or "block" (verdictFor); older rows have none.
+    await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS verdict TEXT`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_fp ON shield_events USING GIN (fp_bands) WHERE fp_bands IS NOT NULL`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_labelled ON shield_events (site_id) WHERE spam_at IS NOT NULL OR not_spam_at IS NOT NULL`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
@@ -402,10 +427,10 @@ export async function recentSolves(db, siteId, hash) {
 
 export async function logEvent(db, e) {
     await db.query(
-        `INSERT INTO shield_events (site_id, kind, success, score, reasons, hostname, ip_hash, features, fp_hashes, fp_bands)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        `INSERT INTO shield_events (site_id, kind, success, score, reasons, hostname, ip_hash, features, fp_hashes, fp_bands, verdict)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [e.siteId, e.kind, e.success, e.score ?? null, e.reasons || [], e.hostname || null, e.ipHash || null,
-            e.features || [], e.fpHashes ?? null, e.fpBands ?? null]
+            e.features || [], e.fpHashes ?? null, e.fpBands ?? null, e.verdict ?? (e.success ? "pass" : "block")]
     ).catch(err => console.error("[shield] logEvent:", err.message));
 }
 

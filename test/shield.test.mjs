@@ -57,6 +57,32 @@ test("shield: scoring — hard signals fail, one soft signal passes, two don't",
     assert.strictEqual(shield.score({ ...human, interactions: 0 }, { elapsedMs: 30_000, ua, isHosting: true }).pass, false);
 });
 
+test("shield: unsure scores get the review verdict and a harder second round", () => {
+    assert.strictEqual(shield.verdictFor(1, []), "pass");
+    assert.strictEqual(shield.verdictFor(0.7, ["no-interaction"]), "pass");
+    assert.strictEqual(shield.verdictFor(0.6, ["mass-sent"]), "review");
+    assert.strictEqual(shield.verdictFor(0.4, ["no-interaction", "hosting-network"]), "review");
+    assert.strictEqual(shield.verdictFor(0.1, ["no-interaction", "hosting-network", "rate-limited"]), "block");
+    assert.strictEqual(shield.verdictFor(0, ["honeypot"]), "block");
+    // A hard reason blocks even if learned weights left the score high.
+    assert.strictEqual(shield.verdictFor(0.9, ["known-spam"]), "block");
+
+    const sure = shield.score({ interactions: 3 }, {});
+    const unsure = shield.score({ interactions: 0 }, { isHosting: true });
+    const hard = shield.score({ interactions: 0, honeypot: "x" }, { isHosting: true });
+    assert.strictEqual(shield.needsExtraWork(sure), false);
+    assert.strictEqual(shield.needsExtraWork(unsure), true);
+    assert.strictEqual(shield.needsExtraWork(hard), false);
+
+    // The extra round carries the first round's result, signed, and the start time.
+    const c = shield.makeChallenge({ siteId: "7", hostname: "example.com", max: shield.EXTRA_MAX, t0: 123, result: unsure });
+    const payload = shield.unsign(c.payload, "c");
+    assert.strictEqual(payload.t0, 123);
+    assert.strictEqual(c.max, shield.EXTRA_MAX);
+    assert.deepStrictEqual(payload.x, { score: unsure.score, reasons: unsure.reasons, observed: [] });
+    assert.strictEqual(shield.unsign(shield.makeChallenge({ siteId: "7", hostname: "example.com", max: 10 }).payload, "c").x, undefined);
+});
+
 test("shield: behaviour counts become observe-only codes that never change the score", () => {
     const person = { mm: 840, jp: 0, sg: 12, ls: 1, md: 3, tp: 0, cc: 0, kd: 160, kn: 140, kcv: 0.62, nt: 0, hd: false, hl: [] };
     assert.deepStrictEqual(shield.behaviour(person), []);

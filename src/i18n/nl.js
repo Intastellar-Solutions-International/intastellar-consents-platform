@@ -1252,6 +1252,8 @@ const nl = {
     "The event could not be saved.": "De gebeurtenis kon niet worden opgeslagen.",
     "Type": "Type",
     // Shield (spam protection)
+    "Unsure": "Onzeker",
+    "The checks weren't sure. Sites set up for it deliver these marked for checking. Marking it teaches the checks the most.": "De controles waren niet zeker. Sites die hierop zijn ingesteld, bezorgen deze gemarkeerd ter controle. Markeren leert de controles hier het meest.",
     "Pointer jumped to the click": "Aanwijzer sprong naar de klik",
     "Perfectly straight mouse paths": "Volkomen rechte muisbewegingen",
     "Every click in the exact centre": "Elke klik precies in het midden",

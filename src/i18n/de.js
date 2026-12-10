@@ -1252,6 +1252,8 @@ const de = {
     "The event could not be saved.": "Das Ereignis konnte nicht gespeichert werden.",
     "Type": "Typ",
     // Shield (spam protection)
+    "Unsure": "Unsicher",
+    "The checks weren't sure. Sites set up for it deliver these marked for checking. Marking it teaches the checks the most.": "Die Prüfungen waren sich nicht sicher. Dafür eingerichtete Websites stellen diese zur Prüfung markiert zu. Eine Markierung hier bringt den Prüfungen am meisten bei.",
     "Pointer jumped to the click": "Zeiger sprang zum Klick",
     "Perfectly straight mouse paths": "Völlig gerade Mausbewegungen",
     "Every click in the exact centre": "Jeder Klick genau in der Mitte",

@@ -7,14 +7,17 @@
  *
  *   if ($_SERVER['REQUEST_METHOD'] === 'POST') {
  *       $check = IntaShield::verify(getenv('INTA_SHIELD_SECRET'));
- *       if (!$check['success']) {
+ *       if (!$check['success'] && $check['verdict'] !== 'review') {
  *           // Spam (or no token): don't send the mail / save the lead.
  *       }
+ *       // verdict 'review': the checks weren't sure. Send it marked, for
+ *       // example with "[Unsure]" in the subject, rather than lose it.
  *   }
  *
  * verify() reads the token from $_POST['inta-shield-response'] unless one is
  * passed in, and returns the siteverify response as an array:
- *   success, challenge_ts, hostname, score, reasons, error-codes
+ *   success, challenge_ts, hostname, score, reasons, verdict, error-codes
+ * verdict is 'pass', 'review' (unsure) or 'block'.
  *
  * It also sends the form's fields ($_POST, without the Shield fields and
  * anything that looks like a password or card number) so the text is
@@ -64,6 +67,9 @@ class IntaShield
         }
         if (empty($data['success'])) {
             $data['success'] = false;
+        }
+        if (!isset($data['verdict'])) {
+            $data['verdict'] = $data['success'] ? 'pass' : 'block';
         }
         return $data;
     }
@@ -132,6 +138,6 @@ class IntaShield
 
     private static function result($success, $codes)
     {
-        return array('success' => $success, 'error-codes' => $codes, 'score' => null, 'reasons' => array());
+        return array('success' => $success, 'verdict' => $success ? 'pass' : 'block', 'error-codes' => $codes, 'score' => null, 'reasons' => array());
     }
 }

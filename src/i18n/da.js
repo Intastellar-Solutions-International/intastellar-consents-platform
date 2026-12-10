@@ -1252,6 +1252,8 @@ const da = {
     "The event could not be saved.": "Hændelsen kunne ikke gemmes.",
     "Type": "Type",
     // Shield (spam protection)
+    "Unsure": "Usikker",
+    "The checks weren't sure. Sites set up for it deliver these marked for checking. Marking it teaches the checks the most.": "Kontrollerne var ikke sikre. Websites, der er sat op til det, leverer disse markeret til gennemsyn. At markere den lærer kontrollerne mest.",
     "Pointer jumped to the click": "Markøren sprang til klikket",
     "Perfectly straight mouse paths": "Helt lige musebevægelser",
     "Every click in the exact centre": "Alle klik præcis i midten",

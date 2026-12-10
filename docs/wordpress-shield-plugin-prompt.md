@@ -35,7 +35,9 @@ the product name in one constant, and the plugin slug/prefix neutral enough to k
 2. **Verify (server):** `POST https://analytics.consentsmanagement.com/api/shield-siteverify`,
    JSON body `{ "secret": "shs_…", "response": "<token>", "fields": { name: value, … } }`
    (or the secret as `Authorization: Bearer shs_…`). Response, same shape as
-   reCAPTCHA/Turnstile: `{ success, challenge_ts, hostname, score, reasons, "error-codes" }`.
+   reCAPTCHA/Turnstile: `{ success, challenge_ts, hostname, score, reasons, verdict, "error-codes" }`.
+   `verdict` is `pass`, `review` or `block`. `review` means the checks weren't sure (score
+   0.35–0.65, no hard reason); `success` is true for the upper half of that band only.
    Each token verifies once and expires after 5 minutes. A form posted without a token gets
    `missing-input-response`. A wrong secret answers 401 `invalid-input-secret`.
    `fields` is optional and turns on the written-content check (sales pitches, SEO and
@@ -67,9 +69,15 @@ the product name in one constant, and the plugin slug/prefix neutral enough to k
   forms, WooCommerce (login, registration, lost password; checkout off by default).
 - **Check the written message** (on by default) = send the form's fields for the content check.
 - **If Intastellar can't be reached:** let submissions through (default) / block them.
+- **Unsure messages** (verdict `review`): deliver them marked (default) / block them.
+  Marked means: comments go to the moderation queue (`pre_comment_approved` → 0) with a
+  note; form plugins get "[Unsure]" in the notification email's subject (CF7
+  `wpcf7_mail_components`, WPForms/Gravity Forms/Elementor notification filters; find each
+  in the plugin's source) and, where the plugin stores entries, a note on the entry. Login,
+  registration and lost password ignore `review` and go by `success`.
 - **Skip for logged-in users** (on by default for comments; never skips login itself).
 - **Recent checks:** the last 50 results in one option (time, which form, passed/blocked,
-  reason codes; **no form content, no IPs, no emails**), with human labels for the reason
+  reason codes, verdict; **no form content, no IPs, no emails**), with human labels for the reason
   codes, and a link to the Intastellar Shield dashboard
   (`https://www.intastellarconsents.com/shield/activity`) where owners can mark "This was
   spam" / "This wasn't spam" so the checks learn their site. Clear button.
@@ -124,7 +132,8 @@ Hook names change between versions: check each against the current version of th
   and their `_process_` / validation hooks). Checkout is opt-in (`woocommerce_review_order_before_submit`
   + `woocommerce_after_checkout_validation`); classic checkout only in this version, say
   clearly in the UI that the block checkout isn't covered yet.
-- Every integration: verify once per submission, use the same user-facing message
+- Every integration: verify once per submission, treat `review` as the "Unsure messages"
+  setting says, use the same user-facing message
   ("Your message couldn't be sent. Please try again."), translatable and filterable, log the
   result to Recent checks.
 
@@ -158,9 +167,12 @@ each protected form check:
 2. The same form posted with `curl` without a token is blocked with the friendly message.
 3. A message like "We make a travel catalogue and want to add your business for free. No
    commission. Reply yes." is blocked when the content check is on.
-4. With `intastellar_shield_verify_url` pointed at an unreachable URL, the submission passes
+4. A submission answered with `"verdict": "review"` (point `intastellar_shield_verify_url`
+   at a small local stub that returns one) is delivered with "[Unsure]" in the subject, a
+   comment lands in moderation, and with the setting on "block" both are rejected.
+5. With `intastellar_shield_verify_url` pointed at an unreachable URL, the submission passes
    (fail-open) and is blocked when fail-open is off.
-5. Login still works with the keys removed, and with the constant set.
+6. Login still works with the keys removed, and with the constant set.
 Also run the Plugin Check plugin (`plugin-check`) and PHPCS with the WordPress standard if
 available, and PHP 7.4 syntax compatibility (`php -l` under 7.4 if installed).
 

@@ -1252,6 +1252,8 @@ const sv = {
     "The event could not be saved.": "Händelsen kunde inte sparas.",
     "Type": "Typ",
     // Shield (spam protection)
+    "Unsure": "Osäker",
+    "The checks weren't sure. Sites set up for it deliver these marked for checking. Marking it teaches the checks the most.": "Kontrollerna var inte säkra. Webbplatser som är inställda för det levererar dessa märkta för granskning. Att markera den lär kontrollerna mest.",
     "Pointer jumped to the click": "Pekaren hoppade till klicket",
     "Perfectly straight mouse paths": "Helt raka musrörelser",
     "Every click in the exact centre": "Varje klick exakt i mitten",

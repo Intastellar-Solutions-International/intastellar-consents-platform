@@ -291,6 +291,20 @@ export const WIDGET_SCRIPT = `(function () {
       prepare();
     }
 
+    // When the server is unsure it answers with a harder challenge instead
+    // of a token; solving that one gets the token.
+    function redeem(payload, number, signals) {
+      return fetch(API + "/api/shield-solve", {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ payload: payload, number: number, signals: signals })
+      }).then(getJson).then(function (r) {
+        if (r.token || !r.challenge) return r;
+        return solve(r.challenge).then(function (n) { return redeem(r.challenge.payload, n, signals); });
+      });
+    }
+
     // One token per submission: each call solves (or reuses the prepared
     // solution), sends the submit-time signals and fills the hidden field.
     function execute() {
@@ -298,16 +312,7 @@ export const WIDGET_SCRIPT = `(function () {
       return fresh().then(function (s) {
         solved = null;
         stale = true;
-        return fetch(API + "/api/shield-solve", {
-          method: "POST",
-          credentials: "omit",
-          headers: { "Content-Type": "text/plain" },
-          body: JSON.stringify({
-            payload: s.payload,
-            number: s.number,
-            signals: { interactions: interactions, webdriver: navigator.webdriver === true, honeypot: parts.hp.value, b: behaviour() }
-          })
-        }).then(getJson);
+        return redeem(s.payload, s.number, { interactions: interactions, webdriver: navigator.webdriver === true, honeypot: parts.hp.value, b: behaviour() });
       }).then(function (r) {
         parts.field.value = r.token;
         emit(el, "inta-shield:token", { token: r.token });

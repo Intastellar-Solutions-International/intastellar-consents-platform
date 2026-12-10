@@ -13,11 +13,14 @@
  *
  * Same response shape as Cloudflare Turnstile / reCAPTCHA siteverify, so a
  * site moving over only changes the URL and field name:
- *   { success, challenge_ts, hostname, "error-codes": [...], score, reasons }
+ *   { success, challenge_ts, hostname, "error-codes": [...], score, reasons, verdict }
+ * `verdict` is "pass", "review" or "block" (verdictFor in _shield.js):
+ * "review" means unsure, for sites that deliver those marked for checking
+ * instead of dropping them. `success` alone works as before.
  * Each token can be verified once.
  */
 import { getPool } from "./_db.js";
-import { ensureShieldTables, siteBySecret, unsign, markUsed, logEvent, scoreReasons, PASS_SCORE, withShieldErrors } from "./_shield.js";
+import { ensureShieldTables, siteBySecret, unsign, markUsed, logEvent, scoreReasons, verdictFor, PASS_SCORE, withShieldErrors } from "./_shield.js";
 import { checkContent } from "./_shield-content.js";
 import { loadWeights, fingerprint, bands, matchMessage } from "./_shield-learn.js";
 
@@ -27,7 +30,7 @@ function parseFields(fields) {
 }
 
 function fail(res, status, codes, extra = {}) {
-    return res.status(status).json({ success: false, "error-codes": codes, ...extra });
+    return res.status(status).json({ success: false, verdict: "block", "error-codes": codes, ...extra });
 }
 
 async function handler(req, res) {
@@ -82,11 +85,12 @@ async function handler(req, res) {
     const scored = reasons.filter((r) => !content.reasons.includes(r) || r === "spam-content");
     const score = scoreReasons(scored, { weights, extra: content.penalty });
     const success = score >= PASS_SCORE;
+    const verdict = verdictFor(score, reasons);
     await logEvent(db, {
-        siteId: site.id, kind: "verify", success, score, reasons, hostname: token.h,
+        siteId: site.id, kind: "verify", success, verdict, score, reasons, hostname: token.h,
         features: [...content.features, ...(Array.isArray(token.o) ? token.o : [])], fpHashes: fp, fpBands: fp && bands(fp),
     });
-    return res.status(200).json({ success, ...base, score, reasons, "error-codes": success ? [] : ["low-score"] });
+    return res.status(200).json({ success, ...base, score, reasons, verdict, "error-codes": success ? [] : ["low-score"] });
 }
 
 export default withShieldErrors(handler, () => ({ success: false, "error-codes": ["internal-error"] }));
