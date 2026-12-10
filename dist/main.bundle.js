@@ -11219,7 +11219,7 @@ function Footer(_ref3) {
   }, /*#__PURE__*/React.createElement("p", {
     className: "footer-copyright"
   }, "\xA9 ", year, " Intastellar Solutions International. All rights reserved."), /*#__PURE__*/React.createElement("img", {
-    src: "https://www.intastellar-consents.com/assets/icons/intastellar-logo-black.svg",
+    src: "https://intastellar.eu/assets/logos/intastelllar-logo.svg",
     alt: "Intastellar Solutions International",
     className: "footer-logo footer-logo--on-dark"
   })));
@@ -11274,7 +11274,7 @@ function LPFooter() {
   }, "Contact Us"))), /*#__PURE__*/React.createElement("section", {
     className: "lp-footer__brand"
   }, /*#__PURE__*/React.createElement("img", {
-    src: "https://www.intastellar-consents.com/assets/icons/intastellar-logo-black.svg",
+    src: "https://intastellar.eu/assets/logos/intastelllar-logo.svg",
     alt: "Intastellar Solutions International",
     className: "lp-footer__logo"
   }), /*#__PURE__*/React.createElement("p", {

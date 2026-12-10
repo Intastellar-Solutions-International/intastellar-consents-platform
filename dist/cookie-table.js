@@ -1318,7 +1318,7 @@
         }
 
         html += '<a class="ics-ct-brand" href="https://intastellar.eu" target="_blank" rel="noopener noreferrer">'
-            + '<img src="https://www.intastellar-consents.com/assets/icons/intastellar-logo-black.svg" alt="Intastellar Solutions, International" loading="lazy">'
+            + '<img src="https://intastellar.eu/assets/logos/intastelllar-logo.svg" alt="Intastellar Solutions, International" loading="lazy">'
             + '</a>';
 
         html += '</div>';

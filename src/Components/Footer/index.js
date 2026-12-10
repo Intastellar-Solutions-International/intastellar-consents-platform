@@ -79,7 +79,7 @@ export default function Footer({ showTrust = true }) {
             <div className="footer-app-bottom">
                 <p className="footer-copyright">&copy; {year} Intastellar Solutions International. All rights reserved.</p>
                 <img
-                    src="https://www.intastellar-consents.com/assets/icons/intastellar-logo-black.svg"
+                    src="https://intastellar.eu/assets/logos/intastelllar-logo.svg"
                     alt="Intastellar Solutions International"
                     className="footer-logo footer-logo--on-dark"
                 />
@@ -145,7 +145,7 @@ export function LPFooter() {
                 </section>
                 <section className="lp-footer__brand">
                     <img
-                        src="https://www.intastellar-consents.com/assets/icons/intastellar-logo-black.svg"
+                        src="https://intastellar.eu/assets/logos/intastelllar-logo.svg"
                         alt="Intastellar Solutions International"
                         className="lp-footer__logo"
                     />
