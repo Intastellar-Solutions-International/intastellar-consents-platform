@@ -178,12 +178,12 @@
     white-space: nowrap;
 }
 
+/* In the panel's flow, not floating over it: the panel clips its overflow
+   (rounded corners), and in Shield nothing follows this row, so a floating
+   list was cut off at the panel's bottom edge. The panel grows instead. */
 .property-selector__org-list {
-    position: absolute;
-    top: calc(100% + 2px);
-    left: 12px;
-    right: 12px;
-    margin: 0;
+    position: static;
+    margin: var(--space-2) 0 0;
     padding: var(--space-1) 0;
     list-style: none;
     background: rgba(24, 24, 26, 0.98);
