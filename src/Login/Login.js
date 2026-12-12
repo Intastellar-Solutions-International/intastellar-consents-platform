@@ -495,10 +495,10 @@ export default function Login() {
 
             <footer className="int-login__footer">
                 <span>© {new Date().getFullYear()} Intastellar Solutions</span>
-                <a href="https://intastellar.eu/legal/privacy" target="_blank" rel="noopener noreferrer">{t.privacy}</a>
-                <a href="https://intastellar.eu/legal/terms" target="_blank" rel="noopener noreferrer">{t.terms}</a>
-                <a href="https://intastellar.eu/legal/imprint" target="_blank" rel="noopener noreferrer">{t.legalNotice}</a>
-                <a href="https://www.intastellarsolutions.com/contact" target="_blank" rel="noopener noreferrer">{t.contact}</a>
+                <a href="https://intastellar.eu/legal/privacy" target="_blank" rel="noopener">{t.privacy}</a>
+                <a href="https://intastellar.eu/legal/terms" target="_blank" rel="noopener">{t.terms}</a>
+                <a href="https://intastellar.eu/legal/imprint" target="_blank" rel="noopener">{t.legalNotice}</a>
+                <a href="https://intastellar.eu/contact" target="_blank" rel="noopener">{t.contact}</a>
             </footer>
         </main>
     );
