@@ -152,7 +152,11 @@ export function buildShieldLinks() {
     return [
         { name: "Overview", path: SHIELD_PATHS.overview },
         { name: "Activity", path: SHIELD_PATHS.activity },
+        { name: "Scores", path: SHIELD_PATHS.scores },
+        { name: "Allow & block", path: SHIELD_PATHS.rules },
+        { name: "Alerts", path: SHIELD_PATHS.alerts },
         { name: "Sites & keys", path: SHIELD_PATHS.sites },
+        { name: "Privacy", path: SHIELD_PATHS.privacy },
         { name: "Install", path: SHIELD_PATHS.install },
     ];
 }

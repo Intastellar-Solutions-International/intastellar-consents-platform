@@ -1,7 +1,9 @@
 /**
  * POST /api/shield-solve
  * Body (sent as text/plain JSON, so the browser skips the CORS preflight):
- *   { payload, number, signals: { interactions, webdriver, honeypot, b } }
+ *   { payload, number, action?, signals: { interactions, webdriver, honeypot, b } }
+ * `action` is the widget's data-action ("contact", "signup"), carried in the
+ * token so siteverify can report it and apply that form's pass mark.
  * `b` is the widget's behaviour counts (see behaviour() in _shield.js).
  *
  * Checks the proof of work, scores the submission and returns a single-use
@@ -18,6 +20,7 @@ import { clientIp, lookupNetwork } from "./_geoip.js";
 import {
     EXTRA_MAX, PASS_SCORE, ensureShieldTables, checkSolution, score, needsExtraWork, verdictFor, makeChallenge, makeToken, markUsed,
     ipHash, recentSolves, logEvent, setBrowserCors, requestHostname, hostAllowed, withShieldErrors,
+    cleanAction, loadRules, ruleReasons, scoreReasons, HARD_REASONS, ALLOW_REASONS,
 } from "./_shield.js";
 
 function parseBody(body) {
@@ -33,6 +36,16 @@ async function handler(req, res) {
     const body = parseBody(req.body);
     const { challenge, error } = checkSolution(body.payload, body.number);
     if (error) { setBrowserCors(req, res, null); return res.status(400).json({ error }); }
+    const action = cleanAction(body.action);
+
+    // Test site keys (TEST_SITE_KEYS): a token that always passes or always
+    // fails, without touching the database.
+    if (String(challenge.s).startsWith("test:")) {
+        setBrowserCors(req, res, null);
+        const pass = challenge.s === "test:pass";
+        const result = { score: pass ? 1 : 0, reasons: pass ? [] : ["test-key"], observed: [] };
+        return res.status(200).json({ token: makeToken({ siteId: challenge.s, hostname: requestHostname(req), t0: challenge.t0, result, action }) });
+    }
 
     const db = getPool();
     await ensureShieldTables(db);
@@ -48,7 +61,8 @@ async function handler(req, res) {
         return res.status(400).json({ error: "challenge-already-used" });
     }
 
-    const hash = ipHash(clientIp(req));
+    const ip = clientIp(req);
+    const hash = ipHash(ip);
     let result = challenge.x;
     if (!result) {
         const [solves, network] = await Promise.all([recentSolves(db, challenge.s, hash), lookupNetwork(req)]);
@@ -59,17 +73,26 @@ async function handler(req, res) {
             isHosting: network.isHosting,
             recentSolves: solves,
         });
-        if (needsExtraWork(result)) {
+        // The owner's IP rules: only the widget's own requests see the
+        // visitor's IP, so they're applied here and ride along in the token.
+        const ipRules = ruleReasons(await loadRules(db, challenge.s, ["ip"]), { ip });
+        if (ipRules.length) {
+            const reasons = [...result.reasons, ...ipRules];
+            const blocked = reasons.some((r) => HARD_REASONS.has(r));
+            const allowed = !blocked && reasons.some((r) => ALLOW_REASONS.has(r));
+            result = { ...result, reasons, score: allowed ? result.score : scoreReasons(reasons) };
+        }
+        if (needsExtraWork(result) && !result.reasons.some((r) => ALLOW_REASONS.has(r))) {
             return res.status(200).json({ challenge: makeChallenge({ siteId: challenge.s, hostname, max: EXTRA_MAX, t0: challenge.t0, result }) });
         }
     }
 
     const verdict = verdictFor(result.score, result.reasons);
     await logEvent(db, {
-        siteId: challenge.s, kind: "solve", success: result.score >= PASS_SCORE, verdict, score: result.score, reasons: result.reasons, hostname, ipHash: hash,
-        features: [...result.observed, ...(challenge.x ? ["pow:extra"] : [])],
+        siteId: challenge.s, kind: "solve", success: verdict !== "block" && (result.score >= PASS_SCORE || verdict === "pass"), verdict, score: result.score, reasons: result.reasons, hostname, ipHash: hash,
+        features: [...result.observed, ...(challenge.x ? ["pow:extra"] : [])], action,
     });
-    return res.status(200).json({ token: makeToken({ siteId: challenge.s, hostname, t0: challenge.t0, result }) });
+    return res.status(200).json({ token: makeToken({ siteId: challenge.s, hostname, t0: challenge.t0, result, action }) });
 }
 
 export default withShieldErrors(handler);

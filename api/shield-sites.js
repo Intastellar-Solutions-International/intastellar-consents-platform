@@ -1,7 +1,10 @@
 import { timingSafeEqual } from "crypto";
 import { getPool } from "./_db.js";
 import { requireMember, requireAccount } from "./_member-auth.js";
-import { ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors, BASE_PENALTY, SOFT_PENALTY } from "./_shield.js";
+import {
+    ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors, BASE_PENALTY, SOFT_PENALTY,
+    HARD_REASONS, PASS_SCORE, cleanPassScore, cleanAction, cleanRuleValue, RULE_LISTS, RULE_TYPES, MAX_RULES_PER_SITE,
+} from "./_shield.js";
 import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shield-learn.js";
 
 /**
@@ -16,6 +19,17 @@ import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shiel
  *      → { site, marks: { spam, notSpam }, signals: [{ feature, base, penalty, spam, notSpam }],
  *          observed: [{ feature, total, blocked, spam, notSpam }] (last 30 days), checked }
  *      what feedback has changed: the site's weights, or the whole network's without a site
+ * GET ?view=scores[&site=<id>][&action=<name>][&from=&to=]
+ *      → { bins: [{ b (score × 100), n, spam, notSpam }], hard, ruled, failed, threshold, actions: [{ action, n }] }
+ *      how scores spread, for the threshold preview (scored submissions only)
+ * GET ?view=rules&site=<id>  → { rules: [{ id, list, type, value, note, createdAt }] }
+ * GET ?view=health[&site=<id>][&from=&to=]
+ *      → { verifyMs: { p50, p95 }, verifies, tokens, expired, reused, missing, invalid }
+ * GET ?view=export (activity's filters) → text/csv, no personal data
+ * POST { action: "settings", id, passScore, actionScores: { name: score | null } } → { site }
+ * POST { action: "alerts", id, emails, spike, stopped } → { site }
+ * POST { action: "rule-add", id, list: allow|block, type: ip|email-domain|phrase, value, note? } → { rule }
+ * POST { action: "rule-remove", id, ruleId } → { ok }
  * POST { action: "feedback", eventId, label: "spam" | "not-spam" | null } → { id, spamAt, notSpamAt }
  * POST { action: "not-spam", eventId, undo? }   → { id, notSpamAt }   (blocked submissions only)
  * POST { action: "create", label, domains }     → { site, secretKey }
@@ -79,7 +93,7 @@ export function parseDomains(input) {
  * (organisation_id NULL, owner_email). `cond(n, alias)` is the SQL for it
  * with the value at $n.
  */
-function scopeFor(member) {
+export function scopeFor(member) {
     if (member.organisationId) {
         return { organisationId: member.organisationId, ownerKey: null, value: member.organisationId,
             cond: (n, a = "s") => `${a ? a + "." : ""}organisation_id = $${n}` };
@@ -148,7 +162,21 @@ const toSite = (r) => ({
     origin: String(r.owner_key || "").startsWith("portal:") ? "inta.dev" : "platform",
     createdAt: r.created_at,
     last30: { passed: r.passed || 0, blocked: r.blocked || 0, reasons: r.reasons || {} },
+    passScore: r.pass_score ?? null,
+    actionScores: r.action_scores || {},
+    // Alerts go to the site's creator until someone sets the list.
+    alertEmails: r.alert_emails ?? (r.owner_email ? [r.owner_email] : []),
+    alertSpike: r.alert_spike !== false,
+    alertStopped: r.alert_stopped !== false,
 });
+
+// What a plan's monthly checks are capped at; null while Shield has no
+// pricing. The Overview shows usage against it when set.
+export const SHIELD_MONTHLY_LIMIT = null;
+
+const HARD_LIST = [...HARD_REASONS].filter((r) => !r.startsWith("block-"));
+// Failures before scoring (no token, a bad or used one): no score to plot.
+const TOKEN_FAILURES = ["missing-input-response", "invalid-input-response", "timeout-or-duplicate", "token-expired", "token-reused"];
 
 async function listSites(db, scope) {
     const { rows } = await db.query(
@@ -186,7 +214,7 @@ export function dayRange(query, now = new Date()) {
 // Only verify events count as submissions: "solve" is the widget getting a
 // token, which may never reach the site's server (a person who gives up, or
 // a site whose backend doesn't check yet — that's what `tokens` shows).
-async function overview(db, scope, range, siteId) {
+export async function overview(db, scope, range, siteId) {
     const params = [scope.value, range.from, range.to];
     let siteFilter = "";
     if (siteId) { params.push(siteId); siteFilter = `AND s.id = $4`; }
@@ -234,8 +262,14 @@ async function overview(db, scope, range, siteId) {
     }));
     const passed = sites.reduce((n, s) => n + s.passed, 0);
     const blocked = sites.reduce((n, s) => n + s.blocked, 0);
+    // Plan usage: every check this calendar month (UTC), across the scope.
+    const { rows: [month] } = await db.query(
+        `SELECT COUNT(*)::int AS n FROM shield_events e JOIN shield_sites s ON s.id = e.site_id
+          WHERE ${scope.cond(1)} AND e.kind = 'verify' AND e.created_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+        [scope.value]);
     return {
         range,
+        usage: { month: new Date().toISOString().slice(0, 7), checks: month.n, limit: SHIELD_MONTHLY_LIMIT },
         totals: {
             checked: passed + blocked, passed, blocked,
             notSpam: sites.reduce((n, s) => n + s.notSpam, 0),
@@ -248,10 +282,13 @@ async function overview(db, scope, range, siteId) {
     };
 }
 
-async function activity(db, scope, query) {
+/** Activity's filters as SQL, shared by the table and the CSV export. */
+function activityFilter(scope, query) {
     const params = [scope.value];
     const where = [scope.cond(1), `e.kind = 'verify'`];
     if (validId(query.site)) { params.push(query.site); where.push(`s.id = $${params.length}`); }
+    if (query.action === "-") where.push(`e.action IS NULL`);
+    else if (cleanAction(query.action)) { params.push(cleanAction(query.action)); where.push(`e.action = $${params.length}`); }
     if (query.outcome === "passed") where.push(`e.success`);
     if (query.outcome === "blocked") where.push(`NOT e.success`);
     if (query.outcome === "review") where.push(`e.verdict = 'review'`);
@@ -262,19 +299,28 @@ async function activity(db, scope, query) {
         params.push(range.from, range.to);
         where.push(`(e.created_at AT TIME ZONE 'UTC')::date BETWEEN $${params.length - 1}::date AND $${params.length}::date`);
     }
+    return { params, sql: `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id WHERE ${where.join(" AND ")}` };
+}
+
+export async function activity(db, scope, query) {
+    const { params, sql } = activityFilter(scope, query);
     const offset = Math.max(0, Math.min(10_000, parseInt(query.offset, 10) || 0));
-    const sql = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id WHERE ${where.join(" AND ")}`;
-    const [rows, total] = await Promise.all([
-        db.query(`SELECT e.id, e.created_at, e.site_id, e.success, e.verdict, e.score, e.reasons, e.hostname, e.not_spam_at, e.spam_at,
+    const [rows, total, actions] = await Promise.all([
+        db.query(`SELECT e.id, e.created_at, e.site_id, e.success, e.verdict, e.score, e.reasons, e.hostname, e.not_spam_at, e.spam_at, e.action,
                          ARRAY(SELECT f FROM unnest(e.features) f WHERE f LIKE 'b:%') AS observed ${sql}
                   ORDER BY e.created_at DESC LIMIT ${ACTIVITY_LIMIT} OFFSET ${offset}`, params),
         db.query(`SELECT COUNT(*)::int AS n ${sql}`, params),
+        // Every form action this scope has seen lately, for the filter.
+        db.query(`SELECT DISTINCT e.action FROM shield_events e JOIN shield_sites s ON s.id = e.site_id
+                   WHERE ${scope.cond(1)} AND e.kind = 'verify' AND e.action IS NOT NULL
+                     AND e.created_at > NOW() - INTERVAL '90 days' ORDER BY 1`, [scope.value]),
     ]);
     return {
+        actions: actions.rows.map((r) => r.action),
         rows: rows.rows.map((r) => ({
             id: String(r.id), at: r.created_at, siteId: String(r.site_id), success: r.success, verdict: r.verdict,
             score: r.score, reasons: r.reasons, hostname: r.hostname, notSpamAt: r.not_spam_at, spamAt: r.spam_at,
-            observed: r.observed || [],
+            observed: r.observed || [], action: r.action || null,
         })),
         total: total.rows[0].n,
         limit: ACTIVITY_LIMIT,
@@ -284,6 +330,98 @@ async function activity(db, scope, query) {
 
 // Submissions from a developer's machine, by the page's hostname.
 const DEV_HOST_SQL = `COALESCE(e.hostname, '') ~* '^(localhost|127\\.[0-9.]+|\\[::1\\]|0\\.0\\.0\\.0)$|\\.(local|test|localhost)$'`;
+
+const EXPORT_LIMIT = 10_000;
+const csvCell = (v) => {
+    const s = v == null ? "" : String(v);
+    // Quote, and defuse spreadsheet formulas (a value starting with = + - @).
+    return `"${(/^[=+\-@]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`;
+};
+
+/**
+ * Activity as CSV: what was decided and why, never anything about the
+ * visitor (no IP hash, no message, no fingerprint).
+ */
+export async function exportCsv(db, scope, query) {
+    const { params, sql } = activityFilter(scope, query);
+    const { rows } = await db.query(
+        `SELECT e.created_at, COALESCE(s.label, s.domains[1]) AS site, e.action, e.success, e.verdict, e.score, e.reasons,
+                ARRAY(SELECT f FROM unnest(e.features) f WHERE f LIKE 'b:%') AS observed, e.hostname, e.spam_at, e.not_spam_at
+           ${sql} ORDER BY e.created_at DESC LIMIT ${EXPORT_LIMIT}`, params);
+    const head = ["time_utc", "site", "form_action", "result", "verdict", "score", "reasons", "being_tested", "page_host", "marked"];
+    const lines = rows.map((r) => [
+        new Date(r.created_at).toISOString(), r.site, r.action, r.success ? "passed" : "blocked", r.verdict, r.score,
+        (r.reasons || []).join(" "), (r.observed || []).join(" "), r.hostname,
+        r.spam_at ? "spam" : r.not_spam_at ? "not-spam" : "",
+    ].map(csvCell).join(","));
+    return [head.join(","), ...lines].join("\r\n") + "\r\n";
+}
+
+/**
+ * How scores spread, per 0.01: only submissions the score decided (no
+ * hard signal, no list rule, a valid token), which are the ones a
+ * different pass mark would change.
+ */
+export async function scores(db, scope, range, siteId, action) {
+    const params = [scope.value, range.from, range.to];
+    let filter = "";
+    if (siteId) { params.push(siteId); filter += ` AND s.id = $${params.length}`; }
+    if (action === "-") filter += ` AND e.action IS NULL`;
+    else if (action) { params.push(action); filter += ` AND e.action = $${params.length}`; }
+    const from = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id`;
+    const where = `WHERE ${scope.cond(1)} AND e.kind = 'verify' AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date ${filter}`;
+    const p = params.length;
+    const ruled = `EXISTS (SELECT 1 FROM unnest(e.reasons) r WHERE r LIKE 'allow-%' OR r LIKE 'block-%')`;
+    const [bins, counts, actions, site] = await Promise.all([
+        db.query(
+            `SELECT ROUND(e.score * 100)::int AS b, COUNT(*)::int AS n,
+                    COUNT(e.spam_at)::int AS spam, COUNT(e.not_spam_at)::int AS not_spam
+               ${from} ${where} AND e.score IS NOT NULL
+                AND NOT (e.reasons && $${p + 1}::text[]) AND NOT (e.reasons && $${p + 2}::text[]) AND NOT ${ruled}
+              GROUP BY 1 ORDER BY 1`, [...params, HARD_LIST, TOKEN_FAILURES]),
+        db.query(
+            `SELECT COUNT(*) FILTER (WHERE e.reasons && $${p + 1}::text[] AND NOT ${ruled})::int AS hard,
+                    COUNT(*) FILTER (WHERE ${ruled})::int AS ruled,
+                    COUNT(*) FILTER (WHERE e.reasons && $${p + 2}::text[])::int AS failed
+               ${from} ${where}`, [...params, HARD_LIST, TOKEN_FAILURES]),
+        db.query(
+            `SELECT e.action, COUNT(*)::int AS n ${from}
+              WHERE ${scope.cond(1)} AND e.kind = 'verify' AND e.action IS NOT NULL
+                AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date ${siteId ? `AND s.id = $4` : ""}
+              GROUP BY 1 ORDER BY 2 DESC`, siteId ? params.slice(0, 4) : params.slice(0, 3)),
+        siteId ? db.query(`SELECT pass_score, action_scores FROM shield_sites s WHERE s.id = $1`, [siteId]) : Promise.resolve({ rows: [] }),
+    ]);
+    const own = site.rows[0];
+    return {
+        bins: bins.rows.map((r) => ({ b: r.b, n: r.n, spam: r.spam, notSpam: r.not_spam })),
+        hard: counts.rows[0].hard, ruled: counts.rows[0].ruled, failed: counts.rows[0].failed,
+        threshold: own ? ((action && action !== "-" && own.action_scores?.[action]) ?? own.pass_score ?? PASS_SCORE) : PASS_SCORE,
+        actions: actions.rows.map((r) => ({ action: r.action, n: r.n })),
+    };
+}
+
+/** How the integration behaves: siteverify's speed, and tokens that expire, get reused or never arrive. */
+export async function health(db, scope, range, siteId) {
+    const params = [scope.value, range.from, range.to];
+    if (siteId) params.push(siteId);
+    const { rows: [r] } = await db.query(
+        `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY e.duration_ms) FILTER (WHERE e.kind = 'verify') AS p50,
+                percentile_cont(0.95) WITHIN GROUP (ORDER BY e.duration_ms) FILTER (WHERE e.kind = 'verify') AS p95,
+                COUNT(*) FILTER (WHERE e.kind = 'verify')::int AS verifies,
+                COUNT(*) FILTER (WHERE e.kind = 'solve')::int AS tokens,
+                COUNT(*) FILTER (WHERE e.kind = 'verify' AND ('token-expired' = ANY(e.reasons) OR 'timeout-or-duplicate' = ANY(e.reasons)))::int AS expired,
+                COUNT(*) FILTER (WHERE e.kind = 'verify' AND 'token-reused' = ANY(e.reasons))::int AS reused,
+                COUNT(*) FILTER (WHERE e.kind = 'verify' AND 'missing-input-response' = ANY(e.reasons))::int AS missing,
+                COUNT(*) FILTER (WHERE e.kind = 'verify' AND 'invalid-input-response' = ANY(e.reasons))::int AS invalid
+           FROM shield_events e JOIN shield_sites s ON s.id = e.site_id
+          WHERE ${scope.cond(1)} AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date
+                ${siteId ? "AND s.id = $4" : ""}`, params);
+    const ms = (v) => (v == null ? null : Math.round(Number(v)));
+    return {
+        verifyMs: { p50: ms(r.p50), p95: ms(r.p95) },
+        verifies: r.verifies, tokens: r.tokens, expired: r.expired, reused: r.reused, missing: r.missing, invalid: r.invalid,
+    };
+}
 
 // Content signals cost SOFT_PENALTY each at weight 1, like the browser ones.
 const basePenalty = (feature) => BASE_PENALTY[feature] ?? SOFT_PENALTY;
@@ -366,6 +504,26 @@ async function handler(req, res) {
             return res.status(200).json(await overview(db, scope, range, validId(q.site) ? q.site : null));
         }
         if (q.view === "activity") return res.status(200).json(await activity(db, scope, q));
+        if (q.view === "export") {
+            res.setHeader("Content-Type", "text/csv; charset=utf-8");
+            res.setHeader("Content-Disposition", `attachment; filename="shield-activity-${new Date().toISOString().slice(0, 10)}.csv"`);
+            return res.status(200).send(await exportCsv(db, scope, q));
+        }
+        if (q.view === "scores" || q.view === "health") {
+            const range = dayRange(q);
+            if (!range) return res.status(400).json({ error: "Invalid date range" });
+            const siteId = validId(q.site) ? q.site : null;
+            if (q.view === "health") return res.status(200).json(await health(db, scope, range, siteId));
+            return res.status(200).json(await scores(db, scope, range, siteId, q.action === "-" ? "-" : cleanAction(q.action)));
+        }
+        if (q.view === "rules") {
+            if (!validId(q.site)) return res.status(400).json({ error: "Missing site" });
+            const { rows } = await db.query(
+                `SELECT r.id, r.list, r.type, r.value, r.note, r.created_at FROM shield_rules r JOIN shield_sites s ON s.id = r.site_id
+                  WHERE r.site_id = $1 AND ${scope.cond(2)} AND s.revoked_at IS NULL ORDER BY r.list, r.type, r.created_at DESC`,
+                [q.site, scope.value]);
+            return res.status(200).json({ rules: rows.map((r) => ({ id: String(r.id), list: r.list, type: r.type, value: r.value, note: r.note, createdAt: r.created_at })) });
+        }
         if (q.view === "learning") {
             if (q.site && !validId(q.site)) return res.status(400).json({ error: "Invalid site" });
             if (q.site) {
@@ -474,6 +632,65 @@ async function handler(req, res) {
             [body.id, scope.value, cleanLabel(body.label), parsed.domains]
         );
         return rows[0] ? res.status(200).json({ site: toSite(rows[0]) }) : res.status(404).json({ error: "Site not found" });
+    }
+
+    // The site's pass mark and its per-form ones (Scores page).
+    if (body.action === "settings") {
+        const passScore = cleanPassScore(body.passScore);
+        if (passScore === undefined) return res.status(400).json({ error: "The pass mark is between 0.1 and 0.9." });
+        const actionScores = {};
+        for (const [name, value] of Object.entries(body.actionScores && typeof body.actionScores === "object" ? body.actionScores : {})) {
+            const action = cleanAction(name);
+            const v = cleanPassScore(value);
+            if (!action || v === undefined) return res.status(400).json({ error: `Invalid pass mark for "${name}".` });
+            if (v != null) actionScores[action] = v;
+        }
+        if (Object.keys(actionScores).length > 50) return res.status(400).json({ error: "At most 50 form actions per site." });
+        const { rows } = await db.query(
+            `UPDATE shield_sites SET pass_score = $3, action_scores = $4 WHERE ${own} RETURNING *`,
+            [body.id, scope.value, passScore, JSON.stringify(actionScores)]);
+        return rows[0] ? res.status(200).json({ site: toSite(rows[0]) }) : res.status(404).json({ error: "Site not found" });
+    }
+
+    if (body.action === "alerts") {
+        const list = (Array.isArray(body.emails) ? body.emails : String(body.emails || "").split(/[\s,;]+/))
+            .map((e) => String(e).trim().toLowerCase()).filter(Boolean);
+        const emails = [...new Set(list)];
+        if (emails.length > 10) return res.status(400).json({ error: "At most 10 email addresses." });
+        const bad = emails.find((e) => !EMAIL.test(e));
+        if (bad) return res.status(400).json({ error: `"${bad}" isn't an email address.` });
+        const { rows } = await db.query(
+            `UPDATE shield_sites SET alert_emails = $3, alert_spike = $4, alert_stopped = $5 WHERE ${own} RETURNING *`,
+            [body.id, scope.value, emails, body.spike !== false, body.stopped !== false]);
+        return rows[0] ? res.status(200).json({ site: toSite(rows[0]) }) : res.status(404).json({ error: "Site not found" });
+    }
+
+    if (body.action === "rule-add") {
+        if (!RULE_LISTS.includes(body.list) || !RULE_TYPES.includes(body.type)) return res.status(400).json({ error: "Choose allow or block, and a type." });
+        if (body.list === "allow" && body.type === "phrase") return res.status(400).json({ error: "Phrases can only be blocked." });
+        const parsed = cleanRuleValue(body.type, body.value);
+        if (parsed.error) return res.status(400).json({ error: parsed.error });
+        const { rows: [site] } = await db.query(
+            `SELECT (SELECT COUNT(*)::int FROM shield_rules r WHERE r.site_id = shield_sites.id) AS n FROM shield_sites WHERE ${own}`,
+            [body.id, scope.value]);
+        if (!site) return res.status(404).json({ error: "Site not found" });
+        if (site.n >= MAX_RULES_PER_SITE) return res.status(409).json({ error: `A site holds up to ${MAX_RULES_PER_SITE} rules.` });
+        const { rows } = await db.query(
+            `INSERT INTO shield_rules (site_id, list, type, value, note, created_by) VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (site_id, list, type, value) DO UPDATE SET note = EXCLUDED.note
+             RETURNING id, list, type, value, note, created_at`,
+            [body.id, body.list, body.type, parsed.value, String(body.note || "").trim().slice(0, 120) || null, email || scope.ownerKey]);
+        const r = rows[0];
+        return res.status(200).json({ rule: { id: String(r.id), list: r.list, type: r.type, value: r.value, note: r.note, createdAt: r.created_at } });
+    }
+
+    if (body.action === "rule-remove") {
+        if (!validId(body.ruleId)) return res.status(400).json({ error: "Missing rule id" });
+        const { rowCount } = await db.query(
+            `DELETE FROM shield_rules r USING shield_sites s
+              WHERE r.id = $3 AND r.site_id = s.id AND s.id = $1 AND ${scope.cond(2)}`,
+            [body.id, scope.value, body.ruleId]);
+        return rowCount ? res.status(200).json({ ok: true }) : res.status(404).json({ error: "Rule not found" });
     }
 
     if (body.action === "rotate") {

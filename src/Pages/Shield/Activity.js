@@ -6,10 +6,7 @@ import { formatDateTime, formatNumber } from "../../Functions/format.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
 import { Icon } from "../../Components/ui/icons.js";
-import { callShield, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
-
-// Matches api/_shield.js: PASS_SCORE and the unsure band around it.
-const PASS_SCORE = 0.5;
+import { callShield, downloadShield, passScoreFor, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
 
 function ResultBadge({ row }) {
     if (row.verdict === "review") {
@@ -26,6 +23,7 @@ const flaggedButPassed = (row) => row.success && row.verdict !== "review" && row
 
 /** What a submission was judged on, for deciding "this was spam" or not. */
 function SubmissionDetails({ row, site, actions }) {
+    const pass = passScoreFor(site, row.action);
     const item = (label, value) => (
         <div className="tw-grid tw-gap-0.5">
             <dt className="tw-text-xs tw-text-text-muted">{label}</dt>
@@ -42,12 +40,13 @@ function SubmissionDetails({ row, site, actions }) {
                 {item(t("Site"), siteName(site))}
                 {item(t("Result"), <ResultBadge row={row} />)}
                 {item(t("Score"), row.score == null ? "—" : (
-                    <span title={t("From 0 (certainly a bot) to 1. Passes at {pass} or above.", { pass: formatNumber(PASS_SCORE, { minimumFractionDigits: 2 }) })}>
+                    <span title={t("From 0 (certainly a bot) to 1. Passes at {pass} or above.", { pass: formatNumber(pass, { minimumFractionDigits: 2 }) })}>
                         {formatNumber(row.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        <span className="tw-text-text-muted tw-text-xs"> / 1 · {t("passes at {pass}", { pass: formatNumber(PASS_SCORE, { minimumFractionDigits: 2 }) })}</span>
+                        <span className="tw-text-text-muted tw-text-xs"> / 1 · {t("passes at {pass}", { pass: formatNumber(pass, { minimumFractionDigits: 2 }) })}</span>
                     </span>
                 ))}
                 {item(t("Sent from"), row.hostname || "—")}
+                {item(t("Form"), row.action ? <code>{row.action}</code> : "—")}
             </dl>
             <section>
                 <h3 className="tw-text-sm tw-font-semibold tw-text-text-primary tw-m-0 tw-mb-2">
@@ -94,6 +93,8 @@ export default function ShieldActivity() {
     const [scope] = useShieldScope();
     const [siteId, setSiteId] = useState("");
     const [outcome, setOutcome] = useState("");
+    const [action, setAction] = useState(""); // "" all, "-" without a name
+    const [exporting, setExporting] = useState(false);
     const [page, setPage] = useState(0);
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
@@ -143,7 +144,7 @@ export default function ShieldActivity() {
         return r.success ? spam : notSpam;
     }
 
-    useEffect(() => { setPage(0); }, [fromIso, toIso, siteId, outcome, scope]);
+    useEffect(() => { setPage(0); }, [fromIso, toIso, siteId, outcome, action, scope]);
     useEffect(() => { setSiteId(""); }, [scope]);
 
     useEffect(() => {
@@ -153,19 +154,44 @@ export default function ShieldActivity() {
         const query = { view: "activity", from: fromIso, to: toIso, offset: page * 50 };
         if (siteId) query.site = siteId;
         if (outcome) query.outcome = outcome;
+        if (action) query.action = action;
         callShield({ query })
             .then((d) => requireView(d, "rows"))
             .then((d) => { if (!cancelled) setData(d); })
             .catch((err) => { if (!cancelled) setError(errorMessage(err)); });
         return () => { cancelled = true; };
-    }, [fromIso, toIso, siteId, outcome, page, attempt, scope]);
+    }, [fromIso, toIso, siteId, outcome, action, page, attempt, scope]);
 
     const byId = new Map(sites.map((s) => [s.id, s]));
+
+    // The same filters as the table, up to 10,000 rows.
+    async function exportCsv() {
+        setExporting(true);
+        setMarkError(null);
+        try {
+            const query = { view: "export", from: fromIso, to: toIso };
+            if (siteId) query.site = siteId;
+            if (outcome) query.outcome = outcome;
+            if (action) query.action = action;
+            await downloadShield(query, `shield-activity-${fromIso}-${toIso}.csv`);
+        } catch (err) {
+            setMarkError(errorMessage(err));
+        } finally {
+            setExporting(false);
+        }
+    }
     const openRow = openId ? data?.rows.find((r) => r.id === openId) : null;
     const toolbar = (
         <span className="shield-toolbar">
             <ScopeSelect />
             {sites.length > 1 && <SiteSelect sites={sites} value={siteId} onChange={setSiteId} />}
+            {(data?.actions?.length > 0 || action) && (
+                <select className="settings-subpage__select" aria-label={t("Form")} value={action} onChange={(e) => setAction(e.target.value)}>
+                    <option value="">{t("All forms")}</option>
+                    {(data?.actions || []).map((a) => <option key={a} value={a}>{a}</option>)}
+                    <option value="-">{t("Without a form name")}</option>
+                </select>
+            )}
             <select className="settings-subpage__select" aria-label={t("Result")} value={outcome} onChange={(e) => setOutcome(e.target.value)}>
                 <option value="">{t("All results")}</option>
                 <option value="passed">{t("Passed")}</option>
@@ -182,6 +208,11 @@ export default function ShieldActivity() {
             <StickyPageTitle title={t("Activity")} titleLogo={SHIELD_SYMBOL} {...titleProps} toolbar={toolbar} />
             <div className="dashboard-content tw-pb-8">
                 {markError && <p role="alert" className="settings-subpage__status settings-subpage__status--error tw-mb-3">{markError}</p>}
+                <div className="tw-flex tw-justify-end tw-mb-3">
+                    <Button size="sm" icon="download" loading={exporting} disabled={!data?.total}
+                        title={t("Time, site, form, result, score and reasons. No IP addresses, messages or anything else about the visitor.")}
+                        onClick={exportCsv}>{t("Export CSV")}</Button>
+                </div>
                 <Card padding="none">
                     <Table
                         caption={t("Checked submissions")}
@@ -191,7 +222,15 @@ export default function ShieldActivity() {
                         rows={data?.rows || []}
                         columns={[
                             { key: "at", header: t("Time"), render: (r) => <span className="tw-whitespace-nowrap">{formatDateTime(r.at)}</span> },
-                            { key: "site", header: t("Site"), render: (r) => siteName(byId.get(r.siteId)) },
+                            {
+                                key: "site", header: t("Site"),
+                                render: (r) => (
+                                    <span className="tw-grid">
+                                        <span>{siteName(byId.get(r.siteId))}</span>
+                                        {r.action && <span className="tw-text-xs tw-text-text-muted">{r.action}</span>}
+                                    </span>
+                                ),
+                            },
                             { key: "result", header: t("Result"), render: (r) => <ResultBadge row={r} /> },
                             {
                                 key: "reasons", header: t("Reason"),

@@ -41,6 +41,10 @@ import ShieldOverview from "./Pages/Shield/Overview";
 import ShieldActivity from "./Pages/Shield/Activity";
 import ShieldSites from "./Pages/Shield/Sites";
 import ShieldInstall from "./Pages/Shield/Install";
+import ShieldScores from "./Pages/Shield/Scores";
+import ShieldRules from "./Pages/Shield/Rules";
+import ShieldAlerts from "./Pages/Shield/Alerts";
+import ShieldPrivacy from "./Pages/Shield/Privacy";
 import CreateUser from "./Pages/Settings/CreateUser";
 import AuthLogin from "./Login/AuthLogin";
 import Experiments from "./Pages/Experiments/Experiments";
@@ -900,6 +904,18 @@ export default function App() {
                                         </Route>
                                         <Route path="/shield/install" exact>
                                             <ErrorBoundary><ShieldInstall /></ErrorBoundary>
+                                        </Route>
+                                        <Route path="/shield/scores" exact>
+                                            <ErrorBoundary><ShieldScores /></ErrorBoundary>
+                                        </Route>
+                                        <Route path="/shield/rules" exact>
+                                            <ErrorBoundary><ShieldRules /></ErrorBoundary>
+                                        </Route>
+                                        <Route path="/shield/alerts" exact>
+                                            <ErrorBoundary><ShieldAlerts /></ErrorBoundary>
+                                        </Route>
+                                        <Route path="/shield/privacy" exact>
+                                            <ErrorBoundary><ShieldPrivacy /></ErrorBoundary>
                                         </Route>
                                         <Route path="/settings/team-insights">
                                             <ErrorBoundary>

@@ -16,6 +16,9 @@
 // the token in a hidden "inta-shield-response" field and submits the form.
 // For forms sent with fetch/XHR use data-mode="manual" and
 // `await IntaShield.execute(form)` to get a token.
+// data-action="contact" names the form: siteverify reports it as `action`,
+// the dashboard filters by it, and it can have its own pass mark.
+// Test site keys (shk_test_always_pass / shk_test_always_block) work on any page.
 export const WIDGET_SCRIPT = `(function () {
   "use strict";
   if (window.IntaShield) return;
@@ -298,7 +301,7 @@ export const WIDGET_SCRIPT = `(function () {
         method: "POST",
         credentials: "omit",
         headers: { "Content-Type": "text/plain" },
-        body: JSON.stringify({ payload: payload, number: number, signals: signals })
+        body: JSON.stringify({ payload: payload, number: number, signals: signals, action: el.getAttribute("data-action") || undefined })
       }).then(getJson).then(function (r) {
         if (r.token || !r.challenge) return r;
         return solve(r.challenge).then(function (n) { return redeem(r.challenge.payload, n, signals); });

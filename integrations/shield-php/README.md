@@ -77,6 +77,37 @@ A token works once and expires 5 minutes after the visitor submits the form. If 
 unreachable, `verify()` lets the submission through and adds `service-unavailable`. Pass
 `false` as the third argument to reject it instead.
 
+## Naming forms, thresholds and your own lists
+
+Give each form an action name, and the check reports it back:
+
+```html
+<div class="inta-shield" data-sitekey="shk_YOUR_SITE_KEY" data-action="contact"></div>
+```
+
+```php
+$check = IntaShield::verify(getenv('INTA_SHIELD_SECRET'));
+if (!$check['success'] || ($check['action'] ?? null) !== 'contact') { /* reject */ }
+```
+
+The response also has `threshold`, the pass mark used: by default 0.5. Change it for the
+site or per form under **Scores** in the dashboard. Allow and block lists (an office IP, a
+partner's email domain, a spam phrase) are under **Allow & block**. Email domains and phrases
+need the form's fields, which IntaShield.php sends by default.
+
+## Test keys
+
+For staging and automated tests. They work on any domain, need no account and never show up
+in the statistics. A real secret rejects tokens made with a test site key.
+
+| Key | Behaviour |
+| --- | --- |
+| `shk_test_always_pass` | Site key: every token passes |
+| `shk_test_always_block` | Site key: every token fails |
+| `shs_test_always_pass` | Secret: every check passes |
+| `shs_test_always_fail` | Secret: every check fails |
+| `shs_test_token_spent` | Secret: answers `timeout-or-duplicate` |
+
 ## Verifying without IntaShield.php (any language)
 
 Your server makes the same call that `IntaShield.php` makes:

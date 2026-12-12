@@ -14,6 +14,76 @@ import { callShield, canManageKeys, fillDays, reasonLabel, requireView, ScopeSel
 const blockRate = (passed, blocked) => (passed + blocked ? (blocked / (passed + blocked)) * 100 : null);
 
 /**
+ * How the integration behaves: siteverify's speed, and tokens that expire,
+ * get reused or never arrive at all.
+ */
+function HealthCard({ siteId, fromIso, toIso, attempt, scope }) {
+    const [data, setData] = useState(null);
+    const [error, setError] = useState(null);
+    useEffect(() => {
+        let cancelled = false;
+        setData(null);
+        setError(null);
+        callShield({ query: { view: "health", from: fromIso, to: toIso, ...(siteId ? { site: siteId } : {}) } })
+            .then((d) => requireView(d, "verifyMs"))
+            .then((d) => { if (!cancelled) setData(d); })
+            .catch((err) => { if (!cancelled) setError(errorMessage(err)); });
+        return () => { cancelled = true; };
+    }, [siteId, fromIso, toIso, attempt, scope]);
+
+    const ms = (v) => (v == null ? "—" : t("{n} ms", { n: formatNumber(v) }));
+    const share = (n) => (data?.verifies ? formatPercent((n / data.verifies) * 100) : "—");
+    const row = (label, value, hint, warn) => (
+        <div className="tw-flex tw-justify-between tw-gap-4 tw-py-2 tw-border-0 tw-border-b tw-border-solid tw-border-border-subtle">
+            <span className="tw-grid">
+                <span className="tw-text-text-primary">{label}</span>
+                {hint && <span className="tw-text-xs tw-text-text-muted">{hint}</span>}
+            </span>
+            <span className={`tw-tabular-nums tw-text-right ${warn ? "tw-text-warning" : "tw-text-text-primary"}`}>{value}</span>
+        </div>
+    );
+    const problems = data ? data.expired + data.reused : 0;
+    return (
+        <Card title={t("Widget health")} description={t("How the check on your server behaves in this period.")}>
+            {error ? <p role="alert" className="settings-subpage__status settings-subpage__status--error tw-m-0">{error}</p>
+                : !data ? <div style={{ height: 120 }} />
+                : !data.verifies && !data.tokens ? <EmptyState compact icon="clock" title={t("Nothing to measure yet")} message={t("It fills in once forms are sent and checked.")} />
+                : <div className="tw-text-sm">
+                    {row(t("Check response time"), `${ms(data.verifyMs.p50)} · ${t("95%: {v}", { v: ms(data.verifyMs.p95) })}`, t("Median, and what 95% of checks stay under"))}
+                    {row(t("Expired tokens"), `${formatNumber(data.expired)} (${share(data.expired)})`, t("Checked more than 5 minutes after the form was sent"), data.expired > 0)}
+                    {row(t("Reused tokens"), `${formatNumber(data.reused)} (${share(data.reused)})`, t("Checked a second time: a retry, or a copied token"), data.reused > 0)}
+                    {row(t("Sent without a token"), formatNumber(data.missing), t("Usually bots posting straight to your server"))}
+                    {row(t("Tokens handed out"), formatNumber(data.tokens), t("One per form sent through the widget"))}
+                    {problems > 0 && <p className="tw-text-xs tw-text-text-muted tw-mt-2 tw-mb-0">{t("Expired or reused tokens mostly mean the form is checked late or twice. Check right when the form arrives, once.")}</p>}
+                </div>}
+        </Card>
+    );
+}
+
+/** Checks this calendar month, against the plan's limit once there is one. */
+function UsageCard({ usage }) {
+    const pct = usage?.limit ? Math.min(100, (usage.checks / usage.limit) * 100) : null;
+    const month = usage ? formatDate(`${usage.month}-15T12:00:00Z`, { month: "long", year: "numeric" }) : "";
+    return (
+        <Card title={t("Usage")} description={usage ? t("Checks in {month}, across all sites here.", { month }) : undefined}>
+            {!usage ? <div style={{ height: 80 }} /> : (
+                <div className="tw-grid tw-gap-2">
+                    <p className="tw-m-0 tw-text-2xl tw-font-semibold tw-text-text-primary tw-tabular-nums">
+                        {usage.limit ? t("{n} of {limit}", { n: formatNumber(usage.checks), limit: formatNumber(usage.limit) }) : formatNumber(usage.checks)}
+                    </p>
+                    {pct != null ? (
+                        <span aria-hidden="true" className="tw-block tw-h-2 tw-rounded-full tw-bg-bg-sunken">
+                            <span className="tw-block tw-h-full tw-rounded-full" style={{ width: `${pct}%`, background: pct >= 90 ? "rgb(var(--c-warning))" : "rgb(var(--c-data-2))" }} />
+                        </span>
+                    ) : <p className="tw-m-0 tw-text-xs tw-text-text-muted">{t("No monthly limit.")}</p>}
+                    <p className="tw-m-0 tw-text-xs tw-text-text-muted">{t("Each check your server makes counts once. Test keys don't count.")}</p>
+                </div>
+            )}
+        </Card>
+    );
+}
+
+/**
  * What owners' spam / not-spam marks have changed: for a site its own
  * weights, for all sites what every site starts from.
  */
@@ -163,7 +233,7 @@ export default function ShieldOverview() {
     }, [fromIso, toIso, siteId, attempt, scope]);
 
     const title = (
-        <StickyPageTitle title={SHIELD_NAME} titleLogo={SHIELD_SYMBOL} {...titleProps}
+        <StickyPageTitle title={t("Overview")} titleLogo={SHIELD_SYMBOL} {...titleProps}
             toolbar={<span className="shield-toolbar">
                 <ScopeSelect />
                 {sites.length > 1 && <SiteSelect sites={sites} value={siteId} onChange={setSiteId} />}
@@ -258,6 +328,11 @@ export default function ShieldOverview() {
                     </div>
 
                     <LearnedCard siteId={siteId} scope={scope} attempt={attempt} />
+
+                    <div className="tw-grid tw-gap-4 xl:tw-grid-cols-[2fr_1fr] tw-mb-4">
+                        <HealthCard siteId={siteId} fromIso={fromIso} toIso={toIso} attempt={attempt} scope={scope} />
+                        <UsageCard usage={data?.usage} />
+                    </div>
 
                     <Card title={t("Sites")} padding="none">
                         <Table

@@ -42,7 +42,15 @@ export const SHIELD_NOT_SPAM_RETENTION_DAYS = 365;
 // Hard signals fail the submission outright; soft ones lower the score, so a
 // single soft signal (a VPN user, say) still passes and two don't.
 // spam-content and known-spam come from siteverify's content check.
-export const HARD_REASONS = new Set(["webdriver", "honeypot", "too-fast", "bot-ua", "spam-content", "known-spam"]);
+export const HARD_REASONS = new Set([
+    "webdriver", "honeypot", "too-fast", "bot-ua", "spam-content", "known-spam",
+    // The site owner's own block list (shield_rules).
+    "block-ip", "block-email-domain", "block-phrase",
+]);
+// The owner's allow list: passes whatever Shield's own checks said, unless a
+// block rule matched too (block wins).
+export const ALLOW_REASONS = new Set(["allow-ip", "allow-email-domain"]);
+export const isRuleReason = (r) => r.startsWith("allow-") || r.startsWith("block-");
 export const SOFT_PENALTY = 0.3;
 // What each soft signal costs before any feedback; owners' "spam" / "not
 // spam" marks move it per site (api/_shield-learn.js). mass-sent alone still
@@ -186,10 +194,131 @@ export function scoreReasons(reasons, { weights = null, extra = 0 } = {}) {
     return Math.max(0, Math.round((1 - penalty) * 100) / 100);
 }
 
-/** "pass", "review" (unsure) or "block". Hard reasons always block. */
-export function verdictFor(value, reasons = []) {
-    if (reasons.some(r => HARD_REASONS.has(r)) || value < REVIEW_SCORE) return "block";
-    return value >= SURE_SCORE ? "pass" : "review";
+/**
+ * "pass", "review" (unsure) or "block". Hard reasons always block. The
+ * unsure band sits around the site's pass mark (`pass`, default
+ * PASS_SCORE), as wide as REVIEW_SCORE–SURE_SCORE is around 0.5.
+ */
+export function verdictFor(value, reasons = [], pass = PASS_SCORE) {
+    if (reasons.some(r => HARD_REASONS.has(r))) return "block";
+    if (reasons.some(r => ALLOW_REASONS.has(r))) return "pass";
+    if (value < Math.max(0, pass - (PASS_SCORE - REVIEW_SCORE))) return "block";
+    return value >= Math.min(1, pass + (SURE_SCORE - PASS_SCORE)) ? "pass" : "review";
+}
+
+// ── Thresholds and form actions ──────────────────────────────────────────
+// A site can move its pass mark, and set its own per form action
+// (data-action="contact" on the widget). Scores are 0–1 in 0.01 steps.
+export const MIN_PASS_SCORE = 0.1;
+export const MAX_PASS_SCORE = 0.9;
+export function cleanPassScore(v) {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Math.round(Number(v) * 100) / 100;
+    return Number.isFinite(n) && n >= MIN_PASS_SCORE && n <= MAX_PASS_SCORE ? n : undefined;
+}
+
+/** "Contact-Form" → "contact-form"; null for anything that isn't a short name. */
+export function cleanAction(a) {
+    const s = String(a ?? "").trim().toLowerCase();
+    return /^[a-z0-9][a-z0-9_-]{0,31}$/.test(s) ? s : null;
+}
+
+/** The pass mark for one submission: the action's own, else the site's, else the default. */
+export function passScoreFor(site, action) {
+    const own = action && site?.action_scores ? site.action_scores[action] : null;
+    return own ?? site?.pass_score ?? PASS_SCORE;
+}
+
+// ── Test keys ────────────────────────────────────────────────────────────
+// Fixed, public keys for staging and automated tests, like Turnstile's.
+// They work on any hostname, need no account and are never logged, so they
+// stay out of every statistic. A real secret rejects a test token and a
+// test secret ignores the token, so they can't be mixed up in production.
+export const TEST_SITE_KEYS = { shk_test_always_pass: "pass", shk_test_always_block: "block" };
+export const TEST_SECRETS = { shs_test_always_pass: "pass", shs_test_always_fail: "fail", shs_test_token_spent: "spent" };
+export const testSiteMode = (key) => TEST_SITE_KEYS[String(key || "")] || null;
+export const testSecretMode = (key) => TEST_SECRETS[String(key || "")] || null;
+
+// ── Allow and block lists ────────────────────────────────────────────────
+export const RULE_LISTS = ["allow", "block"];
+export const RULE_TYPES = ["ip", "email-domain", "phrase"];
+export const MAX_RULES_PER_SITE = 200;
+
+function ipv4ToInt(ip) {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+    if (!m) return null;
+    const parts = m.slice(1).map(Number);
+    if (parts.some((p) => p > 255)) return null;
+    return ((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3];
+}
+
+/**
+ * A rule's value as stored, or { error }. IPs: one IPv4 or IPv6 address, or
+ * an IPv4 range ("203.0.113.0/24"). Email domains: "partner.com" (also
+ * covers subdomains). Phrases: 3–200 characters, matched case-insensitively.
+ */
+export function cleanRuleValue(type, raw) {
+    const v = String(raw ?? "").trim();
+    if (type === "ip") {
+        const [addr, bits] = v.split("/");
+        if (ipv4ToInt(addr) != null && (bits === undefined || (/^\d{1,2}$/.test(bits) && Number(bits) >= 8 && Number(bits) <= 32))) return { value: v };
+        if (bits === undefined && /^[0-9a-f:]{2,39}$/i.test(addr) && addr.includes(":")) return { value: addr.toLowerCase() };
+        return { error: "Enter an IP address, or an IPv4 range like 203.0.113.0/24." };
+    }
+    if (type === "email-domain") {
+        const d = v.toLowerCase().replace(/^.*@/, "").replace(/^\*\./, "");
+        return /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(d) ? { value: d } : { error: "Enter a domain like partner.com." };
+    }
+    if (type === "phrase") {
+        const p = v.replace(/\s+/g, " ");
+        return p.length >= 3 && p.length <= 200 ? { value: p } : { error: "A phrase is 3 to 200 characters." };
+    }
+    return { error: "Unknown rule type" };
+}
+
+export function ipMatches(ip, rule) {
+    if (!ip) return false;
+    const [addr, bits] = rule.split("/");
+    if (bits === undefined) return String(ip).toLowerCase() === addr.toLowerCase();
+    const a = ipv4ToInt(ip), b = ipv4ToInt(addr);
+    if (a == null || b == null) return false;
+    const mask = Number(bits) === 0 ? 0 : (~0 << (32 - Number(bits))) >>> 0;
+    return ((a & mask) >>> 0) === ((b & mask) >>> 0);
+}
+
+/** Email domains found anywhere in the form's values. */
+export function emailDomainsIn(fields) {
+    const out = new Set();
+    for (const v of Object.values(fields && typeof fields === "object" ? fields : {})) {
+        for (const m of String(v ?? "").matchAll(/[^\s@<>"',;]+@([a-z0-9.-]+\.[a-z]{2,63})/gi)) out.add(m[1].toLowerCase());
+    }
+    return [...out];
+}
+
+const domainCovers = (rule, domain) => domain === rule || domain.endsWith("." + rule);
+
+/**
+ * Reasons from the owner's rules. `ip` at solve time (the visitor's IP is
+ * only seen by the widget's requests), `fields` at siteverify.
+ */
+export function ruleReasons(rules, { ip = null, fields = null, text = "" } = {}) {
+    const reasons = new Set();
+    const domains = fields ? emailDomainsIn(fields) : [];
+    const lower = String(text || "").toLowerCase();
+    for (const r of rules || []) {
+        let hit = false;
+        if (r.type === "ip") hit = ipMatches(ip, r.value);
+        else if (r.type === "email-domain") hit = domains.some((d) => domainCovers(r.value, d));
+        else if (r.type === "phrase") hit = lower.includes(r.value.toLowerCase());
+        if (hit) reasons.add(`${r.list}-${r.type}`);
+    }
+    return [...reasons];
+}
+
+export async function loadRules(db, siteId, types) {
+    const { rows } = await db.query(
+        `SELECT list, type, value FROM shield_rules WHERE site_id = $1 AND type = ANY($2)`, [siteId, types]);
+    return rows;
 }
 
 /**
@@ -213,7 +342,7 @@ export function score(signals = {}, server = {}, weights = null) {
     return { score: value, reasons, pass: value >= PASS_SCORE, observed: behaviour(signals.b).map((c) => `b:${c}`) };
 }
 
-export function makeToken({ siteId, hostname, t0, result }) {
+export function makeToken({ siteId, hostname, t0, result, action = null }) {
     const iat = nowS();
     return sign({
         k: "t",
@@ -226,6 +355,7 @@ export function makeToken({ siteId, hostname, t0, result }) {
         sc: result.score,
         r: result.reasons,
         o: result.observed || [],
+        ...(action ? { a: action } : {}),
     });
 }
 
@@ -387,6 +517,31 @@ export async function ensureShieldTables(db) {
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_labelled ON shield_events (site_id) WHERE spam_at IS NOT NULL OR not_spam_at IS NOT NULL`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_site ON shield_events (site_id, created_at DESC)`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_events_ip ON shield_events (ip_hash, created_at DESC) WHERE ip_hash IS NOT NULL`);
+    // Per-site pass mark, and per form action ({ "contact": 0.6 }).
+    await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS pass_score REAL, ADD COLUMN IF NOT EXISTS action_scores JSONB NOT NULL DEFAULT '{}'`);
+    // Email alerts (api/cron-shield-alerts.js): who gets them, which, and when each last went out.
+    await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS alert_emails TEXT[],
+        ADD COLUMN IF NOT EXISTS alert_spike BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS alert_stopped BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS alert_spike_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS alert_stopped_at TIMESTAMPTZ`);
+    // The form's data-action, and how long siteverify took (widget health).
+    await db.query(`ALTER TABLE shield_events ADD COLUMN IF NOT EXISTS action TEXT, ADD COLUMN IF NOT EXISTS duration_ms INTEGER`);
+    // The owner's allow and block lists. Kept until removed (they're the
+    // owner's own entries, like an office IP), not part of event retention.
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS shield_rules (
+            id         BIGSERIAL PRIMARY KEY,
+            site_id    BIGINT NOT NULL,
+            list       TEXT NOT NULL,
+            type       TEXT NOT NULL,
+            value      TEXT NOT NULL,
+            note       TEXT,
+            created_by TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (site_id, list, type, value)
+        )
+    `);
     ready = true;
 }
 
@@ -402,7 +557,7 @@ export async function siteByKey(db, siteKey) {
 export async function siteBySecret(db, secretKey) {
     if (typeof secretKey !== "string" || !secretKey.startsWith("shs_")) return null;
     const { rows } = await db.query(
-        `SELECT id, domains, organisation_id, owner_key FROM shield_sites WHERE secret_hash = $1 AND revoked_at IS NULL`,
+        `SELECT id, domains, organisation_id, owner_key, pass_score, action_scores FROM shield_sites WHERE secret_hash = $1 AND revoked_at IS NULL`,
         [sha256Hex(secretKey)]
     );
     return rows[0] || null;
@@ -439,10 +594,11 @@ export async function markWidgetSeen(db, siteId) {
 
 export async function logEvent(db, e) {
     await db.query(
-        `INSERT INTO shield_events (site_id, kind, success, score, reasons, hostname, ip_hash, features, fp_hashes, fp_bands, verdict)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        `INSERT INTO shield_events (site_id, kind, success, score, reasons, hostname, ip_hash, features, fp_hashes, fp_bands, verdict, action, duration_ms)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [e.siteId, e.kind, e.success, e.score ?? null, e.reasons || [], e.hostname || null, e.ipHash || null,
-            e.features || [], e.fpHashes ?? null, e.fpBands ?? null, e.verdict ?? (e.success ? "pass" : "block")]
+            e.features || [], e.fpHashes ?? null, e.fpBands ?? null, e.verdict ?? (e.success ? "pass" : "block"),
+            e.action ?? null, e.durationMs ?? null]
     ).catch(err => console.error("[shield] logEvent:", err.message));
 }
 

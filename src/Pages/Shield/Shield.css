@@ -41,3 +41,46 @@
     .shield-activity-table tbody tr,
     .shield-row-chevron { transition: none; }
 }
+
+/* Scores: legend swatch, and the list of forms with their own mark. */
+.shield-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+}
+.shield-linklike {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-text-secondary);
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+}
+.shield-linklike:hover,
+.shield-linklike:focus-visible {
+    color: var(--color-text-primary);
+    text-decoration: underline;
+}
+
+/* Selects that size to their content in form rows. */
+.settings-subpage__select.shield-compact {
+    min-width: 0;
+    flex: none;
+}
+
+/* Privacy: the policy text, wrapped and readable. */
+.shield-policy {
+    margin: 0;
+    padding: var(--space-4);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-sunken);
+    color: var(--color-text-primary);
+    font: inherit;
+    font-size: var(--text-sm);
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

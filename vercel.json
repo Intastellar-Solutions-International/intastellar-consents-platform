@@ -30,6 +30,10 @@
   ],
   "crons": [
     {
+      "path": "/api/cron-shield-alerts",
+      "schedule": "15 * * * *"
+    },
+    {
       "path": "/api/cron-analytics-alerts",
       "schedule": "0 7 * * *"
     },

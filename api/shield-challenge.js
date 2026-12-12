@@ -10,13 +10,20 @@ import { clientIp } from "./_geoip.js";
 import {
     BASE_MAX, RAISED_MAX, RATE_LIMIT,
     ensureShieldTables, siteByKey, requestHostname, hostAllowed,
-    makeChallenge, markWidgetSeen, ipHash, recentSolves, setBrowserCors, withShieldErrors,
+    makeChallenge, markWidgetSeen, ipHash, recentSolves, setBrowserCors, withShieldErrors, testSiteMode,
 } from "./_shield.js";
 
 async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
     if (req.method === "OPTIONS") { setBrowserCors(req, res, null); return res.status(204).end(); }
     if (req.method !== "GET") return res.status(405).json({ error: "method-not-allowed" });
+
+    // Test site keys: any page, a tiny puzzle, nothing stored.
+    const test = testSiteMode(req.query.sitekey);
+    if (test) {
+        setBrowserCors(req, res, null);
+        return res.status(200).json(makeChallenge({ siteId: `test:${test}`, hostname: requestHostname(req), max: 1000, prev: req.query.prev }));
+    }
 
     const db = getPool();
     await ensureShieldTables(db);

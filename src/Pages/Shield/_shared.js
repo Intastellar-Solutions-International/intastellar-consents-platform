@@ -73,6 +73,29 @@ export async function callShield({ query, body } = {}) {
     return data;
 }
 
+/** Saves a GET view that answers with a file (the CSV export), with the same auth as callShield. */
+export async function downloadShield(query, filename) {
+    const headers = { ...API.shieldSites.headers };
+    if (getShieldScope() === "personal") delete headers.Organisation;
+    const response = await fetch(`${API.shieldSites.url}?${new URLSearchParams(query)}`, { headers });
+    if (!response.ok) {
+        let message = t("The download failed.");
+        try { message = (await response.json()).error || message; } catch { /* not JSON */ }
+        throw new Error(message);
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** The pass mark a site uses for a form action (api/_shield.js passScoreFor). */
+export const passScoreFor = (site, action) => (action && site?.actionScores?.[action]) ?? site?.passScore ?? 0.5;
+
 /**
  * A view's response, or an error when the API answered without it: an older
  * deployment ignores ?view= and returns the plain site list, which used to
@@ -89,6 +112,15 @@ export const REASONS = {
     "missing-input-response": "Sent without a token (bypassed the form)",
     "invalid-input-response": "Forged or foreign token",
     "timeout-or-duplicate": "Token reused or expired",
+    "token-expired": "Token expired before the check",
+    "token-reused": "Token already used",
+    "test-key": "Test key (always fails)",
+    // The owner's allow and block lists (Allow & block).
+    "allow-ip": "On your allow list: IP",
+    "allow-email-domain": "On your allow list: email domain",
+    "block-ip": "On your block list: IP",
+    "block-email-domain": "On your block list: email domain",
+    "block-phrase": "On your block list: phrase",
     "honeypot": "Filled in the hidden trap field",
     "webdriver": "Automated browser",
     "too-fast": "Sent within 2 seconds",
@@ -188,6 +220,29 @@ export function fillDays(rows, from, to) {
         out.push({ date, passed: r?.passed || 0, blocked: r?.blocked || 0 });
     }
     return out;
+}
+
+/**
+ * One site at a time, for per-site settings: the first site until one is
+ * picked, and again after the scope changes.
+ */
+export function useSitePick(sites) {
+    const [siteId, setSiteId] = useState("");
+    useEffect(() => {
+        if (!sites.length) { if (siteId) setSiteId(""); return; }
+        if (!sites.some((s) => s.id === siteId)) setSiteId(sites[0].id);
+    }, [sites, siteId]);
+    return [siteId, setSiteId, sites.find((s) => s.id === siteId) || null];
+}
+
+/** Like SiteSelect, without "All sites". Hidden with a single site. */
+export function SitePicker({ sites, value, onChange }) {
+    if (sites.length < 2) return null;
+    return (
+        <select className="settings-subpage__select" aria-label={t("Site")} value={value} onChange={(e) => onChange(e.target.value)}>
+            {sites.map((s) => <option key={s.id} value={s.id}>{siteName(s)}</option>)}
+        </select>
+    );
 }
 
 export function SiteSelect({ sites, value, onChange }) {

@@ -298,3 +298,89 @@ test("shield: inta.dev's portal key acts only for a named personal workspace", a
     }
     assert.strictEqual(portalMember(req({ "x-shield-owner": "user:1", organisation: "7" }), KEY).status, 400);
 });
+
+test("shield: the unsure band and the pass mark move together", () => {
+    assert.strictEqual(shield.verdictFor(0.5, []), "review");
+    assert.strictEqual(shield.verdictFor(0.7, []), "pass");
+    // At 0.6 the band is 0.45–0.75.
+    assert.strictEqual(shield.verdictFor(0.44, [], 0.6), "block");
+    assert.strictEqual(shield.verdictFor(0.6, [], 0.6), "review");
+    assert.strictEqual(shield.verdictFor(0.75, [], 0.6), "pass");
+    // Hard reasons block, an allow rule passes, block beats allow.
+    assert.strictEqual(shield.verdictFor(1, ["honeypot"], 0.6), "block");
+    assert.strictEqual(shield.verdictFor(0.1, ["no-interaction", "allow-ip"]), "pass");
+    assert.strictEqual(shield.verdictFor(1, ["allow-ip", "block-phrase"]), "block");
+});
+
+test("shield: pass marks per site and form action, within 0.1–0.9", () => {
+    const site = { pass_score: 0.6, action_scores: { signup: 0.8 } };
+    assert.strictEqual(shield.passScoreFor(site, "signup"), 0.8);
+    assert.strictEqual(shield.passScoreFor(site, "contact"), 0.6);
+    assert.strictEqual(shield.passScoreFor({ pass_score: null, action_scores: {} }, null), 0.5);
+    assert.strictEqual(shield.cleanPassScore(0.654), 0.65);
+    assert.strictEqual(shield.cleanPassScore(null), null);
+    assert.strictEqual(shield.cleanPassScore(0.95), undefined);
+    assert.strictEqual(shield.cleanAction(" Contact-Form "), "contact-form");
+    assert.strictEqual(shield.cleanAction("a b"), null);
+    assert.strictEqual(shield.cleanAction("x".repeat(33)), null);
+});
+
+test("shield: allow and block rules match IPs, email domains and phrases", () => {
+    assert.deepStrictEqual(shield.cleanRuleValue("ip", "203.0.113.0/24"), { value: "203.0.113.0/24" });
+    assert.ok(shield.cleanRuleValue("ip", "300.1.1.1").error);
+    assert.deepStrictEqual(shield.cleanRuleValue("email-domain", "Someone@Partner.com"), { value: "partner.com" });
+    assert.ok(shield.cleanRuleValue("phrase", "ab").error);
+    assert.ok(shield.ipMatches("203.0.113.200", "203.0.113.0/24"));
+    assert.ok(!shield.ipMatches("203.0.114.1", "203.0.113.0/24"));
+    assert.ok(shield.ipMatches("2001:db8::1", "2001:DB8::1"));
+    const rules = [
+        { list: "allow", type: "email-domain", value: "partner.com" },
+        { list: "block", type: "phrase", value: "Guest Post" },
+        { list: "allow", type: "ip", value: "198.51.100.7" },
+    ];
+    assert.deepStrictEqual(shield.ruleReasons(rules, { fields: { email: "anna@mail.partner.com" } }), ["allow-email-domain"]);
+    assert.deepStrictEqual(shield.ruleReasons(rules, { fields: { email: "anna@notpartner.com" } }), []);
+    assert.deepStrictEqual(shield.ruleReasons(rules, { text: "A guest post offer" }), ["block-phrase"]);
+    assert.deepStrictEqual(shield.ruleReasons(rules, { ip: "198.51.100.7" }), ["allow-ip"]);
+});
+
+test("shield: test keys answer without a database and carry the form action", async () => {
+    const res = () => { const r = { code: 0, body: null, headers: {} }; r.status = (c) => { r.code = c; return r; }; r.json = (b) => { r.body = b; return r; }; r.setHeader = (k, v) => { r.headers[k] = v; }; r.end = () => r; return r; };
+    const challenge = (await import("../api/shield-challenge.js")).default;
+    const solve = (await import("../api/shield-solve.js")).default;
+    const verify = (await import("../api/shield-siteverify.js")).default;
+    const headers = { origin: "https://staging.example.org" };
+
+    for (const [key, pass] of [["shk_test_always_pass", true], ["shk_test_always_block", false]]) {
+        const c = res();
+        await challenge({ method: "GET", query: { sitekey: key }, headers }, c);
+        assert.strictEqual(c.code, 200);
+        const s = res();
+        await solve({ method: "POST", headers, body: JSON.stringify({ payload: c.body.payload, number: bruteForce(c.body), action: "Signup" }) }, s);
+        const token = shield.unsign(s.body.token, "t");
+        assert.strictEqual(token.sc, pass ? 1 : 0);
+        assert.strictEqual(token.a, "signup");
+    }
+    const v = res();
+    await verify({ method: "POST", headers: {}, body: { secret: "shs_test_always_pass", response: "anything" } }, v);
+    assert.strictEqual(v.body.success, true);
+    await verify({ method: "POST", headers: {}, body: { secret: "shs_test_always_fail", response: "anything" } }, v);
+    assert.strictEqual(v.body.success, false);
+    await verify({ method: "POST", headers: {}, body: { secret: "shs_test_token_spent", response: "x" } }, v);
+    assert.deepStrictEqual(v.body["error-codes"], ["timeout-or-duplicate"]);
+});
+
+test("shield alerts: a stopped integration once per incident, a spike at most daily", async () => {
+    const { stoppedDue, spikeDue } = await import("../api/cron-shield-alerts.js");
+    const now = Date.parse("2026-12-12T12:00:00Z");
+    const before = { lastVerifiedAt: "2026-12-10T00:00:00Z", lastSolveAt: "2026-12-12T11:00:00Z" };
+    assert.ok(stoppedDue(before, now));
+    assert.ok(!stoppedDue({ ...before, alertedAt: "2026-12-12T11:30:00Z" }, now), "already said");
+    assert.ok(!stoppedDue({ ...before, lastSolveAt: "2026-12-12T11:55:00Z" }, now), "give the server 10 minutes");
+    assert.ok(!stoppedDue({ ...before, lastVerifiedAt: null }, now), "never checked: that's 'not set up', not 'stopped'");
+    assert.ok(!stoppedDue({ ...before, lastVerifiedAt: "2026-12-12T11:01:00Z" }, now));
+    assert.ok(spikeDue({ checked: 30, blocked: 20, baseChecked: 200, baseBlocked: 20 }, now));
+    assert.ok(!spikeDue({ checked: 30, blocked: 20, baseChecked: 200, baseBlocked: 100 }, now), "usual share");
+    assert.ok(!spikeDue({ checked: 12, blocked: 9, baseChecked: 0, baseBlocked: 0 }, now), "too few");
+    assert.ok(!spikeDue({ checked: 30, blocked: 20, baseChecked: 200, baseBlocked: 20, alertedAt: "2026-12-12T01:00:00Z" }, now));
+});

@@ -369,7 +369,11 @@ export function detectDashboardMode(pathname) {
 export const SHIELD_PATHS = {
     overview: "/shield",
     activity: "/shield/activity",
+    scores: "/shield/scores",
+    rules: "/shield/rules",
+    alerts: "/shield/alerts",
     sites: "/shield/sites",
+    privacy: "/shield/privacy",
     install: "/shield/install",
 };
 

@@ -4,7 +4,7 @@ import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Button, Card, Tabs, TabPanel } from "../../Components/ui/index.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t, tx } from "../../i18n/index.js";
-import { ScopeSelect, siteName, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
+import { CopyButton, ScopeSelect, siteName, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
 
 // The public script, on its own CDN host (middleware.js rewrites /shield there to
 // api/shield-widget). The widget calls the API on the same origin it loads from.
@@ -37,7 +37,8 @@ Content-Type: application/json
   "fields": { "name": "…", "email": "…", "message": "…" } }
 
 → { "success": true, "challenge_ts": "2026-12-08T09:30:00.000Z",
-    "hostname": "www.example.com", "score": 1, "reasons": [],
+    "hostname": "www.example.com", "action": "contact",
+    "score": 1, "threshold": 0.5, "verdict": "pass", "reasons": [],
     "error-codes": [] }`;
 
 const CURL_SNIPPET = `curl -X POST ${VERIFY_URL} \\
@@ -48,6 +49,17 @@ const JS_SNIPPET = `<div class="inta-shield" data-sitekey="shk_…" data-mode="m
 
 const token = await IntaShield.execute(form);   // also fills the hidden field
 await fetch('/contact.php', { method: 'POST', body: new FormData(form) });`;
+
+const ACTION_SNIPPET = `<div class="inta-shield" data-sitekey="shk_…" data-action="contact"></div>`;
+
+// Public test keys (TEST_SITE_KEYS / TEST_SECRETS in api/_shield.js).
+const TEST_KEYS = [
+    ["shk_test_always_pass", "Site key: every token passes"],
+    ["shk_test_always_block", "Site key: every token fails"],
+    ["shs_test_always_pass", "Secret: every check passes"],
+    ["shs_test_always_fail", "Secret: every check fails"],
+    ["shs_test_token_spent", "Secret: answers \"timeout-or-duplicate\""],
+];
 
 const ERROR_CODES = [
     ["missing-input-secret", "No secret key sent."],
@@ -127,6 +139,23 @@ export default function ShieldInstall() {
                 <div className="tw-grid tw-gap-4 lg:tw-grid-cols-2">
                     <Card title={t("Forms sent with JavaScript")} description={t("For forms submitted with fetch or XHR: the widget doesn't hook the submit, you ask for a token yourself. Each token works once.")}>
                         <Code>{JS_SNIPPET}</Code>
+                    </Card>
+                    <Card title={t("Name your forms")} description={t("Give each form an action name to filter by it in Activity and give it its own pass mark under Scores.")}>
+                        <div className="tw-grid tw-gap-2">
+                            <Code>{ACTION_SNIPPET}</Code>
+                            <p className="tw-m-0 tw-text-xs">{tx("Letters, digits, - and _, up to 32 characters. The check returns it as {action} and the mark it used as {threshold}; compare the action with the form you expected if you reuse one site key.", { action: <code>action</code>, threshold: <code>threshold</code> })}</p>
+                        </div>
+                    </Card>
+                    <Card title={t("Test keys")} description={t("For staging and automated tests: they work on any domain, need no account and never show up in your statistics. A real secret rejects test tokens.")}>
+                        <ul className="tw-m-0 tw-p-0 tw-list-none tw-grid tw-gap-2 tw-text-sm">
+                            {TEST_KEYS.map(([key, text]) => (
+                                <li key={key} className="tw-flex tw-flex-wrap tw-items-center tw-gap-2">
+                                    <code>{key}</code>
+                                    <CopyButton iconOnly label={t("Copy {key}", { key })} value={key} />
+                                    <span className="tw-text-xs tw-text-text-muted">{t(text)}</span>
+                                </li>
+                            ))}
+                        </ul>
                     </Card>
                     <Card title={t("Error codes")} description={t("In the error-codes field of the verify response.")}>
                         <ul className="tw-m-0 tw-pl-4 tw-grid tw-gap-1 tw-text-sm">
