@@ -6,7 +6,7 @@ import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t, tx } from "../../i18n/index.js";
 import { ScopeSelect, siteName, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
 
-// The public script, on its own CDN host (vercel.json rewrites /shield there to
+// The public script, on its own CDN host (middleware.js rewrites /shield there to
 // api/shield-widget). The widget calls the API on the same origin it loads from.
 const WIDGET_HOST = "shield.cdn.intastellar.eu";
 const WIDGET_URL = `https://${WIDGET_HOST}/shield`;

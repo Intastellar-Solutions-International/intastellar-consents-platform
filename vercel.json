@@ -26,7 +26,6 @@
     { "source": "/evidence-room/:token/view/:doc", "destination": "/api/evidence-room?token=:token&view=:doc" },
     { "source": "/evidence-room/:token/file/:doc", "destination": "/api/evidence-room?token=:token&file=:doc" },
     { "source": "/evidence-room/:token", "destination": "/api/evidence-room?token=:token" },
-    { "source": "/shield", "has": [{ "type": "host", "value": "shield.cdn.intastellar.eu" }], "destination": "/api/shield-widget" },
     { "source": "/((?!api/|sw\\.js$).*)", "destination": "/index.html" }
   ],
   "crons": [

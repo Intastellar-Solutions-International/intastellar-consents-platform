@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "./_harness.mjs";
-import { isPlatformHost, customHostTarget } from "../api/_known-hosts.js";
+import { isPlatformHost, customHostTarget, isShieldCdnHost, shieldCdnTarget } from "../api/_known-hosts.js";
 import { normalizeCustomDomain, dnsInstructions, domainState, attachDomain, checkCustomDomains } from "../api/_dsr-domains.js";
 import { emailLayout, emailFacts, INTASTELLAR_LOGO_ATTACHMENT } from "../api/_email-layout.js";
 
@@ -19,6 +19,16 @@ test("hosts: the dashboard's domains stay the dashboard, others go to the form",
 
 test("hosts: every domain on the Vercel project is listed", () => {
     for (const host of ["analytics.consentsmanagement.com", "consents.inta.dev", "dev.intastellarconsents.com", "www.intastellarconsents.com", "intastellarconsents.com", "consents.check.intastellarsolutions.com", "analytics.tst.intastellarsolutions.com", "analytics.prd.intastellarsolutions.com", "analytics.dev.intastellarsolutions.com"]) assert.ok(isPlatformHost(host), host);
+});
+
+test("hosts: the Shield CDN serves the widget at /shield and nothing else", () => {
+    assert.ok(isShieldCdnHost("Shield.CDN.intastellar.eu:443"));
+    assert.ok(isPlatformHost("shield.cdn.intastellar.eu"), "never a customer's request form");
+    assert.strictEqual(shieldCdnTarget("/shield"), "/api/shield-widget");
+    assert.strictEqual(shieldCdnTarget("/shield/", "?onload=go"), "/api/shield-widget?onload=go");
+    for (const path of ["/", "/login", "/shield/activity"]) assert.strictEqual(shieldCdnTarget(path), null, path);
+    const source = fs.readFileSync(new URL("../middleware.js", import.meta.url), "utf8");
+    assert.match(source, /isShieldCdnHost\(host\)[\s\S]*customHostTarget\(host/, "checked before the customer-domain fallback");
 });
 
 test("hosts: middleware skips the API, the form's own paths and files", () => {
