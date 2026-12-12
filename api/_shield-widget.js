@@ -1,7 +1,7 @@
 // Browser side of Shield, served by api/shield-widget.js. Plain ES2017, no
 // build step: it runs as-is on customer sites.
 //
-//   <script src="https://analytics.consentsmanagement.com/api/shield-widget" async defer></script>
+//   <script src="https://shield.cdn.intastellar.eu/shield" async defer></script>
 //   <form method="post">
 //     ...
 //     <div class="inta-shield" data-sitekey="shk_…"></div>
@@ -21,7 +21,7 @@ export const WIDGET_SCRIPT = `(function () {
   if (window.IntaShield) return;
 
   var script = document.currentScript;
-  var API = script && script.src ? new URL(script.src).origin : "https://analytics.consentsmanagement.com";
+  var API = script && script.src ? new URL(script.src).origin : "https://shield.cdn.intastellar.eu";
   var FIELD = "inta-shield-response";
   var HONEYPOT = "inta_shield_hp";
   var enc = new TextEncoder();
@@ -419,7 +419,7 @@ export const WIDGET_SCRIPT = `(function () {
     if (window.MutationObserver) {
       new MutationObserver(queueScan).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-sitekey"] });
     }
-    // <script src="…/shield-widget?onload=myFn"> calls myFn once the API exists.
+    // <script src="…/shield?onload=myFn"> calls myFn once the API exists.
     var onload = script && script.src ? new URL(script.src).searchParams.get("onload") : null;
     if (onload && typeof window[onload] === "function") window[onload]();
     emit(window, "inta-shield:ready", {});

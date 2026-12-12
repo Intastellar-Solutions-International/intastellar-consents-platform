@@ -523,7 +523,12 @@
 .infoHeader__toolbar {
     min-width: 0;
     display: flex;
-    justify-content: flex-end;
+}
+/* Pushed right with an auto margin, not justify-content: flex-end — with
+   flex-end, content wider than the column overflows to the left, on top of
+   the title (Shield's dropdowns covered its logo and name). */
+.infoHeader__toolbar > :first-child {
+    margin-left: auto;
 }
 
 .infoHeader--toolbar .sticky-title {

@@ -15,7 +15,7 @@ in an environment variable `INTA_SHIELD_SECRET`.
 ## 2. In the page with the form
 
 ```html
-<script src="https://analytics.consentsmanagement.com/api/shield-widget" async defer></script>
+<script src="https://shield.cdn.intastellar.eu/shield" async defer></script>
 
 <form method="post" action="/contact.php">
   <input name="email" type="email" required>
@@ -30,7 +30,7 @@ Intastellar Shield" badge (in the page's language, in the colour of the surround
 adds a hidden `inta-shield-response` field and a hidden honeypot field (`inta_shield_hp`) inside the
 `div`.
 
-If the site sends a Content-Security-Policy, allow `https://analytics.consentsmanagement.com` in
+If the site sends a Content-Security-Policy, allow `https://shield.cdn.intastellar.eu` in
 both `script-src` and `connect-src`.
 
 ## 3. In the PHP that handles the form

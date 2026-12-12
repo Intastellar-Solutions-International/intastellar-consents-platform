@@ -333,6 +333,9 @@ export async function ensureShieldTables(db) {
     // a user that inta.dev vouches for (GitHub sign-in included).
     await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS owner_key TEXT`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_shield_sites_owner_key ON shield_sites (owner_key) WHERE organisation_id IS NULL`);
+    // When a page last fetched a challenge: the widget is live there, even
+    // before anyone submits (Overview's "Ready, waiting for first submission").
+    await db.query(`ALTER TABLE shield_sites ADD COLUMN IF NOT EXISTS widget_seen_at TIMESTAMPTZ`);
     await db.query(`
         UPDATE shield_sites SET owner_key = 'account:' || lower(owner_email)
          WHERE organisation_id IS NULL AND owner_key IS NULL AND owner_email IS NOT NULL
@@ -423,6 +426,15 @@ export async function recentSolves(db, siteId, hash) {
         [siteId, hash, RATE_WINDOW_MIN]
     );
     return rows[0].n;
+}
+
+// Stamps the site as live; at most once an hour, so page views don't write every time.
+export async function markWidgetSeen(db, siteId) {
+    await db.query(
+        `UPDATE shield_sites SET widget_seen_at = NOW()
+          WHERE id = $1 AND (widget_seen_at IS NULL OR widget_seen_at < NOW() - INTERVAL '1 hour')`,
+        [siteId]
+    ).catch(err => console.error("[shield] markWidgetSeen:", err.message));
 }
 
 export async function logEvent(db, e) {

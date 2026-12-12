@@ -94,7 +94,7 @@ Requests that skip the widget (bots posting straight to the form URL) have no to
 
 ### Widget (HTML)
 ```html
-<script src="https://analytics.consentsmanagement.com/api/shield-widget" async defer></script>
+<script src="https://shield.cdn.intastellar.eu/shield" async defer></script>
 
 <form method="post" action="/contact.php">
   <input name="email" type="email" required>
@@ -139,7 +139,7 @@ Requests that skip the widget (bots posting straight to the form URL) have no to
 - If the widget can't reach Intastellar, the form is still submitted, without a token, so the
   server rejects it with its own message instead of the button doing nothing.
 - Needs HTTPS (or localhost): it uses the browser's Web Crypto API.
-- **Content-Security-Policy**: allow `https://analytics.consentsmanagement.com` in both
+- **Content-Security-Policy**: allow `https://shield.cdn.intastellar.eu` in both
   `script-src` and `connect-src`.
 
 JavaScript-submitted forms:
@@ -264,7 +264,7 @@ if (!$check['success']) {
 ### Migrating from reCAPTCHA / Turnstile
 | | reCAPTCHA v2/v3 | Turnstile | Intastellar Shield |
 |---|---|---|---|
-| Script | google.com/recaptcha/api.js | challenges.cloudflare.com/turnstile/v0/api.js | analytics.consentsmanagement.com/api/shield-widget |
+| Script | google.com/recaptcha/api.js | challenges.cloudflare.com/turnstile/v0/api.js | shield.cdn.intastellar.eu/shield |
 | Element | `div.g-recaptcha` | `div.cf-turnstile` | `div.inta-shield` |
 | Token field | `g-recaptcha-response` | `cf-turnstile-response` | `inta-shield-response` |
 | Verify URL | google.com/recaptcha/api/siteverify | challenges.cloudflare.com/turnstile/v0/siteverify | analytics.consentsmanagement.com/api/shield-siteverify |

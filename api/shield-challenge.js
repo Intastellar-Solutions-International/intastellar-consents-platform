@@ -10,7 +10,7 @@ import { clientIp } from "./_geoip.js";
 import {
     BASE_MAX, RAISED_MAX, RATE_LIMIT,
     ensureShieldTables, siteByKey, requestHostname, hostAllowed,
-    makeChallenge, ipHash, recentSolves, setBrowserCors, withShieldErrors,
+    makeChallenge, markWidgetSeen, ipHash, recentSolves, setBrowserCors, withShieldErrors,
 } from "./_shield.js";
 
 async function handler(req, res) {
@@ -27,7 +27,7 @@ async function handler(req, res) {
     const hostname = requestHostname(req);
     if (!hostAllowed(hostname, site.domains)) return res.status(403).json({ error: "hostname-not-allowed" });
 
-    const solves = await recentSolves(db, site.id, ipHash(clientIp(req)));
+    const [solves] = await Promise.all([recentSolves(db, site.id, ipHash(clientIp(req))), markWidgetSeen(db, site.id)]);
     const max = solves >= RATE_LIMIT ? RAISED_MAX : BASE_MAX;
     return res.status(200).json(makeChallenge({ siteId: site.id, hostname, max, prev: req.query.prev }));
 }

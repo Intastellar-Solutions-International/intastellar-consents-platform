@@ -1,5 +1,6 @@
 /**
  * GET /api/shield-widget — the Shield browser script (api/_shield-widget.js).
+ * Public URL: https://shield.cdn.intastellar.eu/shield (vercel.json rewrite on that host).
  */
 import { WIDGET_SCRIPT } from "./_shield-widget.js";
 

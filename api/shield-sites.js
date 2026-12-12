@@ -212,7 +212,13 @@ async function overview(db, scope, range, siteId) {
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.not_spam_at IS NOT NULL)::int AS not_spam,
                     COUNT(e.id) FILTER (WHERE e.kind = 'verify' AND e.spam_at IS NOT NULL)::int AS spam,
                     COUNT(e.id) FILTER (WHERE e.kind = 'solve')::int AS tokens,
-                    (SELECT MAX(v.created_at) FROM shield_events v WHERE v.site_id = s.id AND v.kind = 'verify') AS last_verified_at
+                    (SELECT MAX(v.created_at) FROM shield_events v WHERE v.site_id = s.id AND v.kind = 'verify') AS last_verified_at,
+                    -- A token handed to a likely person (passed or unsure), all time:
+                    -- with no verify after it, the server isn't checking. Bot
+                    -- solves don't count, a crawler alone shouldn't raise that.
+                    (SELECT MAX(v.created_at) FROM shield_events v WHERE v.site_id = s.id AND v.kind = 'solve'
+                        AND (v.success OR v.verdict = 'review')) AS last_solve_at,
+                    s.widget_seen_at
                FROM shield_sites s
                LEFT JOIN shield_events e ON e.site_id = s.id
                     AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date
@@ -224,6 +230,7 @@ async function overview(db, scope, range, siteId) {
         id: String(r.id), label: r.label, domains: r.domains,
         origin: String(r.owner_key || "").startsWith("portal:") ? "inta.dev" : "platform",
         passed: r.passed, blocked: r.blocked, notSpam: r.not_spam, spam: r.spam, tokens: r.tokens, lastVerifiedAt: r.last_verified_at,
+        lastSolveAt: r.last_solve_at, widgetSeenAt: r.widget_seen_at,
     }));
     const passed = sites.reduce((n, s) => n + s.passed, 0);
     const blocked = sites.reduce((n, s) => n + s.blocked, 0);
@@ -275,6 +282,9 @@ async function activity(db, scope, query) {
     };
 }
 
+// Submissions from a developer's machine, by the page's hostname.
+const DEV_HOST_SQL = `COALESCE(e.hostname, '') ~* '^(localhost|127\\.[0-9.]+|\\[::1\\]|0\\.0\\.0\\.0)$|\\.(local|test|localhost)$'`;
+
 // Content signals cost SOFT_PENALTY each at weight 1, like the browser ones.
 const basePenalty = (feature) => BASE_PENALTY[feature] ?? SOFT_PENALTY;
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -310,13 +320,18 @@ async function learning(db, scope, siteId) {
     const params = siteId ? [scope.value, siteId] : [scope.value];
     const from = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id`;
     const where = `WHERE ${scope.cond(1)} AND e.kind = 'verify' AND e.created_at > NOW() - INTERVAL '30 days' ${siteId ? "AND s.id = $2" : ""}`;
-    const [observed, checked] = await Promise.all([
+    // Local test sites (localhost, *.local, *.test) are left out: automated
+    // test tooling there clicks dead centre and types evenly, which says
+    // nothing about real visitors.
+    const real = `AND NOT ${DEV_HOST_SQL}`;
+    const [observed, checked, dev] = await Promise.all([
         db.query(
             `SELECT f AS feature, COUNT(*)::int AS total, COUNT(*) FILTER (WHERE NOT e.success)::int AS blocked,
                     COUNT(e.spam_at)::int AS spam, COUNT(e.not_spam_at)::int AS not_spam
-               ${from} CROSS JOIN LATERAL unnest(e.features) AS f ${where} AND f LIKE 'b:%'
+               ${from} CROSS JOIN LATERAL unnest(e.features) AS f ${where} ${real} AND f LIKE 'b:%'
               GROUP BY 1 ORDER BY 2 DESC`, params),
-        db.query(`SELECT COUNT(*)::int AS n ${from} ${where}`, params),
+        db.query(`SELECT COUNT(*)::int AS n ${from} ${where} ${real}`, params),
+        db.query(`SELECT COUNT(*)::int AS n ${from} ${where} AND ${DEV_HOST_SQL}`, params),
     ]);
     return {
         site: siteId || null,
@@ -324,6 +339,7 @@ async function learning(db, scope, siteId) {
         signals,
         observed: observed.rows.map((r) => ({ feature: r.feature, total: r.total, blocked: r.blocked, spam: r.spam, notSpam: r.not_spam })),
         checked: checked.rows[0].n,
+        devExcluded: dev.rows[0].n,
     };
 }
 

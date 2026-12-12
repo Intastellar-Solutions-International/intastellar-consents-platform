@@ -1,4 +1,6 @@
 const { useState, useEffect } = React;
+const Link = window.ReactRouterDOM.Link;
+const useHistory = window.ReactRouterDOM.useHistory;
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Badge, Card, EmptyState, ErrorState, KpiTile, Table } from "../../Components/ui/index.js";
 import { errorMessage } from "../../Functions/apiResult.js";
@@ -16,6 +18,7 @@ const blockRate = (passed, blocked) => (passed + blocked ? (blocked / (passed + 
  * weights, for all sites what every site starts from.
  */
 function LearnedCard({ siteId, scope, attempt }) {
+    const history = useHistory();
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     useEffect(() => {
@@ -40,7 +43,8 @@ function LearnedCard({ siteId, scope, attempt }) {
                 : !data ? <div style={{ height: 60 }} />
                 : !data.signals.length ? (
                     <EmptyState compact icon="trending-up" title={t("Nothing learned yet")}
-                        message={t("In Activity, mark blocked submissions that were real and passed ones that were spam. The checks adjust to this site from the first marks.")} />
+                        message={t("In Activity, mark blocked submissions that were real and passed ones that were spam. The checks adjust to this site from the first marks.")}
+                        action={{ label: t("Open Activity"), onClick: () => history.push("/shield/activity") }} />
                 ) : (
                     <>
                         {marks > 0 && (
@@ -74,6 +78,9 @@ function LearnedCard({ siteId, scope, attempt }) {
                     <h3 className="tw-text-sm tw-font-semibold tw-text-text-primary tw-m-0">{t("Being tested")}</h3>
                     <p className="tw-text-xs tw-mt-1 tw-mb-3">
                         {t("How visitors moved and typed. Recorded for the last 30 days but not counted yet: compare how often each shows up on spam and on real messages.")}
+                        {data.devExcluded > 0 && <> {data.devExcluded === 1
+                            ? t("1 submission from a local test site (localhost) is left out.")
+                            : t("{n} submissions from local test sites (localhost) are left out.", { n: formatNumber(data.devExcluded) })}</>}
                     </p>
                     <ul className="tw-m-0 tw-p-0 tw-list-none tw-grid tw-gap-x-6 tw-gap-y-3 md:tw-grid-cols-2">
                         {observed.map((x) => (
@@ -83,8 +90,10 @@ function LearnedCard({ siteId, scope, attempt }) {
                                     <span className="tw-tabular-nums">{formatPercent(data.checked ? (x.total / data.checked) * 100 : null)}</span>
                                 </span>
                                 <span className="tw-text-xs tw-text-text-muted">
-                                    {t("{n} submissions · {blocked} blocked · {spam} marked spam · {notSpam} marked not spam", {
-                                        n: formatNumber(x.total), blocked: formatNumber(x.blocked), spam: formatNumber(x.spam), notSpam: formatNumber(x.notSpam),
+                                    {x.total === 1 ? t("1 submission") : t("{n} submissions", { n: formatNumber(x.total) })}
+                                    {" · "}
+                                    {t("{blocked} blocked · {spam} marked spam · {notSpam} marked not spam", {
+                                        blocked: formatNumber(x.blocked), spam: formatNumber(x.spam), notSpam: formatNumber(x.notSpam),
                                     })}
                                 </span>
                             </li>
@@ -96,15 +105,39 @@ function LearnedCard({ siteId, scope, attempt }) {
     );
 }
 
+// A token is redeemed and checked within seconds; give the server this long
+// before saying it skipped the check.
+const VERIFY_GRACE_MS = 10 * 60 * 1000;
+
 /**
- * Whether a site's server actually checks tokens. Tokens issued but never
- * verified means the widget is on the page and the backend skips the check,
- * so spam still gets through.
+ * Whether a site is set up end to end, all time:
+ *   nothing recorded                         → Not installed yet
+ *   widget loaded, nobody submitted          → Ready, waiting for first submission
+ *   a person submitted, no check 10 min on   → Server isn't checking tokens
+ *   tokens are being checked                 → Checking
+ * Only submissions that passed or were unsure count as "a person
+ * submitted" (lastSolveAt): a bot alone shouldn't raise the warning.
  */
 function serverCheck(site) {
-    if (site.passed + site.blocked > 0) return { tone: "success", icon: "check-circle", label: t("Checking") };
-    if (site.tokens > 0) return { tone: "warning", icon: "alert-triangle", label: t("Server isn't checking tokens") };
-    return { tone: "neutral", icon: "minus-circle", label: t("No submissions yet") };
+    const solveAt = site.lastSolveAt ? Date.parse(site.lastSolveAt) : 0;
+    const verifyAt = site.lastVerifiedAt ? Date.parse(site.lastVerifiedAt) : 0;
+    if (solveAt > verifyAt && Date.now() - solveAt > VERIFY_GRACE_MS) {
+        return { tone: "warning", icon: "alert-triangle", label: t("Server isn't checking tokens"),
+            title: t("A form was sent with a token, but your server never checked it. Until it does, spam still gets through.") };
+    }
+    if (verifyAt) return { tone: "success", icon: "check-circle", label: t("Checking") };
+    if (site.widgetSeenAt || solveAt || site.tokens > 0) {
+        return { tone: "info", icon: "clock", label: t("Ready, waiting for first submission"),
+            title: t("The widget is live on the site. Nobody has sent the form yet.") };
+    }
+    return { tone: "neutral", icon: "minus-circle", label: t("Not installed yet"), install: true };
+}
+
+/** From the first day with submissions (at least a week), so a new setup isn't a month of empty bars. */
+function fromFirstData(days, minDays = 7) {
+    const first = days.findIndex((d) => d.passed + d.blocked > 0);
+    if (first <= 0) return days;
+    return days.slice(Math.min(first, Math.max(0, days.length - minDays)));
 }
 
 export default function ShieldOverview() {
@@ -131,7 +164,7 @@ export default function ShieldOverview() {
 
     const title = (
         <StickyPageTitle title={SHIELD_NAME} titleLogo={SHIELD_SYMBOL} {...titleProps}
-            toolbar={<span className="tw-inline-flex tw-gap-2">
+            toolbar={<span className="shield-toolbar">
                 <ScopeSelect />
                 {sites.length > 1 && <SiteSelect sites={sites} value={siteId} onChange={setSiteId} />}
             </span>} />
@@ -174,7 +207,8 @@ export default function ShieldOverview() {
 
     const totals = data?.totals;
     const loading = !data && !error;
-    const days = data ? fillDays(data.daily, data.range?.from || fromIso, data.range?.to || toIso) : [];
+    const allDays = data ? fillDays(data.daily, data.range?.from || fromIso, data.range?.to || toIso) : [];
+    const days = fromFirstData(allDays);
     const reasonTotal = (data?.reasons || []).reduce((n, r) => n + r.count, 0);
 
     return (
@@ -193,7 +227,8 @@ export default function ShieldOverview() {
                     </div>
 
                     <div className="tw-grid tw-gap-4 xl:tw-grid-cols-[2fr_1fr] tw-mb-4">
-                        <Card title={t("Submissions per day")}>
+                        <Card title={t("Submissions per day")}
+                            description={days.length < allDays.length ? t("From {date}, the first day with submissions.", { date: formatDate(`${days[0].date}T12:00:00Z`, { day: "numeric", month: "short" }) }) : undefined}>
                             {loading ? <div style={{ height: 250 }} /> : <DailyChart days={days} />}
                         </Card>
                         <Card title={t("Why submissions were blocked")} description={t("One submission can have several reasons.")}>
@@ -250,7 +285,12 @@ export default function ShieldOverview() {
                                     key: "check", header: t("Server check"),
                                     render: (s) => {
                                         const c = serverCheck(s);
-                                        return <Badge tone={c.tone} icon={c.icon}>{c.label}</Badge>;
+                                        return (
+                                            <span className="tw-inline-flex tw-items-center tw-gap-2 tw-whitespace-nowrap">
+                                                <Badge tone={c.tone} icon={c.icon} title={c.title}>{c.label}</Badge>
+                                                {c.install && <Link to="/shield/install" className="tw-text-xs">{t("Install")}</Link>}
+                                            </span>
+                                        );
                                     },
                                 },
                                 { key: "last", header: t("Last checked"), hideOnMobile: true, render: (s) => (s.lastVerifiedAt ? formatDate(s.lastVerifiedAt, { dateStyle: "medium", timeStyle: "short" }) : t("Never")) },

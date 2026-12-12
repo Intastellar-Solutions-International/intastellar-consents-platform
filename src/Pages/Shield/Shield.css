@@ -1,0 +1,43 @@
+/* Shield's filters in the sticky page header (StickyPageTitle toolbar):
+   compact, and when space runs out they scroll sideways inside their own
+   column instead of spilling over the logo and title. */
+.shield-toolbar {
+    display: flex;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.shield-toolbar > .settings-subpage__select {
+    flex: 0 1 auto;
+    min-width: 120px;
+    max-width: 220px;
+    height: 32px;
+    padding: 0 var(--space-2);
+    text-overflow: ellipsis;
+}
+
+/* Activity: each row opens its details, so it has to look clickable. */
+.shield-activity-table tbody tr {
+    transition: background-color 0.12s ease;
+}
+.shield-activity-table tbody tr:hover,
+.shield-activity-table tbody tr:focus-visible {
+    background-color: rgb(var(--c-white) / 0.06);
+}
+.shield-row-chevron {
+    display: inline-flex;
+    color: var(--color-text-muted);
+    transition: color 0.12s ease, transform 0.12s ease;
+}
+.shield-activity-table tbody tr:hover .shield-row-chevron,
+.shield-activity-table tbody tr:focus-visible .shield-row-chevron {
+    color: var(--color-text-primary);
+    transform: translateX(2px);
+}
+@media (prefers-reduced-motion: reduce) {
+    .shield-activity-table tbody tr,
+    .shield-row-chevron { transition: none; }
+}

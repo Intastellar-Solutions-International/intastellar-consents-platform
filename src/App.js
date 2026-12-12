@@ -341,6 +341,9 @@ export default function App() {
                                         pages that return a bare fragment (Benchmark, A/B testing)
                                         used to wrap to x = 0 underneath the fixed rail. */}
                                     <div className="main-content">
+                                    {/* The page's own flex row (pages size themselves with flex: 1),
+                                        so the footer below can't share a line with it. */}
+                                    <div className="main-page">
                                     {orgSetup === "none" ? <CreateFirstOrganisation /> : <Switch>
                                         <Route path="/:id/dashboard" exact>
                                             <div style={{ flex: "1" }}>
@@ -972,11 +975,15 @@ export default function App() {
                                         <Redirect to="/login" />
                                     </Switch>}
                                     </div>
+                                    {/* Inside the page column, so the sidebar (sticky in the
+                                        same row) runs to the bottom of the page instead of
+                                        being pushed up by the footer. Trust badges belong on
+                                        the login page; the new shell drops them from inner pages. */}
+                                    <ErrorBoundary>
+                                        <Footer showTrust={!newShell} />
+                                    </ErrorBoundary>
+                                    </div>
                                 </div>
-                                <ErrorBoundary>
-                                    {/* Trust badges belong on the login page; the new shell drops them from inner pages. */}
-                                    <Footer showTrust={!newShell} />
-                                </ErrorBoundary>
                             </DateRangeContext.Provider>
                             </DomainContext.Provider>
                             </WorkspaceContext.Provider>

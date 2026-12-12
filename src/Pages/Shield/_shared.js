@@ -12,6 +12,7 @@ export const SHIELD_SYMBOL = shieldSymbol;
 import { toIsoDate } from "../Analytics/_shared.js";
 import { t } from "../../i18n/index.js";
 import "../Settings/Style.css";
+import "./Shield.css";
 
 /**
  * Shield (spam protection, working name): shared bits for its pages.

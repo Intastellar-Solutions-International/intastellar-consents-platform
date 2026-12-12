@@ -14,6 +14,22 @@
     box-sizing: border-box;
 }
 
+/* The page column holds the page (.main-page, the row pages lay out in) and
+   the footer below it, so the sidebar beside the column reaches the bottom
+   of the page. Both take a full line: a page with flex: 1 1 0 would
+   otherwise share one line with the footer and shrink to nothing. */
+.main-page {
+    flex: 1 1 100%;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+}
+.main-content > .footer {
+    flex: 0 0 100%;
+    box-sizing: border-box;
+}
+
 /* The page title bar runs to the screen edge, through the gutter; its content
    stays lined up with the page below. */
 .main-content .infoHeader,

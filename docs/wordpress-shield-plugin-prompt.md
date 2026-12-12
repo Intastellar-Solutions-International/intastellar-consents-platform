@@ -23,7 +23,7 @@ the product name in one constant, and the plugin slug/prefix neutral enough to k
 
 ## How Shield works (what the plugin wraps)
 1. **Widget (browser):** the page loads
-   `<script src="https://analytics.consentsmanagement.com/api/shield-widget" async defer></script>`
+   `<script src="https://shield.cdn.intastellar.eu/shield" async defer></script>`
    and each protected form contains `<div class="inta-shield" data-sitekey="shk_…"></div>`.
    The widget solves a small proof-of-work task in the background, and on submit puts a
    single-use token in a hidden field `inta-shield-response` (it also adds a honeypot field
@@ -147,7 +147,8 @@ Hook names change between versions: check each against the current version of th
 - `readme.txt` in wordpress.org format: description, install steps, FAQ (Do visitors see a
   puzzle? Is it free? Can I hide the badge? (No.) What if Intastellar is down? What doesn't
   it stop? (People paid to fill in forms by hand.)), and the required **"External services"**
-  section: what is sent to `analytics.consentsmanagement.com` and when, with links to
+  section: what is sent and when — from the browser to `shield.cdn.intastellar.eu` (script,
+  challenge, solve) and from the server to `analytics.consentsmanagement.com` (siteverify) — with links to
   Intastellar's terms and privacy policy (find them on `https://www.intastellar.eu`; ask if
   unsure). No invented numbers or testimonials.
 - `uninstall.php` deletes the plugin's options (not the keys in wp-config).

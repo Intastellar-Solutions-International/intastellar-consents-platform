@@ -100,7 +100,7 @@ Rules worth repeating in the UI:
 - "Add a site": name + domains → create → show both keys once with copy buttons, plus the
   install snippet with the new site key filled in:
   ```html
-  <script src="https://analytics.consentsmanagement.com/api/shield-widget" async defer></script>
+  <script src="https://shield.cdn.intastellar.eu/shield" async defer></script>
   <div class="inta-shield" data-sitekey="shk_…"></div>
   ```
   and link to the Shield docs on inta.dev (`/docs/shield/v1/getting-started`) if they exist.

@@ -89,7 +89,7 @@ secondary goal is reading the docs.
    Don't promise accuracy numbers or that it "gets smarter every day"; say what it does.
 6. **Install in two steps:** real code.
    ```html
-   <script src="https://analytics.consentsmanagement.com/api/shield-widget" async defer></script>
+   <script src="https://shield.cdn.intastellar.eu/shield" async defer></script>
    <form method="post" action="/contact.php">
      …
      <div class="inta-shield" data-sitekey="shk_YOUR_SITE_KEY"></div>

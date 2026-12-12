@@ -6,7 +6,10 @@ import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t, tx } from "../../i18n/index.js";
 import { ScopeSelect, siteName, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
 
-const WIDGET_URL = "https://analytics.consentsmanagement.com/api/shield-widget";
+// The public script, on its own CDN host (vercel.json rewrites /shield there to
+// api/shield-widget). The widget calls the API on the same origin it loads from.
+const WIDGET_HOST = "shield.cdn.intastellar.eu";
+const WIDGET_URL = `https://${WIDGET_HOST}/shield`;
 const VERIFY_URL = "https://analytics.consentsmanagement.com/api/shield-siteverify";
 
 const formSnippet = (siteKey) => `<script src="${WIDGET_URL}" async defer></script>
@@ -65,7 +68,7 @@ export function InstallSteps({ siteKey }) {
             <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
                 <span className="tw-font-semibold tw-text-text-primary">{t("1. In the page with the form")}</span>
                 <Code>{formSnippet(siteKey)}</Code>
-                <p className="tw-m-0 tw-text-xs">{t("Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow analytics.consentsmanagement.com in script-src and connect-src.")}</p>
+                <p className="tw-m-0 tw-text-xs">{t("Visitors see no puzzle, only a small \"Protected by Intastellar Shield\" badge where you place the div. If the site sends a Content-Security-Policy, allow {host} in script-src and connect-src.", { host: WIDGET_HOST })}</p>
             </div>
             <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
                 <span className="tw-font-semibold tw-text-text-primary">{t("2. On your server, before you accept the submission")}</span>
