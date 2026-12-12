@@ -185,6 +185,9 @@ export const TRACKERS = [
     // analytics subdomain is classified as "analytics" rather than "cmp".
     { domains: ["analytics.consentsmanagement.com", "analytics.intastellarconsents.com", "analytics.intastellar-consents.com"], service: "Intastellar Analytics", category: "analytics" },
     // Own CMP infrastructure — not a third-party transfer
+    // Intastellar Shield (form spam protection, no cookies). Before Intastellar
+    // Consents: its "cdn.intastellar.eu" would otherwise claim this subdomain.
+    { domains: ["shield.cdn.intastellar.eu"], service: "Intastellar Shield", category: "security" },
     { domains: ["cdn.intastellar.eu", "consents.cdn.intastellarsolutions.com", "intastellarsolutions.com", "consentsmanagement.com", "www.consentsmanagement.com", "intastellar-consents.com", "www.intastellar-consents.com", "intastellarconsents.com", "www.intastellarconsents.com"], service: "Intastellar Consents", category: "cmp" },
 ];
 
@@ -253,6 +256,7 @@ export const DATA_COUNTRIES = {
     "Intastellar Analytics": "DK",
     "Seora": "DK",
     "Intastellar Consents": "DK",
+    "Intastellar Shield": "DK",
 };
 
 export const DATA_REGIONS = {
@@ -336,6 +340,7 @@ export const DATA_REGIONS = {
     "Intastellar Analytics": "eu",
     "Seora": "eu",
     "Intastellar Consents": "eu",
+    "Intastellar Shield": "eu",
 };
 
 // ── Per-vendor enrichment metadata ────────────────────────────────────────────
@@ -489,6 +494,7 @@ export const VENDOR_META = {
     "CookieHub":          { description: "Cookie consent and compliance management tool", privacyUrl: "https://cookiehub.com/privacy", legalBasis: "legal_obligation", transferMechanism: "EEA" },
     "Intastellar Analytics": { description: "Privacy-preserving first-party web analytics by Intastellar — event tracking, session analysis, and conversion reporting processed in the EU", privacyUrl: "https://intastellar.eu/legal/privacy", legalBasis: "legitimate_interest", transferMechanism: "EEA" },
     "Intastellar Consents": { description: "Consent management platform by Intastellar Solutions", privacyUrl: "https://intastellar.eu/legal/privacy", legalBasis: "legal_obligation", transferMechanism: "EEA" },
+    "Intastellar Shield":   { description: "Spam and bot protection for website forms by Intastellar Solutions — no cookies, no stored messages", privacyUrl: "https://intastellar.eu/legal/privacy", legalBasis: "legitimate_interest", transferMechanism: "EEA" },
     "OpenAI":               { description: "AI platform operator; sets a first-party conversion identity cookie and a consent-preference cookie for its advertising pixel integration", privacyUrl: "https://openai.com/policies/privacy-policy", legalBasis: "consent", transferMechanism: "Standard Contractual Clauses" },
 };
 
@@ -507,7 +513,7 @@ for (const [name, company] of Object.entries(SAME_COMPANY)) {
     VENDOR_META[name] = { privacyUrl, transferMechanism, ...VENDOR_META[name] };
 }
 
-export const CATEGORY_ORDER = { advertising: 0, fingerprinting: 1, analytics: 2, social: 3, functional: 4, cdn: 5, "third-party": 6 };
+export const CATEGORY_ORDER = { advertising: 0, fingerprinting: 1, analytics: 2, social: 3, functional: 4, security: 5, cdn: 6, "third-party": 7 };
 
 export const BANNER_CATEGORY = {
     advertising:    "marketing",
@@ -517,6 +523,9 @@ export const BANNER_CATEGORY = {
     functional:     "functional",
     cdn:            "functional",
     cmp:            "necessary",
+    // Bot and spam protection (Intastellar Shield): the banner's own
+    // "security" group, like Cloudflare's and reCAPTCHA's cookies.
+    security:       "security",
     "third-party":  "functional",
 };
 
@@ -1530,7 +1539,11 @@ function withCatalogueFacts(t) {
 }
 
 export function reclassifyStoredTransfer(t) {
-    if (!t?.host || (t.category && t.category !== "third-party")) return withCatalogueFacts(t);
+    if (!t?.host) return withCatalogueFacts(t);
+    // A host that was filed under Intastellar Consents but has its own entry
+    // now (shield.cdn.intastellar.eu → Intastellar Shield) is corrected too.
+    const narrower = t.service === "Intastellar Consents" && classifyHost(t.host)?.service !== "Intastellar Consents";
+    if (t.category && t.category !== "third-party" && !narrower) return withCatalogueFacts(t);
     const match = classifyHost(t.host);
     if (!match) return withCatalogueFacts(t);
     const meta = VENDOR_META[match.service] || {};

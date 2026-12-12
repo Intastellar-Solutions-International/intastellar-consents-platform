@@ -43,6 +43,7 @@ const CATEGORY_META = {
     social:         { label: "Social",         risk: "medium", icon: "share",        color: "#8264c8" },
     functional:     { label: "Functional",     risk: "low",    icon: "sliders",      color: "#50a878" },
     cdn:            { label: "CDN / Fonts",    risk: "low",    icon: "server",       color: "#787878" },
+    security:       { label: "Security",       risk: "low",    icon: "shield-ban",   color: "#3bb5ac" },
     cmp:            { label: "CMP",            risk: "none",   icon: "shield-check", color: "#50a878" },
     "third-party":  { label: "Third-party",    risk: "medium", icon: "link",         color: "#909090" },
 };
@@ -76,7 +77,7 @@ const CONSENT_STEP_NOTE = {
 };
 
 const RISK_ORDER = { high: 0, medium: 1, low: 2, none: 3 };
-const CAT_ORDER  = { fingerprinting: 0, advertising: 1, analytics: 2, social: 3, functional: 4, cdn: 5, cmp: 6, "third-party": 7 };
+const CAT_ORDER  = { fingerprinting: 0, advertising: 1, analytics: 2, social: 3, functional: 4, security: 5, cdn: 6, cmp: 7, "third-party": 8 };
 
 function formatCookieDuration(expiresUnixSec, scannedAtIso) {
     const baseSec = scannedAtIso

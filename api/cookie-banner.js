@@ -75,6 +75,7 @@ const BANNER_CATEGORY = {
     functional:     "functional",
     cdn:            "functional",
     cmp:            "necessary",
+    security:       "security",
     "third-party":  "functional",
 };
 

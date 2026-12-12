@@ -9,7 +9,7 @@
  */
 const CATEGORY_RISK = {
     fingerprinting: { risk: "high" }, advertising: { risk: "high" }, analytics: { risk: "medium" }, social: { risk: "medium" },
-    functional: { risk: "low" }, cdn: { risk: "low" }, cmp: { risk: "none" }, "third-party": { risk: "medium" },
+    functional: { risk: "low" }, security: { risk: "low" }, cdn: { risk: "low" }, cmp: { risk: "none" }, "third-party": { risk: "medium" },
 };
 // Advertising here is the same group the PDF reports use. CMPs, fonts, CDNs and
 // functional services can load early without being a consent issue in the same way.

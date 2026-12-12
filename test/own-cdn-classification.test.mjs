@@ -27,3 +27,18 @@ test("stored classifications that were already known, and unknown hosts, are lef
     const unknown = { host: "x.unknown-vendor.net", category: "third-party" };
     assert.equal(reclassifyStoredTransfer(unknown), unknown);
 });
+
+test("shield.cdn.intastellar.eu is Intastellar Shield (security, EU), not Consents", async () => {
+    assert.deepEqual(classifyHost("shield.cdn.intastellar.eu"), { service: "Intastellar Shield", category: "security", dataRegion: "eu", dataCountry: "DK" });
+    const { isTrackingCategory } = await import("../api/_transfer-compliance.js");
+    assert.equal(isTrackingCategory("security"), false, "loading before consent isn't a consent issue");
+});
+
+test("a stored scan that filed the Shield host under Consents is corrected on read", () => {
+    const stored = { host: "shield.cdn.intastellar.eu", service: "Intastellar Consents", category: "cmp", bannerCategory: "necessary", consentPhase: "pre" };
+    const t = reclassifyStoredTransfer(stored);
+    assert.equal(t.service, "Intastellar Shield");
+    assert.equal(t.category, "security");
+    assert.equal(t.bannerCategory, "security");
+    assert.equal(t.consentPhase, "pre");
+});
