@@ -41,6 +41,24 @@ Content-Type: application/json
     "score": 1, "threshold": 0.5, "verdict": "pass", "reasons": [],
     "error-codes": [] }`;
 
+// Umbraco 17+: NuGet packages from ~/intastellar-shield-umbraco. The tag helper renders step 1.
+const UMBRACO_DOCS = "https://github.com/Intastellar-Solutions-International/intastellar-shield-umbraco#readme";
+const umbracoSnippet = (siteKey) => `dotnet add package Intastellar.Shield.Umbraco.Forms --prerelease
+# without Umbraco Forms: Intastellar.Shield.Umbraco
+
+// appsettings.json (the secret as the environment variable IntaShield__SecretKey)
+"IntaShield": { "SiteKey": "${siteKey}" }
+
+@* In the form (_ViewImports: @addTagHelper *, Intastellar.Shield.Umbraco) *@
+<inta-shield action="contact" />
+
+[HttpPost, ValidateIntaShield(Action = "contact")]
+public IActionResult Submit(ContactModel model)
+{
+    if (!ModelState.IsValid) return CurrentUmbracoPage();
+    …
+}`;
+
 const CURL_SNIPPET = `curl -X POST ${VERIFY_URL} \\
   -H "Authorization: Bearer $INTA_SHIELD_SECRET" \\
   -d "response=$TOKEN"`;
@@ -85,13 +103,21 @@ export function InstallSteps({ siteKey }) {
             <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
                 <span className="tw-font-semibold tw-text-text-primary">{t("2. On your server, before you accept the submission")}</span>
                 <Tabs idPrefix="shield-server" label={t("Server check")} value={server} onChange={setServer}
-                    tabs={[{ id: "php", label: t("PHP library") }, { id: "api", label: t("API (any language)") }]} />
+                    tabs={[{ id: "php", label: t("PHP library") }, { id: "umbraco", label: "Umbraco" }, { id: "api", label: t("API (any language)") }]} />
                 <TabPanel idPrefix="shield-server" id="php" active={server === "php"}>
                     <div className="tw-grid tw-gap-2">
                         <Code>{PHP_SNIPPET}</Code>
                         <span><Button size="sm" icon="download" href={API.shieldPhp}>{t("Download IntaShield.php")}</Button></span>
                         <p className="tw-m-0 tw-text-xs">{t("One file, PHP 7.0 or newer, no dependencies. If our service can't be reached it lets the submission through, so an outage never costs a lead; pass false as the third argument to reject instead.")}</p>
                         <p className="tw-m-0 tw-text-xs">{t("It also sends the form's fields so the text is checked for spam (passwords and card numbers are left out). Pass array() as the fourth argument to skip that.")}</p>
+                    </div>
+                </TabPanel>
+                <TabPanel idPrefix="shield-server" id="umbraco" active={server === "umbraco"}>
+                    <div className="tw-grid tw-gap-2">
+                        <Code>{umbracoSnippet(siteKey)}</Code>
+                        <span><Button size="sm" icon="link" href={UMBRACO_DOCS} target="_blank" rel="noopener noreferrer">{t("Package docs")}</Button></span>
+                        <p className="tw-m-0 tw-text-xs">{t("Umbraco 17 or newer. The tag helper replaces step 1: it adds the script and the div to the form.")}</p>
+                        <p className="tw-m-0 tw-text-xs">{t("With Umbraco Forms there's nothing to code: add the Intastellar Shield field to the form. Member login and registration are switched on in appsettings.json.")}</p>
                     </div>
                 </TabPanel>
                 <TabPanel idPrefix="shield-server" id="api" active={server === "api"}>
