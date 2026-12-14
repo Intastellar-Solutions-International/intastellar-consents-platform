@@ -366,11 +366,22 @@ export const WIDGET_SCRIPT = `(function () {
     form.submit();
   }
 
+  // Async validators (aspnet-client-validation in Umbraco Forms and ASP.NET
+  // sites, some React form libraries) cancel our re-submit, validate, then
+  // submit once more on their own. That submit carries the token we just
+  // made, so it goes through once instead of starting another solve (which
+  // looped forever). Only shortly after our re-submit, and only while the
+  // field still holds that token, so a later retry still gets a new token.
+  var HANDOFF_MS = 2000;
+
   window.addEventListener("submit", function (e) {
     var form = e.target;
     if (!form || form.tagName !== "FORM") return;
     var w = widgetInForm(form);
     if (!w || w.manual || w.passing) return;
+    var handoff = w.handoff;
+    w.handoff = null;
+    if (handoff && Date.now() < handoff.until && handoff.token && w.getResponse() === handoff.token) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (w.pending) return;
@@ -383,6 +394,7 @@ export const WIDGET_SCRIPT = `(function () {
     }).then(function () {
       w.pending = false;
       w.passing = true;
+      w.handoff = { token: w.getResponse(), until: Date.now() + HANDOFF_MS };
       try { resubmit(form, submitter); } finally { w.passing = false; }
     });
   }, true);
