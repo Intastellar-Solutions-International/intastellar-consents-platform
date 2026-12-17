@@ -134,7 +134,7 @@ export function newRequestEmail(form, request) {
                 ["Received", emailEsc(longDate(request.received_at))],
                 ["Response due", emailEsc(longDate(request.due_at))],
             ]),
-            cta: { label: "Open the request", href: `${BASE}/gdpr/reports/dsr/${request.id}` },
+            cta: { label: "Open the request", href: `${BASE}/consents/reports/dsr/${request.id}` },
             note: "The person's details are in the DSR portal.",
         }),
         attachments: [INTASTELLAR_LOGO_ATTACHMENT],
