@@ -52,7 +52,22 @@ function CopyButton({ text, label = "Copy" }) {
     );
 }
 
-const KIND_OPTIONS = ["purchase", "click", "custom"];
+const KIND_OPTIONS = ["purchase", "lead", "click", "custom", "view_item", "add_to_cart", "view_basket", "begin_checkout", "checkout", "payment_info", "refund"];
+
+// Starting points for a rule: GA4 / gtag() pushes, and Universal Analytics'
+// enhanced e-commerce (event "eec.purchase", ecommerce.purchase.actionField).
+const DL_PRESETS = {
+    ga4: {
+        datalayerEvent: "purchase", mapsToName: "purchase", kind: "purchase",
+        valuePath: "ecommerce.value", currencyPath: "ecommerce.currency",
+        transactionIdPath: "ecommerce.transaction_id", itemsPath: "ecommerce.items",
+    },
+    ua: {
+        datalayerEvent: "eec.purchase", mapsToName: "purchase", kind: "purchase",
+        valuePath: "ecommerce.purchase.actionField.revenue", currencyPath: "ecommerce.currencyCode",
+        transactionIdPath: "ecommerce.purchase.actionField.id", itemsPath: "ecommerce.purchase.products",
+    },
+};
 
 // Mirrors the value/label pairs in api/_industry-benchmarks.js — the actual
 // benchmark numbers stay server-side (api/ and src/ aren't cross-imported in
@@ -133,10 +148,8 @@ function DataLayerSection({ domain, datalayerEnabled, onToggle }) {
     const [rules, setRules] = useState([]);
     const [loading, setLoading] = useState(true);
     const [showForm, setShowForm] = useState(false);
-    const [form, setForm] = useState({
-        datalayerEvent: "purchase", mapsToName: "purchase", kind: "purchase",
-        valuePath: "ecommerce.value", currencyPath: "ecommerce.currency", transactionIdPath: "ecommerce.transaction_id",
-    });
+    const [form, setForm] = useState(DL_PRESETS.ga4);
+    const [editing, setEditing] = useState(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(null);
 
@@ -168,17 +181,41 @@ function DataLayerSection({ domain, datalayerEnabled, onToggle }) {
             body: JSON.stringify({ domain, ...form }),
         }).catch(() => null);
         setSaving(false);
-        if (!r?.ok) { setError("Could not save rule — check the paths are valid (letters/numbers/underscore, max 4 levels)."); return; }
+        if (!r?.ok) {
+            const msg = await r?.json().then((d) => d.error).catch(() => null);
+            setError(msg || "Could not save rule — check the paths are valid (letters/numbers/underscore, max 4 levels).");
+            return;
+        }
+        // Renamed while editing: the old event's rule goes
+        if (editing && editing !== form.datalayerEvent) await removeRule(editing, { quiet: true });
         setShowForm(false);
+        setEditing(null);
         fetchRules();
     };
 
-    const removeRule = async (datalayerEvent) => {
+    const startEdit = (r) => {
+        setForm({
+            datalayerEvent: r.datalayerEvent, mapsToName: r.mapsToName, kind: r.kind,
+            valuePath: r.valuePath || "", currencyPath: r.currencyPath || "",
+            transactionIdPath: r.transactionIdPath || "", itemsPath: r.itemsPath || "",
+        });
+        setEditing(r.datalayerEvent);
+        setError(null);
+        setShowForm(true);
+    };
+    const startNew = (preset) => {
+        setForm(DL_PRESETS[preset]);
+        setEditing(null);
+        setError(null);
+        setShowForm(true);
+    };
+
+    const removeRule = async (datalayerEvent, { quiet = false } = {}) => {
         await fetch(
             `${ScannerHost}/api/analytics-datalayer-rules?domain=${encodeURIComponent(domain)}&datalayerEvent=${encodeURIComponent(datalayerEvent)}`,
             { method: "DELETE", headers: authHeaders }
         ).catch(() => null);
-        fetchRules();
+        if (!quiet) fetchRules();
     };
 
     return (
@@ -192,9 +229,11 @@ function DataLayerSection({ domain, datalayerEnabled, onToggle }) {
             </div>
             <p className="as-section-hint">
                 Listens to your site&rsquo;s <code>window.dataLayer</code> (GTM/GA4) and maps matching pushes to{" "}
-                <code>intaAnalytics.track()</code> automatically. Only three fixed fields are ever read from a
-                matched push &mdash; <strong>value</strong>, <strong>currency</strong>, and <strong>transaction ID</strong> &mdash;
-                nothing else in the pushed object is ever captured or stored.
+                <code>intaAnalytics.track()</code> automatically &mdash; GA4, <code>gtag()</code> and Universal Analytics
+                (<code>eec.purchase</code>) pushes alike. Only fixed fields are ever read from a matched push &mdash;{" "}
+                <strong>value</strong>, <strong>currency</strong>, <strong>transaction ID</strong> and the <strong>line items</strong>{" "}
+                (ID, name, category, variant, quantity, price and date of each) &mdash; nothing else in the pushed object is captured or stored.
+                Leave a path empty to use where GA4 or Universal Analytics usually put it.
             </p>
 
             {datalayerEnabled && (
@@ -211,8 +250,12 @@ function DataLayerSection({ domain, datalayerEnabled, onToggle }) {
                                     {r.valuePath && <span>value: <code>{r.valuePath}</code></span>}
                                     {r.currencyPath && <span>currency: <code>{r.currencyPath}</code></span>}
                                     {r.transactionIdPath && <span>txn id: <code>{r.transactionIdPath}</code></span>}
+                                    {r.itemsPath && <span>items: <code>{r.itemsPath}</code></span>}
                                 </span>
                             </div>
+                            <button type="button" className="as-cancel-btn" onClick={() => startEdit(r)}>
+                                Edit
+                            </button>
                             <button type="button" className="as-rule-row__delete" onClick={() => removeRule(r.datalayerEvent)}>
                                 Remove
                             </button>
@@ -224,16 +267,21 @@ function DataLayerSection({ domain, datalayerEnabled, onToggle }) {
                     )}
 
                     {!showForm && (
-                        <button type="button" className="as-generate-btn" style={{ marginTop: 12 }} onClick={() => setShowForm(true)}>
-                            + Add mapping rule
-                        </button>
+                        <div className="as-rule-presets">
+                            <button type="button" className="as-generate-btn" onClick={() => startNew("ga4")}>
+                                + Add rule (GA4 / gtag)
+                            </button>
+                            <button type="button" className="as-cancel-btn" onClick={() => startNew("ua")}>
+                                + Add rule (Universal Analytics, eec.purchase)
+                            </button>
+                        </div>
                     )}
 
                     {showForm && (
                         <form className="as-rule-form" onSubmit={addRule}>
                             <div className="as-rule-form__row">
                                 <label>dataLayer event name</label>
-                                <input value={form.datalayerEvent} onChange={e => setForm(f => ({ ...f, datalayerEvent: e.target.value }))} placeholder="purchase" required />
+                                <input value={form.datalayerEvent} onChange={e => setForm(f => ({ ...f, datalayerEvent: e.target.value }))} placeholder="purchase or eec.purchase" required />
                             </div>
                             <div className="as-rule-form__row">
                                 <label>Maps to (our event name)</label>
@@ -251,16 +299,25 @@ function DataLayerSection({ domain, datalayerEnabled, onToggle }) {
                             </div>
                             <div className="as-rule-form__row">
                                 <label>Currency path</label>
-                                <input value={form.currencyPath} onChange={e => setForm(f => ({ ...f, currencyPath: e.target.value }))} placeholder="ecommerce.currency" />
+                                <input value={form.currencyPath} onChange={e => setForm(f => ({ ...f, currencyPath: e.target.value }))} placeholder="ecommerce.currency or a fixed code such as DKK" />
                             </div>
                             <div className="as-rule-form__row">
                                 <label>Transaction ID path</label>
                                 <input value={form.transactionIdPath} onChange={e => setForm(f => ({ ...f, transactionIdPath: e.target.value }))} placeholder="ecommerce.transaction_id" />
                             </div>
+                            <div className="as-rule-form__row">
+                                <label>Line items path</label>
+                                <input value={form.itemsPath || ""} onChange={e => setForm(f => ({ ...f, itemsPath: e.target.value }))} placeholder="ecommerce.items" />
+                            </div>
+                            <p className="as-section-hint">
+                                Each item&rsquo;s <code>item_id</code>/<code>id</code>, <code>item_name</code>/<code>name</code>,{" "}
+                                <code>item_category</code>/<code>category</code>, <code>item_variant</code>/<code>variant</code>,{" "}
+                                <code>quantity</code>, <code>price</code> and <code>date</code> (or <code>departure_date</code>, YYYY-MM-DD) become the products on Sales and Products.
+                            </p>
                             {error && <p className="as-error">{error}</p>}
                             <div className="as-rule-form__actions">
                                 <button type="submit" className="as-generate-btn" disabled={saving}>{saving ? "Saving…" : "Save rule"}</button>
-                                <button type="button" className="as-cancel-btn" onClick={() => setShowForm(false)}>Cancel</button>
+                                <button type="button" className="as-cancel-btn" onClick={() => { setShowForm(false); setEditing(null); }}>Cancel</button>
                             </div>
                         </form>
                     )}

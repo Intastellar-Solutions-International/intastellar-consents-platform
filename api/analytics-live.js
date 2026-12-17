@@ -336,7 +336,7 @@ async function handler(req, res) {
                 COALESCE(d.label, ce.name)          AS label,
                 COUNT(*)::int                        AS count,
                 SUM(ce.value_cents)                  AS total_value_cents,
-                MAX(ce.currency)                     AS currency,
+                mode() WITHIN GROUP (ORDER BY ce.currency) FILTER (WHERE ce.value_cents IS NOT NULL AND NULLIF(ce.currency, '') IS NOT NULL) AS currency,
                 MAX(ce.received_at)                  AS last_at
             FROM analytics_custom_events ce
             JOIN analytics_event_defs d

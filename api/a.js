@@ -794,12 +794,39 @@ var _iaXSid=null;
 // full-consent events. The landing params are read into memory on load; the
 // _ia_cid cookie is only written by persistClickIds(), called from sendFull().
 var _iaCidLanding=null;
+// Reached from the site itself (any subdomain) or one of its approved domains
+// — a UTM tag on such a link (a header banner, a link to the booking portal)
+// names the link, not where the visitor came from, so it never replaces the
+// campaign they actually arrived with.
+function fromOwnSite(){
+  try{
+    var r=document.referrer;if(!r)return false;
+    var h=new URL(r).hostname.toLowerCase();if(h.indexOf('www.')===0)h=h.slice(4);
+    var root=rootDomain();
+    if(root&&(h===root||h.slice(-root.length-1)==='.'+root))return true;
+    var own=(typeof _ownDomains!=='undefined'&&_ownDomains)||[];
+    for(var i=0;i<own.length;i++){var d=String(own[i]).toLowerCase();if(d.indexOf('www.')===0)d=d.slice(4);if(h===d)return true;}
+  }catch(e){}
+  return false;
+}
+// One of the site's own link tags (settings) on this landing
+function ownTag(l){
+  try{
+    var map={utm_source:l.us,utm_medium:l.um,utm_campaign:l.uc};
+    for(var i=0;i<_ownTags.length;i++){
+      var t=_ownTags[i],v=map[t&&t.field];
+      if(v&&String(v).trim().toLowerCase()===String(t.value).trim().toLowerCase())return true;
+    }
+  }catch(e){}
+  return false;
+}
 function getClickIds(){
   try{
     var p=new URLSearchParams(location.search);
     var g=p.get('gclid')||'',ms=p.get('msclkid')||'',fb=p.get('fbclid')||'';
     var uc=p.get('utm_campaign')||'',uk=p.get('utm_content')||'';
     var us=p.get('utm_source')||'',um=p.get('utm_medium')||'';
+    if(!g&&!ms&&!fb&&fromOwnSite()){uc='';uk='';us='';um='';}
     if(g||ms||fb||uc||uk||us||um){
       _iaCidLanding={g:g,ms:ms,fb:fb,uc:uc,uk:uk,us:us,um:um};
       return _iaCidLanding;
@@ -811,6 +838,8 @@ function getClickIds(){
 }
 function persistClickIds(){
   if(!_iaCidLanding)return;
+  // Approved domains arrive after load — check again before storing a tag-only landing
+  if(!_iaCidLanding.g&&!_iaCidLanding.ms&&!_iaCidLanding.fb&&(fromOwnSite()||ownTag(_iaCidLanding))){_iaCidLanding=null;return;}
   try{
     var val=encodeURIComponent(JSON.stringify(_iaCidLanding));
     var base='_ia_cid='+val+';path=/;Max-Age=7776000;SameSite=Lax'+(location.protocol==='https:'?';Secure':'');
@@ -965,6 +994,8 @@ var siteFeaturesBootstrapped=false;
 // Approved cross-site domains (fetched from site config at boot). Clicks to
 // these are NOT counted as outbound_click — they belong to the same operator.
 var _ownDomains=[];
+// The site's own link tags (Analytics settings) — {field:'utm_source'|…, value}
+var _ownTags=[];
 (function(){
   try{
     var xhr=new XMLHttpRequest();
@@ -973,6 +1004,7 @@ var _ownDomains=[];
       try{
         var cfg=JSON.parse(xhr.responseText);
         if(cfg&&Array.isArray(cfg.approvedDomains))_ownDomains=cfg.approvedDomains;
+        if(cfg&&Array.isArray(cfg.internalTags))_ownTags=cfg.internalTags;
         if(cfg&&cfg.datalayerEnabled&&cfg.datalayerRules&&cfg.datalayerRules.length)installDataLayerListener(cfg.datalayerRules);
       }catch(e){}
     };
@@ -1652,7 +1684,7 @@ function _formId(form){
       var form=e.target;
       if(!form||form.tagName!=='FORM')return;
       var fid=_formId(form);
-      var faction=(form.action||'').replace(/^https?:\\/\\/[^\\/]+/,'').slice(0,100);
+      var faction=(form.action||'').replace(/^https?:\\/\\/[^\\/]+/,'').split('?')[0].split('#')[0].slice(0,100);
       var fields=[],els=form.elements;
       for(var i=0;i<els.length&&fields.length<20;i++){
         var el=els[i];
@@ -1761,7 +1793,7 @@ function _formId(form){
       started[fid]=1;
       track('form_started',{data:{
         formId:fid,
-        action:(form.action||'').replace(/^https?:\\/\\/[^\\/]+/,'').slice(0,100)
+        action:(form.action||'').replace(/^https?:\\/\\/[^\\/]+/,'').split('?')[0].split('#')[0].slice(0,100)
       }});
     }catch(err){}
   },true);
@@ -2554,7 +2586,10 @@ export default async function handler(req, res) {
                 const key = String(rawKey).slice(0, 40);
                 const val = rawExtraData[rawKey];
                 if (val == null) continue;
-                if (typeof val === "string") clean[key] = val.slice(0, 500);
+                // A form's action URL without its query string: it can carry booking
+                // data, click ids (gclid) or Google's _gl linker (older trackers sent it)
+                if (key === "action" && typeof val === "string") clean[key] = val.split("?")[0].split("#")[0].slice(0, 500);
+                else if (typeof val === "string") clean[key] = val.slice(0, 500);
                 else if (typeof val === "number" && isFinite(val)) clean[key] = val;
                 else if (typeof val === "boolean") clean[key] = val;
                 // Preserve arrays and objects as native values so they land in JSONB as
@@ -2626,7 +2661,8 @@ export default async function handler(req, res) {
             ).catch(() => ({ rows: [] }));
             defKind = defRows[0]?.kind ?? null;
             const tier = classifyTier(String(eventName), defKind);
-            isConversionWorthy = tier === "lead" || tier === "sale";
+            // Checkout steps too — pushesTo() below decides per platform (Meta only)
+            isConversionWorthy = tier === "lead" || tier === "sale" || tier === "checkout";
         }
         if (isConversionWorthy) {
             const valueUsd = valueCents != null

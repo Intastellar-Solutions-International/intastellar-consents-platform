@@ -7,7 +7,7 @@
 
 import { INDUSTRY_BENCHMARKS } from "./_industry-benchmarks.js";
 import { getPool } from "./_db.js";
-import { selfReferralClause, noiseReferralClause, getApprovedDomains, isValidHostname } from "./_self-referral.js";
+import { selfReferralClause, noiseReferralClause, getApprovedDomains, isValidHostname, getInternalTags, internalTagClause } from "./_self-referral.js";
 import { isHeadlineConversionSql, classifyTier, formLeadTypeSql, excludedFormSql } from "./_conversions.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
 import { modelSiteTraffic, referrerGroupSql } from "./_modelled-traffic.js";
@@ -83,7 +83,7 @@ export function computeConsentImpact(totalsRow, dailyRows) {
  * site, as SQL over analytics_events columns — one definition for this
  * report, the traffic model and analytics-explain.js.
  */
-export function channelSql(domain, approvedDomains) {
+export function channelSql(domain, approvedDomains, internalTags = []) {
     // Channel segment maps to UTM+referrer conditions (no user text in SQL).
     const META_SOURCE_PATTERN = `'^(fb|facebook|ig|instagram|msg|messenger|an)$'`;
     // The site's own domain (any subdomain) and any explicitly-approved
@@ -101,13 +101,23 @@ export function channelSql(domain, approvedDomains) {
     // undercounting paid. See MarketingReconciliationPanel.js's identical
     // "gclid-unmatched" problem on the UTM-only reconciliation side.
     const HAS_CLICK_ID = `(gclid IS NOT NULL OR msclkid IS NOT NULL OR fbclid IS NOT NULL)`;
+    // UTM tags on the site's own links (a header banner tagged "Booking2026",
+    // a link from the main site to its booking portal): the page was reached
+    // from the site itself or an approved domain, with no ad click id. Such a
+    // tag says which link was clicked, not where the visitor came from — it
+    // isn't a campaign and counts as direct.
+    // Also any of the tags listed in settings (internalTagClause) — those arrive
+    // without a referrer when the site sends no-referrer.
+    const INTERNAL_UTM = `(NOT ${HAS_CLICK_ID} AND ((COALESCE(referrer_host,'')!='' AND ${SELF_REFERRAL}) OR ${internalTagClause(internalTags)}))`;
     const CHANNEL_SQL = {
-        organic:     `(NOT ${HAS_CLICK_ID} AND (utm_medium = 'organic' OR (COALESCE(utm_medium,'')='' AND COALESCE(utm_source,'')='' AND referrer_host ~* '(google|bing|duckduckgo|yahoo|baidu|yandex|ecosia)\\.')))`,
-        paid:        `(utm_medium ~* '^(cpc|ppc|paid|cpm|display)' OR (COALESCE(utm_source,'')!='' AND COALESCE(utm_medium,'') NOT IN ('organic','') AND utm_source !~* ${META_SOURCE_PATTERN}) OR (COALESCE(utm_source,'')='' AND (gclid IS NOT NULL OR msclkid IS NOT NULL)))`,
-        paid_social: `(utm_source ~* ${META_SOURCE_PATTERN} OR (COALESCE(utm_source,'')='' AND fbclid IS NOT NULL))`,
+        organic:     `(NOT ${HAS_CLICK_ID} AND NOT ${INTERNAL_UTM} AND (utm_medium = 'organic' OR (COALESCE(utm_medium,'')='' AND COALESCE(utm_source,'')='' AND referrer_host ~* '(google|bing|duckduckgo|yahoo|baidu|yandex|ecosia)\\.')))`,
+        paid:        `(NOT ${INTERNAL_UTM} AND (utm_medium ~* '^(cpc|ppc|paid|cpm|display)' OR (COALESCE(utm_source,'')!='' AND COALESCE(utm_medium,'') NOT IN ('organic','') AND utm_source !~* ${META_SOURCE_PATTERN}) OR (COALESCE(utm_source,'')='' AND (gclid IS NOT NULL OR msclkid IS NOT NULL))))`,
+        paid_social: `(NOT ${INTERNAL_UTM} AND (utm_source ~* ${META_SOURCE_PATTERN} OR (COALESCE(utm_source,'')='' AND fbclid IS NOT NULL)))`,
         referral:    `(COALESCE(referrer_host,'')!='' AND COALESCE(utm_source,'')='' AND COALESCE(utm_medium,'')='' AND NOT ${HAS_CLICK_ID} AND NOT ${SELF_REFERRAL} AND NOT ${NOISE_REFERRAL})`,
-        direct:      `((COALESCE(referrer_host,'')='' OR ${SELF_REFERRAL} OR ${NOISE_REFERRAL}) AND COALESCE(utm_source,'')='' AND COALESCE(utm_medium,'')='' AND NOT ${HAS_CLICK_ID})`,
+        direct:      `(${INTERNAL_UTM} OR ((COALESCE(referrer_host,'')='' OR ${SELF_REFERRAL} OR ${NOISE_REFERRAL}) AND COALESCE(utm_source,'')='' AND COALESCE(utm_medium,'')='' AND NOT ${HAS_CLICK_ID}))`,
     };
+    // The campaign tag of a row, unless it's one of the site's own links
+    const CAMPAIGN = (col = "utm_campaign") => `(CASE WHEN ${INTERNAL_UTM} THEN NULL ELSE NULLIF(TRIM(${col}), '') END)`;
 
     // A row's channel — one definition for the Channels table and the
     // traffic model (_modelled-traffic.js), so the two can't drift apart.
@@ -118,7 +128,7 @@ export function channelSql(domain, approvedDomains) {
                     WHEN ${CHANNEL_SQL.referral}     THEN 'referral'
                     ELSE 'direct'
                 END`;
-    return { SELF_REFERRAL, NOISE_REFERRAL, CHANNEL_SQL, CHANNEL_CASE };
+    return { SELF_REFERRAL, NOISE_REFERRAL, CHANNEL_SQL, CHANNEL_CASE, INTERNAL_UTM, CAMPAIGN };
 }
 
 /**
@@ -233,7 +243,7 @@ async function _handler(req, res) {
     // Custom dimension (consented page views only — see a.js sanitizeDims).
     const segDim = dimensionClause(req.query.seg_dim_key, req.query.seg_dim_value);
 
-    const { SELF_REFERRAL, NOISE_REFERRAL, CHANNEL_SQL, CHANNEL_CASE } = channelSql(domain, approvedDomains);
+    const { SELF_REFERRAL, NOISE_REFERRAL, CHANNEL_SQL, CHANNEL_CASE } = channelSql(domain, approvedDomains, await getInternalTags(db, siteId));
 
     // Embedded-context pageviews (a booking widget or similar preloaded as an
     // iframe on every page, firing its own pageviews under the same site key)
@@ -255,23 +265,17 @@ async function _handler(req, res) {
     const rowFilters = [embedClause, botClause].filter(Boolean);
     const EMBED_FILTER = rowFilters.length ? `AND ${rowFilters.join(" AND ")}` : "";
 
-    // A site's own analytics also pick up direct traffic to any *approved*
-    // foreign domain (api/_self-referral.js's analytics_foreign_domains) —
-    // e.g. a booking widget on its own subdomain, legitimately tracked
-    // under the same site key. That's real traffic, but it's a DIFFERENT
-    // property: blending its pageviews into this site's "Top pages" /
-    // bounce / engagement numbers under the same pathname silently
-    // conflates two properties and corrupts the baseline (the Hosts panel
-    // below already surfaces this traffic separately for exactly this
-    // reason — "shows up here as separate cross-site traffic under the
-    // same site key, which referrer_host/topPages alone wouldn't
-    // surface"). Session/page-level aggregates below default to the
-    // site's own host (and its www. variant) only; ?includeForeignHosts=1
-    // opts back into the blended view, same escape-hatch shape as
-    // includeEmbedded above.
-    const includeForeignHosts = req.query.includeForeignHosts === "1";
-    const ownHostClause = (!includeForeignHosts && isValidHostname(domain))
-        ? `(page_host = '${domain}' OR page_host = 'www.${domain}')`
+    // Every report counts the whole site by default: its own host, its
+    // subdomains and every *approved* foreign domain (a booking portal, other
+    // language domains) — the same traffic Sales and Conversions count, so a
+    // session total means one thing on every page. Top pages keep the host
+    // apart (the same path can exist on several domains). ?host=<one host>
+    // narrows every query to that host. (Before, the default was the site's
+    // own host only and ?includeForeignHosts=1 opted in to the rest — that
+    // made Overview show 3,142 sessions where Sales showed 20,370.)
+    const hostParam = String(req.query.host || "").trim().toLowerCase();
+    const ownHostClause = hostParam && isValidHostname(hostParam)
+        ? `page_host = '${hostParam}'`
         : null;
     const OWN_HOST_FILTER = ownHostClause ? `AND ${ownHostClause}` : "";
 
@@ -328,6 +332,7 @@ async function _handler(req, res) {
         // pages" with routes nobody actually reads as a page.
         db.query(`
             SELECT
+                page_host,
                 pathname,
                 COUNT(*)                                                          AS views,
                 COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL) AS sessions
@@ -335,7 +340,7 @@ async function _handler(req, res) {
             WHERE site_id = $1 AND received_at >= $2 AND received_at < $3 ${segAnd}
               AND pathname !~* '^/api/'
               AND pathname !~* '\\.(js|css|json|xml|txt|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot|pdf)$'
-            GROUP BY pathname ORDER BY views DESC LIMIT 20`,
+            GROUP BY page_host, pathname ORDER BY views DESC LIMIT 20`,
             [siteId, fromDate, toDateExclusive]
         ),
 
@@ -640,7 +645,7 @@ async function _handler(req, res) {
                 FROM session_stats s
             ),
             session_pageviews AS (
-                SELECT session_id, pathname, duration_sec,
+                SELECT session_id, page_host, pathname, duration_sec,
                        ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY received_at DESC) AS rn_from_end
                 FROM analytics_events
                 WHERE site_id = $1 AND session_id IS NOT NULL
@@ -649,6 +654,7 @@ async function _handler(req, res) {
                   AND pathname !~* '\\.(js|css|json|xml|txt|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot|pdf)$'
             )
             SELECT
+                sp.page_host,
                 sp.pathname,
                 COUNT(DISTINCT sp.session_id)                                       AS sessions,
                 COUNT(DISTINCT sp.session_id) FILTER (WHERE NOT se.engaged)         AS bounce_sessions,
@@ -656,7 +662,7 @@ async function _handler(req, res) {
                 AVG(sp.duration_sec) FILTER (WHERE sp.duration_sec IS NOT NULL AND sp.duration_sec > 0) AS avg_duration_sec
             FROM session_pageviews sp
             JOIN session_engaged se ON se.session_id = sp.session_id
-            GROUP BY sp.pathname`,
+            GROUP BY sp.page_host, sp.pathname`,
             [siteId, fromDate, toDateExclusive]
         ).catch((err) => {
             if (err?.message?.includes("does not exist")) return { rows: [] };
@@ -675,7 +681,7 @@ async function _handler(req, res) {
                 SELECT BOOL_OR(is_new_visitor) AS is_new
                 FROM analytics_events
                 WHERE site_id = $1 AND consent_level = 'full'
-                  AND received_at >= $2 AND received_at < $3 ${EMBED_FILTER}
+                  AND received_at >= $2 AND received_at < $3 ${EMBED_FILTER} ${OWN_HOST_FILTER}
                   AND session_id IS NOT NULL
                   AND is_new_visitor IS NOT NULL
                 GROUP BY session_id
@@ -896,12 +902,15 @@ async function _handler(req, res) {
             }));
         })(),
         topPages: (() => {
-            const engagementByPath = new Map(pageEngagementRes.rows.map(r => [r.pathname, r]));
+            const key = (r) => `${r.page_host || ""}\u0000${r.pathname}`;
+            const engagementByPath = new Map(pageEngagementRes.rows.map(r => [key(r), r]));
             return pagesRes.rows.map(r => {
-                const e = engagementByPath.get(r.pathname);
+                const e = engagementByPath.get(key(r));
                 const sessions = e ? Number(e.sessions || 0) : 0;
                 return {
                     pathname: r.pathname,
+                    // The same path can exist on several of the site's domains
+                    host:     r.page_host || null,
                     views:    Number(r.views    || 0),
                     sessions: Number(r.sessions || 0),
                     modelledSessions: modelled?.pages[r.pathname] ?? null,

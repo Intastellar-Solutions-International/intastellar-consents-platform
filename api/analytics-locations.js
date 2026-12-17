@@ -86,7 +86,7 @@ export async function locationsReport(db, member, query) {
              WHERE site_id = $1 AND received_at >= $2 AND received_at < $3 ${pvFilter} ${pvWhere}
              GROUP BY 1`, params).catch(missingColumn),
         db.query(`
-            SELECT ${place} AS k, COUNT(*) AS conversions, COALESCE(SUM(ace.value_cents), 0) AS revenue_cents, MAX(ace.currency) AS currency
+            SELECT ${place} AS k, COUNT(*) AS conversions, COALESCE(SUM(ace.value_cents), 0) AS revenue_cents, mode() WITHIN GROUP (ORDER BY ace.currency) FILTER (WHERE ace.value_cents IS NOT NULL AND NULLIF(ace.currency, '') IS NOT NULL) AS currency
               ${convFrom("LEFT JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name")}
                AND ${isHeadlineConversionSql("ace", "d")}
              GROUP BY 1`, params).catch(missingColumn),

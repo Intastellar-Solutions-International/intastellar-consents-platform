@@ -129,3 +129,19 @@ export function computeCompareWindow(primaryStart, primaryEnd, mode, compareHint
 export function defaultCompareWindowForPrimary(primaryStart, primaryEnd) {
     return computeCompareWindow(primaryStart, primaryEnd, "Previous period", 0);
 }
+
+/**
+ * A name for a range that reads better than "Last N days": "This year" for
+ * Jan 1 → today or yesterday, the year itself ("2025") for a whole calendar
+ * year. null otherwise (the caller keeps its own label).
+ */
+export function namedRangeLabel(start, end, today = new Date()) {
+    if (!(start instanceof Date) || !(end instanceof Date) || isNaN(start) || isNaN(end)) return null;
+    if (start.getMonth() !== 0 || start.getDate() !== 1 || end.getFullYear() !== start.getFullYear()) return null;
+    if (end.getMonth() === 11 && end.getDate() === 31) return { key: "year", year: start.getFullYear() };
+    const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const e = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+    const daysBefore = Math.round((t - e) / 864e5);
+    if (start.getFullYear() === t.getFullYear() && daysBefore >= 0 && daysBefore <= 1) return { key: "this_year" };
+    return null;
+}

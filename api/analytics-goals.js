@@ -2,7 +2,7 @@ import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
 import { isHeadlineConversionSql, formIdSql } from "./_conversions.js";
 import { channelSql } from "./analytics-report.js";
-import { getApprovedDomains } from "./_self-referral.js";
+import { getApprovedDomains, getInternalTags } from "./_self-referral.js";
 import { goalKeySql, cleanGoalKey, shapeGoals, shapePath, bucketMinutes, median, PINNED_GOAL_KINDS } from "./_goals.js";
 
 /**
@@ -51,7 +51,7 @@ export async function goalsReport(db, member, query, { excludeBots = true } = {}
     const days = Math.round((Date.parse(toExcl) - Date.parse(from)) / 864e5);
     const prevFrom = new Date(Date.parse(from) - days * 864e5).toISOString().slice(0, 10);
 
-    const { CHANNEL_CASE } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []));
+    const { CHANNEL_CASE, CAMPAIGN } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []), await getInternalTags(db, siteId));
     // Same page-view filter as the reports: no embedded widgets; suspected bots out unless asked
     const PV = `AND is_embedded = false${excludeBots ? " AND NOT (is_hosting_ip IS TRUE AND consent_level <> 'full')" : ""}`;
     const base = [siteId, from, toExcl];
@@ -63,7 +63,8 @@ export async function goalsReport(db, member, query, { excludeBots = true } = {}
           ${goal === "all" ? "" : `AND ${goalKeySql("ace")} = $4`}`;
     const gp = goal === "all" ? base : [...base, goal];
 
-    const dim = by === "campaign" ? "NULLIF(e.utm_campaign, '')" : by === "landing" ? "e.pathname" : CHANNEL_CASE;
+    // Campaign: not the site's own tagged links (internal UTMs, see channelSql)
+    const dim = by === "campaign" ? CAMPAIGN("e.utm_campaign") : by === "landing" ? "e.pathname" : CHANNEL_CASE;
 
     const [goalsRes, defsRes, dailyRes, sessionsRes, convRes, breakdownRes, denomRes, timesRes, deviceRes] = await Promise.all([
         db.query(`

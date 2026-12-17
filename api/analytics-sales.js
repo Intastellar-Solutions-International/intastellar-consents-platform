@@ -1,7 +1,7 @@
 import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
 import { channelSql } from "./analytics-report.js";
-import { getApprovedDomains } from "./_self-referral.js";
+import { getApprovedDomains, getInternalTags } from "./_self-referral.js";
 import { getEcbRates, FALLBACK_RATES, fx } from "./_fx.js";
 import {
     CHECKOUT_STEPS, pickDisplayCurrency, toDisplay, foldByKey, shapeFunnel, cumulativeReach, mergeSamePageSteps, pct, campaignName,
@@ -73,9 +73,11 @@ export function ordersCte(kind) {
  * resolved_name, source, medium. Params: $1–$4 as ordersCte, $5 organisation,
  * $6 domain, $7 the pre-purchase checkout kinds.
  */
-export function attributionCte(CHANNEL_CASE, withClickIds) {
+export function attributionCte(CHANNEL_CASE, withClickIds, INTERNAL_UTM = "false") {
+    // The site's own tagged links (INTERNAL_UTM) carry no campaign
+    const tag = (col) => `CASE WHEN ${INTERNAL_UTM} THEN NULL ELSE ${col} END AS ${col}`;
     const firstTouch = (sid) => `SELECT ${CHANNEL_CASE} AS channel, ${PAGE("pathname")} AS landing,
-                utm_campaign, utm_source, utm_medium, gclid
+                ${tag("utm_campaign")}, ${tag("utm_source")}, ${tag("utm_medium")}, gclid
            FROM analytics_events
           WHERE site_id = $1 AND session_id = ${sid} AND received_at <= o.received_at + interval '1 minute'
           ORDER BY received_at ASC LIMIT 1`;
@@ -178,7 +180,7 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
     // FILTER clauses for the three windows ($3–$4, $5–$3, $6–$7)
     const IN = { cur: "received_at >= $3", prev: "received_at >= $5 AND received_at < $3", yoy: "received_at >= $6 AND received_at < $7" };
 
-    const { CHANNEL_CASE } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []));
+    const { CHANNEL_CASE, INTERNAL_UTM, CAMPAIGN } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []), await getInternalTags(db, siteId));
     const PV = `AND is_embedded = false${excludeBots ? " AND NOT (is_hosting_ip IS TRUE AND consent_level <> 'full')" : ""}`;
     const ORDERS = ordersCte("purchase");
     const windowTotals = (cte) => `WITH orders AS (${cte})
@@ -223,7 +225,7 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
               JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name
              WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3 AND d.kind = ANY($4::text[])
              GROUP BY 1, 2`, [siteId, from, toExcl, steps]).catch(missingTable) : { rows: [] },
-        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids)}
+        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids, INTERNAL_UTM)}
             SELECT via, channel, landing, campaign, resolved_name, source, medium, currency,
                    COUNT(*) AS orders, COALESCE(SUM(value_cents), 0) AS cents
               FROM res GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`, [...p, member.organisationId, domain, PRE_PURCHASE]),
@@ -251,7 +253,7 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
         // Consented sessions per campaign (first touch) — for clicks → sessions → orders
         withClickIdFallback(db, (ids) => `
             WITH ft AS (
-                SELECT DISTINCT ON (session_id) session_id, utm_campaign, gclid FROM analytics_events
+                SELECT DISTINCT ON (session_id) session_id, ${CAMPAIGN()} AS utm_campaign, gclid FROM analytics_events
                  WHERE site_id = $1 AND received_at >= $2 AND received_at < $3
                    AND consent_level = 'full' AND session_id IS NOT NULL ${PV}
                  ORDER BY session_id, received_at)
@@ -423,7 +425,7 @@ export async function productsReport(db, member, query) {
     const w = periodWindows(query.from, query.to);
     // The orders CTE here spans last year's window and this period only
     const p = [siteId, w.yoyFrom, w.from, w.toExcl];
-    const { CHANNEL_CASE } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []));
+    const { CHANNEL_CASE, INTERNAL_UTM } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []), await getInternalTags(db, siteId));
     const ITEMS = `jsonb_array_elements(CASE WHEN jsonb_typeof(o.products) = 'array' THEN o.products ELSE '[]'::jsonb END) pr`;
     const ID = "COALESCE(NULLIF(pr->>'id', ''), pr->>'name')";
 
@@ -443,7 +445,7 @@ export async function productsReport(db, member, query) {
               FROM orders o, ${ITEMS}
              WHERE o.received_at < $5 AND ${ID} IS NOT NULL
              GROUP BY 1, 2`, [...p, w.yoyTo]).catch(missingTable),
-        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids)} SELECT k, channel FROM res`,
+        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids, INTERNAL_UTM)} SELECT k, channel FROM res`,
             [...p, member.organisationId, domain, PRE_PURCHASE]),
     ]);
 

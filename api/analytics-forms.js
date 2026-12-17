@@ -27,7 +27,7 @@ export const FORM_DEDUP_KEY = `
 export const FORM_ID_CASE = `
     CASE
         WHEN extra_data->>'formId' IN ('form','unknown') OR extra_data->>'formId' IS NULL OR extra_data->>'formId' = ''
-        THEN COALESCE(NULLIF(extra_data->>'action', ''), 'form')
+        THEN COALESCE(NULLIF(split_part(extra_data->>'action', '?', 1), ''), 'form')
         ELSE extra_data->>'formId'
     END`;
 
@@ -147,26 +147,31 @@ async function handler(req, res) {
             ORDER BY 1
         `, [siteId, fromDate, toDate]),
 
-        // Per-form breakdown
+        // Per-form breakdown. Counted per form across all its pages — summing
+        // per-page counts counted one visit several times when the form sits on
+        // pages with an id in the address (a booking flow). Completion compares
+        // consented visits only: a submission without consent has no session to
+        // tie it to a start, and one with no start at all is often a bot.
         db.query(`
             WITH submits AS (
                 SELECT
                     ${FORM_ID_CASE} AS form_id,
-                    extra_data->>'action'                                   AS form_action,
+                    split_part(extra_data->>'action', '?', 1)               AS form_action,
                     extra_data->>'provider'                                 AS provider,
-                    pathname,
-                    COUNT(DISTINCT ${FORM_DEDUP_KEY})                        AS submissions
+                    regexp_replace(pathname, '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', ':id', 'g') AS pathname,
+                    ${FORM_DEDUP_KEY}                                        AS dk,
+                    session_id
                 FROM analytics_custom_events
                 WHERE site_id = $1
                   AND received_at >= $2::date
                   AND received_at <  $3::date + interval '1 day'
                   AND name = 'form_submit'
-                GROUP BY 1, 2, 3, 4
             ),
             starters AS (
                 SELECT
                     ${FORM_ID_CASE} AS form_id,
-                    COUNT(DISTINCT ${FORM_DEDUP_KEY}) AS starters
+                    COUNT(DISTINCT ${FORM_DEDUP_KEY}) AS starters,
+                    COUNT(DISTINCT session_id)        AS session_starters
                 FROM analytics_custom_events
                 WHERE site_id = $1
                   AND received_at >= $2::date
@@ -177,30 +182,29 @@ async function handler(req, res) {
             per_form AS (
                 SELECT
                     s.form_id,
-                    MAX(s.form_action)                                         AS form_action,
-                    MAX(s.provider)                                            AS provider,
-                    SUM(s.submissions)                                          AS submissions,
-                    MAX(st.starters)                                            AS starters,
-                    COUNT(DISTINCT s.pathname)                                  AS page_count,
-                    (array_agg(s.pathname ORDER BY s.submissions DESC))[1]     AS top_page
+                    MAX(s.form_action)                     AS form_action,
+                    MAX(s.provider)                        AS provider,
+                    COUNT(DISTINCT s.dk)                   AS submissions,
+                    COUNT(DISTINCT s.session_id)           AS session_submissions,
+                    COUNT(DISTINCT s.dk) FILTER (WHERE s.session_id IS NULL) AS anonymous_submissions,
+                    COUNT(DISTINCT s.pathname)             AS page_count,
+                    mode() WITHIN GROUP (ORDER BY s.pathname) AS top_page
                 FROM submits s
-                LEFT JOIN starters st USING (form_id)
                 GROUP BY s.form_id
             )
             SELECT
-                form_id,
-                form_action,
-                provider,
-                submissions,
-                COALESCE(starters, 0) AS starters,
-                page_count,
-                top_page,
-                CASE WHEN COALESCE(starters, 0) > 0
-                     THEN LEAST(100, ROUND(submissions::numeric / starters * 100, 1))
+                p.form_id, p.form_action, p.provider, p.submissions,
+                p.session_submissions, p.anonymous_submissions,
+                COALESCE(st.starters, 0)         AS starters,
+                COALESCE(st.session_starters, 0) AS session_starters,
+                p.page_count, p.top_page,
+                CASE WHEN COALESCE(st.session_starters, 0) > 0
+                     THEN LEAST(100, ROUND(p.session_submissions::numeric / st.session_starters * 100, 1))
                      ELSE NULL
                 END AS completion_rate
-            FROM per_form
-            ORDER BY submissions DESC
+            FROM per_form p
+            LEFT JOIN starters st USING (form_id)
+            ORDER BY p.submissions DESC
             LIMIT 50
         `, [siteId, fromDate, toDate]),
 
@@ -260,7 +264,7 @@ async function handler(req, res) {
                     session_id,
                     CASE
                         WHEN extra_data->>'formId' IN ('form','unknown') OR extra_data->>'formId' IS NULL OR extra_data->>'formId' = ''
-                        THEN COALESCE(NULLIF(extra_data->>'action', ''), 'form')
+                        THEN COALESCE(NULLIF(split_part(extra_data->>'action', '?', 1), ''), 'form')
                         ELSE extra_data->>'formId'
                     END AS form_id
                 FROM analytics_custom_events
@@ -456,7 +460,7 @@ async function handler(req, res) {
                 SELECT
                     CASE
                         WHEN extra_data->>'formId' IN ('form','unknown') OR extra_data->>'formId' IS NULL OR extra_data->>'formId' = ''
-                        THEN COALESCE(NULLIF(extra_data->>'action', ''), 'form')
+                        THEN COALESCE(NULLIF(split_part(extra_data->>'action', '?', 1), ''), 'form')
                         ELSE extra_data->>'formId'
                     END AS form_id,
                     session_id,
@@ -698,7 +702,7 @@ async function handler(req, res) {
         totals: {
             submissions,
             starters,
-            completionRate: starters > 0 ? Math.min(100, Math.round((submissions / starters) * 1000) / 10) : null,
+            completionRate: sessionStarters > 0 ? Math.min(100, Math.round((sessionSubmissions / sessionStarters) * 1000) / 10) : null,
             sessionSubmissions,
             sessionStarters,
         },
@@ -712,6 +716,10 @@ async function handler(req, res) {
             formAction:     r.form_action || null,
             submissions:    parseInt(r.submissions, 10) || 0,
             starters:       parseInt(r.starters, 10) || 0,
+            // Consented visits only — the completion rate is computed from these
+            sessionSubmissions: parseInt(r.session_submissions, 10) || 0,
+            sessionStarters:    parseInt(r.session_starters, 10) || 0,
+            anonymousSubmissions: parseInt(r.anonymous_submissions, 10) || 0,
             completionRate: r.completion_rate != null ? parseFloat(r.completion_rate) : null,
             pageCount:      parseInt(r.page_count, 10) || 0,
             topPage:        r.top_page || null,

@@ -35,7 +35,7 @@ if (!POSTGRES_URL) {
         ["form_submit", null, null, "lead"],
         ["booked", "lead", null, "lead"],
         ["purchase", "purchase", null, "sale"],
-        ["add_to_cart_event", "add_to_cart", null, "sale"],
+        ["add_to_cart_event", "add_to_cart", null, "checkout"],
         ["clicked_book_demo", "click", null, "intent"],
         ["scroll_depth", null, null, "micro"],
         ["something_custom", "custom", null, "micro"],

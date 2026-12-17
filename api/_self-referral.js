@@ -129,3 +129,75 @@ export function noiseReferralClause(column = "referrer_host") {
         ${spamChecks.length ? "OR " + spamChecks.join(" OR ") : ""}
     )`;
 }
+
+// ── The site's own link tags ─────────────────────────────────────────────────
+// UTM values the site puts on its own links (a header banner tagged
+// utm_source=header, a "Book now" link to the booking portal tagged
+// utm_campaign=Booking2026). Visits carrying one are internal: they count as
+// direct and never as a campaign, even when no referrer arrived to show they
+// came from the site itself. Kept on analytics_sites.internal_utm_tags as
+// [{ field: "utm_source" | "utm_medium" | "utm_campaign", value }].
+export const TAG_FIELDS = Object.freeze(["utm_source", "utm_medium", "utm_campaign"]);
+
+export function cleanInternalTags(raw) {
+    const out = [];
+    const seen = new Set();
+    for (const t of Array.isArray(raw) ? raw : []) {
+        const field = TAG_FIELDS.includes(t?.field) ? t.field : null;
+        const value = String(t?.value ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 255);
+        const key = `${field}:${value.toLowerCase()}`;
+        if (!field || !value || seen.has(key)) continue;
+        seen.add(key);
+        out.push({ field, value });
+        if (out.length >= 50) break;
+    }
+    return out;
+}
+
+export async function getInternalTags(db, siteId) {
+    const { rows } = await db.query(
+        `SELECT internal_utm_tags FROM analytics_sites WHERE id = $1`, [siteId],
+    ).catch(() => ({ rows: [] }));
+    return cleanInternalTags(rows[0]?.internal_utm_tags);
+}
+
+/** SQL: true when a row carries one of the site's own tags (case-insensitive). */
+export function internalTagClause(tags, prefix = "") {
+    const byField = new Map();
+    for (const t of cleanInternalTags(tags)) {
+        if (!byField.has(t.field)) byField.set(t.field, []);
+        byField.get(t.field).push(`'${t.value.toLowerCase().replace(/'/g, "''")}'`);
+    }
+    const parts = [...byField].map(([f, vals]) => `LOWER(TRIM(${prefix}${f})) IN (${vals.join(",")})`);
+    return parts.length ? `(${parts.join(" OR ")})` : "false";
+}
+
+/**
+ * SQL ($1 = site id): UTM values of the last 90 days that look like the site's
+ * own links — of the tagged page views that arrived with a referrer, at least
+ * 80% came from the site itself or an approved domain (and at least 10 did).
+ * Never one that came with an ad click id. Suggestions only: the person
+ * confirms them in Analytics settings.
+ */
+export function internalTagSuggestionsSql(domain, approvedDomains) {
+    const self = selfReferralClause(domain, approvedDomains);
+    return `
+        WITH tagged AS (
+            SELECT v.field, TRIM(v.value) AS value, e.referrer_host, ${self} AS own
+              FROM analytics_events e,
+                   LATERAL (VALUES ('utm_source', e.utm_source), ('utm_medium', e.utm_medium), ('utm_campaign', e.utm_campaign)) v(field, value)
+             WHERE e.site_id = $1 AND e.received_at > NOW() - interval '90 days'
+               AND NULLIF(TRIM(v.value), '') IS NOT NULL
+               AND e.gclid IS NULL AND e.msclkid IS NULL AND e.fbclid IS NULL
+        )
+        SELECT field, value, COUNT(*) AS views,
+               COUNT(*) FILTER (WHERE COALESCE(referrer_host, '') = '') AS no_ref,
+               COUNT(*) FILTER (WHERE COALESCE(referrer_host, '') <> '' AND own) AS own
+          FROM tagged
+         GROUP BY 1, 2
+        HAVING COUNT(*) FILTER (WHERE COALESCE(referrer_host, '') <> '' AND own) >= 10
+           AND COUNT(*) FILTER (WHERE COALESCE(referrer_host, '') <> '' AND own)
+               >= 0.8 * NULLIF(COUNT(*) FILTER (WHERE COALESCE(referrer_host, '') <> ''), 0)
+         ORDER BY views DESC
+         LIMIT 20`;
+}

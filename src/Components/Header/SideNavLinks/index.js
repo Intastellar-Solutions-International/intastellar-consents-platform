@@ -10,7 +10,7 @@ import {
     analyticsSearchConsolePath,
     analyticsHeatmapPath, analyticsRecordingsPath, analyticsBotsPath, analyticsLivePath,
     analyticsUserFlowPath,
-    analyticsConversionsPath, analyticsPageExperimentsPath, analyticsFormsPath,
+    analyticsConversionsPath, analyticsSalesPath, analyticsProductsPath, analyticsPageExperimentsPath, analyticsFormsPath,
     analyticsCohortPath, analyticsAlertsPath, analyticsScheduledReportsPath,
     analyticsReportsPath, analyticsReportBuilderPath,
     analyticsPerformancePath, analyticsPageWeightPath, analyticsDigestPath, analyticsGettingStartedPath,
@@ -161,7 +161,8 @@ export function buildShieldLinks() {
     ];
 }
 
-export function buildAnalyticsLinks(domain) {
+/** `revenue`: the site's dashboard mode shows sales (useShowsRevenue) — adds the Sales page. */
+export function buildAnalyticsLinks(domain, { revenue = false } = {}) {
     return [
         {
             name: "Overview",
@@ -251,8 +252,15 @@ export function buildAnalyticsLinks(domain) {
         },
         {
             divider: true,
-            label: "Leads",
+            label: revenue ? "Sales & leads" : "Leads",
         },
+        ...(revenue ? [{
+            name: "Sales",
+            path: analyticsSalesPath(domain),
+        }, {
+            name: "Products",
+            path: analyticsProductsPath(domain),
+        }] : []),
         {
             name: "Conversions",
             path: analyticsConversionsPath(domain),

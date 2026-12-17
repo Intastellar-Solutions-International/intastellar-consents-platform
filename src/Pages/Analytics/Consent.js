@@ -8,6 +8,7 @@ import "./Analytics.css";
 import RelatedPages from "../../Components/RelatedPages/index.js";
 import { reportsPath } from "../../Functions/domainPathSegments.js";
 import { appLocale } from "../../Functions/format.js";
+import { t } from "../../i18n/index.js";
 
 export default function AnalyticsConsent() {
     document.title = "Consent | Intastellar Analytics";
@@ -73,11 +74,16 @@ export default function AnalyticsConsent() {
                         return (
                             <div className="sa-consent-page-grid">
 
+                                {/* Two rates, both named: of every page view (what analytics
+                                    can see — the same figure as the impact estimator below),
+                                    and of the visitors who answered the banner (what the
+                                    industry benchmark compares). Showing one unnamed number
+                                    here and the other below read as a contradiction. */}
                                 <KpiCard className="sa-cg-kpi1"
                                     icon={<IconShieldCheck />}
                                     label="Statistics consent"
-                                    value={statRate + "%"}
-                                    sub={`${stat.yes.toLocaleString(appLocale())} yes · ${stat.no.toLocaleString(appLocale())} no`}
+                                    value={(total > 0 ? Math.round((stat.yes / total) * 100) : 0) + "%"}
+                                    sub={t("of all page views · {rate} of visitors who answered the banner ({yes} yes · {no} no)", { rate: statRate + "%", yes: stat.yes.toLocaleString(appLocale()), no: stat.no.toLocaleString(appLocale()) })}
                                     variant={statRate < 20 ? "warn" : null}
                                 >
                                     <IndustryBenchmarkNote benchmark={data.industryBenchmark} actualPct={statRate} />

@@ -41,6 +41,11 @@ export const SALE_KINDS = Object.freeze([
     "purchase", "view_item", "add_to_cart", "remove_from_cart", "wishlist_add",
     "view_basket", "begin_checkout", "checkout", "payment_info", "refund", "apply_coupon",
 ]);
+// Of the shop kinds only a purchase is a sale. The rest are steps toward one
+// (tier 'checkout'): shown in funnels, never in a conversion total — a total
+// that counted every basket view reported 11,324 "conversions" for 11 sales.
+export const PURCHASE_KINDS = Object.freeze(["purchase"]);
+export const CHECKOUT_KINDS = Object.freeze(SALE_KINDS.filter((k) => !PURCHASE_KINDS.includes(k)));
 export const LEAD_KINDS = Object.freeze(["lead"]);
 export const INTENT_KINDS = Object.freeze(["click"]);
 
@@ -56,7 +61,8 @@ export const AUTO_EVENT_NAMES = new Set([
     "form_success", "form_field_focus", "network_connection",
 ]);
 
-const SALE_KINDS_SET = new Set(SALE_KINDS);
+const PURCHASE_KINDS_SET = new Set(PURCHASE_KINDS);
+const CHECKOUT_KINDS_SET = new Set(CHECKOUT_KINDS);
 const LEAD_KINDS_SET = new Set(LEAD_KINDS);
 const INTENT_KINDS_SET = new Set(INTENT_KINDS);
 const LEAD_EVENT_NAMES_SET = new Set(LEAD_EVENT_NAMES);
@@ -66,7 +72,8 @@ const LEAD_EVENT_NAMES_SET = new Set(LEAD_EVENT_NAMES);
 // that hasn't joined analytics_event_defs at all would pass undefined).
 export function classifyTier(name, kind, { excludedForm = false } = {}) {
     if (LEAD_EVENT_NAMES_SET.has(name) && !excludedForm) return "lead";
-    if (SALE_KINDS_SET.has(kind)) return "sale";
+    if (PURCHASE_KINDS_SET.has(kind)) return "sale";
+    if (CHECKOUT_KINDS_SET.has(kind)) return "checkout";
     if (LEAD_KINDS_SET.has(kind)) return "lead";
     if (INTENT_KINDS_SET.has(kind)) return "intent";
     return "micro";
@@ -89,7 +96,8 @@ export function tierCaseSql(eventsAlias, defsAlias) {
     return `(
         CASE
             WHEN ${name} IN (${sqlList(LEAD_EVENT_NAMES)}) AND NOT ${excludedFormSql(eventsAlias)} THEN 'lead'
-            WHEN ${kind} IN (${sqlList(SALE_KINDS)}) THEN 'sale'
+            WHEN ${kind} IN (${sqlList(PURCHASE_KINDS)}) THEN 'sale'
+            WHEN ${kind} IN (${sqlList(CHECKOUT_KINDS)}) THEN 'checkout'
             WHEN ${kind} IN (${sqlList(LEAD_KINDS)}) THEN 'lead'
             WHEN ${kind} IN (${sqlList(INTENT_KINDS)}) THEN 'intent'
             ELSE 'micro'
@@ -102,7 +110,7 @@ export function tierCaseSql(eventsAlias, defsAlias) {
 // a goal set on the Forms page matches the same submissions here.
 export const formIdSql = (alias) => `(CASE
         WHEN ${alias}.extra_data->>'formId' IN ('form','unknown') OR ${alias}.extra_data->>'formId' IS NULL OR ${alias}.extra_data->>'formId' = ''
-        THEN COALESCE(NULLIF(${alias}.extra_data->>'action', ''), 'form')
+        THEN COALESCE(NULLIF(split_part(${alias}.extra_data->>'action', '?', 1), ''), 'form')
         ELSE ${alias}.extra_data->>'formId'
     END)`;
 
@@ -151,9 +159,11 @@ export const REVENUE_DASHBOARDS = ["ecommerce", "aviation", "tourism", "hospital
 // settings, so a checkout step there would count as a purchase: they get
 // leads and purchases only.
 export const SINGLE_ACTION_PLATFORMS = Object.freeze(["google_ads", "microsoft_ads"]);
+// Checkout steps Meta has a standard event for; refunds, coupons and basket
+// removals aren't sent anywhere.
+const META_CHECKOUT_KINDS = new Set(["view_item", "add_to_cart", "wishlist_add", "view_basket", "begin_checkout", "checkout", "payment_info"]);
 export function pushesTo(platform, name, kind, opts) {
     const tier = classifyTier(name, kind, opts);
-    if (tier !== "lead" && tier !== "sale") return false;
-    if (SINGLE_ACTION_PLATFORMS.includes(platform)) return tier === "lead" || kind === "purchase";
-    return true;
+    if (tier === "lead" || tier === "sale") return true;
+    return tier === "checkout" && !SINGLE_ACTION_PLATFORMS.includes(platform) && META_CHECKOUT_KINDS.has(kind);
 }

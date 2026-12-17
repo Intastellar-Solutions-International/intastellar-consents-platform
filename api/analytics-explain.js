@@ -1,6 +1,6 @@
 import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
-import { getApprovedDomains, isValidHostname } from "./_self-referral.js";
+import { getApprovedDomains, isValidHostname, getInternalTags } from "./_self-referral.js";
 import { channelSql } from "./analytics-report.js";
 import { explainChange, periods } from "./_explain.js";
 
@@ -40,7 +40,7 @@ export async function explain(db, member, query, { excludeBots = true } = {}) {
     );
     if (!sites.length) return { status: 404, body: { error: "No analytics site for this domain" } };
     const siteId = sites[0].id;
-    const { CHANNEL_CASE } = channelSql(domain, await getApprovedDomains(db, siteId));
+    const { CHANNEL_CASE } = channelSql(domain, await getApprovedDomains(db, siteId), await getInternalTags(db, siteId));
 
     const filters = [
         "is_embedded = false",

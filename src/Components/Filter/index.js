@@ -10,6 +10,7 @@ import {
     rangeThisWeek,
     rangeQuarterToDate,
     rangeThisYearToDate,
+    namedRangeLabel,
     computeCompareWindow,
     addDays,
 } from "./filterDatePresets.js";
@@ -195,8 +196,10 @@ export default function Filter({
         }
     }
 
-    const badgeText =
-        typeof numberOfDays === "number" && numberOfDays >= 0
+    const named = namedRangeLabel(toCalendarDay(date?.start), toCalendarDay(date?.end));
+    const badgeText = named
+        ? (named.key === "this_year" ? t("This year") : String(named.year))
+        : typeof numberOfDays === "number" && numberOfDays >= 0
             ? t("Last {count} days", { count: numberOfDays })
             : numberOfDays ? t(String(numberOfDays)) : ""; // preset names ("This week") are t() keys
 

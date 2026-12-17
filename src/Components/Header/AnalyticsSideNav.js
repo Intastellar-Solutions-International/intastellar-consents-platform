@@ -10,6 +10,7 @@ import { Icon } from "../ui/icons.js";
 import { OPEN_HELP_EVENT } from "../Help/index.js";
 import { t } from "../../i18n/index.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
+import { useShowsRevenue } from "../../Pages/Analytics/_shared.js";
 import { DATA_RESIDENCY } from "../../Functions/trustCopy.js";
 
 const { useContext, useMemo } = React;
@@ -41,11 +42,13 @@ export default function AnalyticsSideNav() {
         }
     }, [globalDomain, mode]);
 
+    // Sales only on e-commerce / booking dashboards
+    const revenue = useShowsRevenue(mode === "analytics" && !isCombinedOrClearDomain(globalDomain) ? String(globalDomain).trim().toLowerCase() : null) === true;
     const links = useMemo(
-        () => (mode === "analytics" ? buildAnalyticsLinks(globalDomain)
+        () => (mode === "analytics" ? buildAnalyticsLinks(globalDomain, { revenue })
             : mode === "shield" ? buildShieldLinks()
             : buildCmpLinks(platform, globalDomain, Number(getOrg?.()?.id) === 1)),
-        [mode, globalDomain, platform]
+        [mode, globalDomain, platform, revenue]
     );
 
     if (mode === "cmp" && !newShell) return null;

@@ -13,6 +13,7 @@ import { randomBytes } from "crypto";
 import { isValidIndustry } from "./_industry-benchmarks.js";
 import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
+import { cleanInternalTags, getApprovedDomains, internalTagSuggestionsSql } from "./_self-referral.js";
 const ALLOWED_ORIGINS = [
     "https://www.intastellarconsents.com",
     "https://www.consentsmanagement.com",
@@ -74,6 +75,7 @@ async function handler(req, res) {
         ALTER TABLE analytics_sites ADD COLUMN IF NOT EXISTS lead_qualifying_pages     TEXT[]       NOT NULL DEFAULT '{}';
         ALTER TABLE analytics_sites ADD COLUMN IF NOT EXISTS lead_qualifying_events    TEXT[]       NOT NULL DEFAULT '{}';
         ALTER TABLE analytics_sites ADD COLUMN IF NOT EXISTS dashboard_cards           JSONB;
+        ALTER TABLE analytics_sites ADD COLUMN IF NOT EXISTS internal_utm_tags         JSONB        NOT NULL DEFAULT '[]';
     `).catch(() => {});
 
     // ── GET (list mode): which of this org's domains have analytics set up ────
@@ -113,6 +115,27 @@ async function handler(req, res) {
     }
 
     // ── GET: return existing site key for a domain ────────────────────────────
+    // ── GET ?suggest=internalTags: UTM values that look like the site's own links
+    if (req.method === "GET" && req.query.suggest === "internalTags") {
+        const domain = (req.query.domain || "").trim().toLowerCase();
+        const { rows: sites } = await db.query(
+            `SELECT id, internal_utm_tags FROM analytics_sites WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) LIMIT 1`,
+            [orgId, domain],
+        ).catch(() => ({ rows: [] }));
+        if (!sites.length) return res.status(200).json({ suggestions: [] });
+        const saved = new Set(cleanInternalTags(sites[0].internal_utm_tags).map((t) => `${t.field}:${t.value.toLowerCase()}`));
+        const { rows } = await db.query(internalTagSuggestionsSql(domain, await getApprovedDomains(db, sites[0].id)), [sites[0].id])
+            .catch(() => ({ rows: [] }));
+        return res.status(200).json({
+            suggestions: rows
+                .filter((r) => !saved.has(`${r.field}:${String(r.value).toLowerCase()}`))
+                .map((r) => ({
+                    field: r.field, value: r.value,
+                    visits: Number(r.views), fromOwnPages: Number(r.own), withoutReferrer: Number(r.no_ref),
+                })),
+        });
+    }
+
     if (req.method === "GET") {
         const domain = (req.query.domain || "").trim().toLowerCase();
         if (!domain) return res.status(400).json({ error: "domain is required" });
@@ -125,7 +148,7 @@ async function handler(req, res) {
                     datalayer_enabled,
                     lead_quality_enabled, lead_require_engaged,
                     lead_qualifying_pages, lead_qualifying_events,
-                    industry, business_type, dashboard_cards
+                    industry, business_type, dashboard_cards, internal_utm_tags
              FROM analytics_sites
              WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2)
              LIMIT 1`,
@@ -179,6 +202,10 @@ async function handler(req, res) {
         if (Array.isArray(body.maskSelectors)) {
             sets.push(`recording_mask_selectors = $${i++}`);
             params.push(body.maskSelectors.map(s => String(s).slice(0, 200)).slice(0, 50));
+        }
+        if (Array.isArray(body.internalTags)) {
+            sets.push(`internal_utm_tags = $${i++}`);
+            params.push(JSON.stringify(cleanInternalTags(body.internalTags)));
         }
         if (typeof body.datalayerEnabled === "boolean") {
             sets.push(`datalayer_enabled = $${i++}`);
@@ -237,7 +264,7 @@ async function handler(req, res) {
                        recording_block_selectors, recording_mask_selectors,
                        datalayer_enabled, lead_quality_enabled, lead_require_engaged,
                        lead_qualifying_pages, lead_qualifying_events, industry, business_type,
-                       dashboard_cards`,
+                       dashboard_cards, internal_utm_tags`,
             params
         ).catch(() => ({ rows: [] }));
 

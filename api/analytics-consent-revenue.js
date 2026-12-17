@@ -39,7 +39,7 @@ export async function consentRevenueReport(db, member, query) {
 
     const [levels, pageviews, variantPv, variantConv] = await Promise.all([
         db.query(`
-            SELECT ace.consent_level, COUNT(*) AS conversions, COALESCE(SUM(ace.value_cents), 0) AS revenue_cents, MAX(ace.currency) AS currency
+            SELECT ace.consent_level, COUNT(*) AS conversions, COALESCE(SUM(ace.value_cents), 0) AS revenue_cents, mode() WITHIN GROUP (ORDER BY ace.currency) FILTER (WHERE ace.value_cents IS NOT NULL AND NULLIF(ace.currency, '') IS NOT NULL) AS currency
               FROM analytics_custom_events ace
               LEFT JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name
              WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3 AND ${headline}

@@ -111,6 +111,8 @@ export default function AnalyticsAcquisition() {
     const maxChannel   = useMemo(() => Math.max(...(data?.channels   || []).map(c => c.events), 1), [data]);
     const maxUtm       = useMemo(() => Math.max(...(data?.utmSources || []).map(u => u.events), 1), [data]);
     const maxPages     = useMemo(() => Math.max(...(data?.topPages   || []).map(p => p.views),  1), [data]);
+    // Pages from several of the site's domains: name the host, "/" exists on each
+    const multiHost    = useMemo(() => new Set((data?.topPages || []).map(p => p.host).filter(Boolean)).size > 1, [data]);
     const maxReferrer  = useMemo(() => Math.max(...(data?.referrers  || []).map(r => r.events), 1), [data]);
     const maxHost      = useMemo(() => Math.max(...(data?.hosts      || []).map(h => h.events), 1), [data]);
 
@@ -286,8 +288,11 @@ export default function AnalyticsAcquisition() {
                                     </thead>
                                     <tbody>
                                         {data.topPages.map(p => (
-                                            <tr key={p.pathname}>
-                                                <td className="sa-table__path" title={p.pathname}>{p.pathname}</td>
+                                            <tr key={`${p.host || ""}${p.pathname}`}>
+                                                <td className="sa-table__path" title={(p.host || "") + p.pathname}>
+                                                    {multiHost && p.host && <span className="sa-table__host">{p.host}</span>}
+                                                    {p.pathname}
+                                                </td>
                                                 <td className="sa-table__num">{p.views.toLocaleString(appLocale())}</td>
                                                 <td className="sa-table__num">{p.sessions.toLocaleString(appLocale())}</td>
                                                 {data.modelled ? <td className="sa-table__num sa-table__modelled">{p.modelledSessions != null ? `≈ ${p.modelledSessions.toLocaleString(appLocale())}` : "—"}</td> : null}
@@ -402,7 +407,11 @@ export default function AnalyticsAcquisition() {
                             <div className="sa-panel sa-acq-hosts">
                                 <h3 className="sa-panel__title">
                                     <IconGlobe className="sa-icon" /> Hosts
-                                    <span className="sa-panel__consent-note">where the tracker actually ran</span>
+                                    <span className="sa-panel__consent-note">
+                                        {segment?.host
+                                            ? <>{t("only {host}", { host: segment.host })} · <button type="button" className="sa-event-row__snippet-toggle" onClick={() => setSegment((sg) => ({ ...sg, host: "" }))}>{t("show all domains")}</button></>
+                                            : t("every page counts all of these — click one to see only it")}
+                                    </span>
                                 </h3>
                                 <table className="sa-table">
                                     <thead>
@@ -417,7 +426,8 @@ export default function AnalyticsAcquisition() {
                                         {data?.hosts?.map((h, i) => (
                                             <tr key={i}>
                                                 <td
-                                                    className="sa-table__path"
+                                                    className={"sa-table__path" + (h.host !== "(unknown)" ? " sa-table__path--link" : "")}
+                                                    onClick={h.host !== "(unknown)" ? () => setSegment((sg) => ({ ...sg, host: h.host })) : undefined}
                                                     title={h.host === "(unknown)"
                                                         ? "No hostname was reported with these events — usually pageviews sent before host tracking was added to this site's tracking snippet, or from a cached/self-hosted copy of the snippet that predates it. Re-copying the current snippet from Settings resolves this going forward."
                                                         : h.host}

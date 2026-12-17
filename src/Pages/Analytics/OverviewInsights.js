@@ -184,10 +184,11 @@ export function buildInsights({ data, prevData, conversions, prevConversions, pa
     // ── Page riser (only pages in both periods' top lists — a page missing
     // from the previous top list isn't necessarily new) ─────────────────────
     if (prevData?.topPages) {
-        const prevBy = new Map(prevData.topPages.map(p => [p.pathname, p.views]));
+        const pageKey = (p) => `${p.host || ""}${p.pathname}`;
+        const prevBy = new Map(prevData.topPages.map(p => [pageKey(p), p.views]));
         let best = null;
         for (const p of data.topPages || []) {
-            const prev = prevBy.get(p.pathname);
+            const prev = prevBy.get(pageKey(p));
             if (!prev || p.views < 20) continue;
             const change = pctChange(p.views, prev);
             if (change >= 50 && (!best || change > best.change)) best = { ...p, prev, change };

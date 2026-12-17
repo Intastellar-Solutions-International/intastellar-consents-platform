@@ -174,6 +174,18 @@ export function analyticsConversionsPath(domainUnicode, section) {
     return `/analytics/${seg}/conversions${suffix}`;
 }
 
+export function analyticsSalesPath(domainUnicode) {
+    const seg = encodeDomainPathSegment(domainUnicode);
+    if (!seg) return "/analytics/sales";
+    return `/analytics/${seg}/sales`;
+}
+
+export function analyticsProductsPath(domainUnicode) {
+    const seg = encodeDomainPathSegment(domainUnicode);
+    if (!seg) return "/analytics/products";
+    return `/analytics/${seg}/products`;
+}
+
 export function analyticsAdSpendPath(domainUnicode) {
     const seg = encodeDomainPathSegment(domainUnicode);
     if (!seg) return "/analytics/ad-spend";
@@ -321,7 +333,7 @@ export function navigateWithDomain(history, platformId, domainUnicode, pathname)
         if (pathname === "/analytics/getting-started" || pathname === "/analytics/getting-started/") {
             return;
         }
-        const leaf = ["/marketing", "/audience", "/segments", "/acquisition", "/consent", "/heatmap", "/recordings", "/bots", "/user-flow", "/conversions", "/ad-spend", "/attribution", "/settings", "/google-analytics", "/search-console", "/page-experiments", "/cohorts", "/alerts", "/scheduled-reports", "/forms", "/performance", "/page-weight", "/event-debugger"].find(s => pathname.includes(s));
+        const leaf = ["/marketing", "/audience", "/segments", "/acquisition", "/consent", "/heatmap", "/recordings", "/bots", "/user-flow", "/conversions", "/sales", "/products", "/ad-spend", "/attribution", "/settings", "/google-analytics", "/search-console", "/page-experiments", "/cohorts", "/alerts", "/scheduled-reports", "/forms", "/performance", "/page-weight", "/event-debugger"].find(s => pathname.includes(s));
         if (leaf === "/marketing")        history.push(analyticsMarketingPath(domainUnicode));
         else if (leaf === "/audience")    history.push(analyticsAudiencePath(domainUnicode));
         else if (leaf === "/segments")    history.push(analyticsSegmentsPath(domainUnicode));
@@ -332,6 +344,8 @@ export function navigateWithDomain(history, platformId, domainUnicode, pathname)
         else if (leaf === "/bots")        history.push(analyticsBotsPath(domainUnicode));
         else if (leaf === "/user-flow")   history.push(analyticsUserFlowPath(domainUnicode));
         else if (leaf === "/conversions") history.push(analyticsConversionsPath(domainUnicode));
+        else if (leaf === "/sales")       history.push(analyticsSalesPath(domainUnicode));
+        else if (leaf === "/products")    history.push(analyticsProductsPath(domainUnicode));
         else if (leaf === "/ad-spend")    history.push(analyticsAdSpendPath(domainUnicode));
         else if (leaf === "/attribution") history.push(analyticsAttributionPath(domainUnicode));
         else if (leaf === "/settings")   history.push(analyticsSettingsPath(domainUnicode));

@@ -155,6 +155,7 @@ export function ConsentImpactPanel({ impact, modelled }) {
                         {STATISTICS_CONSENT.label}
                     </span>
                     <span className="sa-ci-kpi__value">{formatPercent(consentRate)}</span>
+                    <span className="sa-ci-kpi__note">{t("of all page views")}</span>
                 </div>
                 <div className="sa-ci-kpi">
                     <span className="sa-ci-kpi__label">Observed sessions</span>

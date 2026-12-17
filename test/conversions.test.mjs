@@ -18,10 +18,11 @@ test("classifyTier: kind='lead' (e.g. a booking-confirmation event) is Lead", ()
     assert.strictEqual(classifyTier("demo_requested", "lead"), "lead");
 });
 
-test("classifyTier: purchase/e-commerce kinds are Sale, not Lead", () => {
+test("classifyTier: a purchase is a Sale; checkout steps lead up to it and never count as one", () => {
     assert.strictEqual(classifyTier("purchase", "purchase"), "sale");
-    assert.strictEqual(classifyTier("add_to_cart_event", "add_to_cart"), "sale");
-    assert.strictEqual(classifyTier("checkout_event", "checkout"), "sale");
+    assert.strictEqual(classifyTier("add_to_cart_event", "add_to_cart"), "checkout");
+    assert.strictEqual(classifyTier("checkout_event", "checkout"), "checkout");
+    assert.strictEqual(classifyTier("view_basket", "view_basket"), "checkout");
 });
 
 test("classifyTier: a CTA click is Intent, never Lead or Sale", () => {

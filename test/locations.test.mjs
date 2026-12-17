@@ -216,8 +216,8 @@ test("form goals: a form marked 'not a lead' stops counting; lead types name the
     assert.match(sql, /fg\.counts = false/);
     // Same form id normalisation as the Forms report, so goals match its rows
     const forms = readFileSync(new URL("../api/analytics-forms.js", import.meta.url), "utf8");
-    assert.match(forms, /THEN COALESCE\(NULLIF\(extra_data->>'action', ''\), 'form'\)/);
-    assert.match(formLeadTypeSql("ace"), /THEN COALESCE\(NULLIF\(ace\.extra_data->>'action', ''\), 'form'\)/);
+    assert.match(forms, /THEN COALESCE\(NULLIF\(split_part\(extra_data->>'action', '\?', 1\), ''\), 'form'\)/);
+    assert.match(formLeadTypeSql("ace"), /THEN COALESCE\(NULLIF\(split_part\(ace\.extra_data->>'action', '\?', 1\), ''\), 'form'\)/);
     const { cleanGoal } = await import("../api/analytics-form-goals.js");
     assert.deepEqual(cleanGoal({ formId: " book-demo ", leadType: "  Demo   call " }), { formId: "book-demo", leadType: "Demo call", counts: true });
     assert.deepEqual(cleanGoal({ formId: "news", leadType: "x", counts: false }), { formId: "news", leadType: null, counts: false });
@@ -235,6 +235,9 @@ test("goals: chips per goal with an All total; keys are validated", async () => 
     assert.deepEqual(goals.map((g) => [g.key, g.count]), [["all", 48], ["type:Demo", 29], ["type:Trial", 13], ["forms", 6]]);
     assert.equal(Math.round(goals[1].trend), 45);
     assert.equal(goals[2].trend, null, "no trend without a previous count");
+    const pinned = shapeGoals([{ goal_key: "event:checkout", cur: "5", prev: "2" }], new Map([["purchase", "Purchase"]]), ["event:purchase"]);
+    assert.deepEqual(pinned.map((g) => [g.key, g.label, g.count]), [["all", "All conversions", 5], ["event:checkout", "checkout", 5], ["event:purchase", "Purchase", 0]],
+        "a registered purchase keeps its chip in a period without one");
     assert.equal(cleanGoalKey("type:Demo"), "type:Demo");
     assert.equal(cleanGoalKey("event:purchase"), "event:purchase");
     assert.equal(cleanGoalKey("event:x' OR 1=1"), "all");

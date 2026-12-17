@@ -1,3 +1,4 @@
+import { cleanInternalTags } from "./_self-referral.js";
 import { getPool } from "./_db.js";
 /**
  * GET /api/analytics-site-config?site=<siteKey>
@@ -55,6 +56,12 @@ export default async function handler(req, res) {
         ).catch(() => ({ rows: [] })),
     ]);
 
+    // The site's own link tags — the tracker doesn't store them as a visitor's campaign
+    const { rows: tagRows } = await db.query(
+        `SELECT internal_utm_tags FROM analytics_sites WHERE id = $1`, [siteId],
+    ).catch(() => ({ rows: [] }));
+    const internalTags = cleanInternalTags(tagRows[0]?.internal_utm_tags);
+
     const datalayerRules = datalayerRuleRows.rows.map(r => ({
         datalayerEvent:    r.datalayer_event,
         mapsToName:        r.maps_to_name,
@@ -74,5 +81,6 @@ export default async function handler(req, res) {
         datalayerEnabled: site.datalayer_enabled === true,
         datalayerRules,
         approvedDomains:  approvedDomainRows.rows.map(r => r.domain),
+        internalTags,
     });
 }

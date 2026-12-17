@@ -9254,3 +9254,141 @@ details[open] .ca-context-summary::before { content: "▾"; }
 .sa-event-edit__actions { display: flex; gap: var(--space-2); }
 .sa-event-edit__hint, .sa-event-edit .sa-notice { grid-column: 1 / -1; margin: 0; }
 @media (max-width: 760px) { .sa-event-edit { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── Sales (Sales.js) and Products (Products.js) ───────────────────────── */
+.sa-sales-page { display: flex; flex-direction: column; gap: 12px; }
+.sa-sales-page__alert { margin: 0; }
+.sa-sales-page[aria-busy="true"], .sa-sales-kpis[aria-busy="true"], .sa-sales-two[aria-busy="true"], .sa-sales-grid[aria-busy="true"] { opacity: 0.6; }
+
+/* KPIs: all five in one row on wide screens */
+.sa-sales-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.sa-sales-kpis .sa-kpi { min-width: 0; }
+@media (max-width: 1280px) { .sa-sales-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px)  { .sa-sales-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px)  { .sa-sales-kpis { grid-template-columns: minmax(0, 1fr); } }
+.sa-sales-deltas { display: flex; flex-direction: column; gap: 2px; margin-top: var(--space-2); }
+.sa-sales-delta { font-size: var(--text-xs); font-weight: 600; color: var(--color-text-muted); white-space: nowrap; }
+.sa-sales-delta--good { color: var(--color-success); }
+.sa-sales-delta--bad  { color: var(--color-danger-text); }
+
+.sa-sales-two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+}
+.sa-sales-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+}
+@media (max-width: 1100px) {
+    .sa-sales-two { grid-template-columns: minmax(0, 1fr); }
+    .sa-sales-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) { .sa-sales-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Long names wrap instead of being cut off */
+.sa-sales-wrap { white-space: normal; overflow-wrap: anywhere; }
+.sa-sales-muted { color: var(--color-text-muted); font-size: var(--text-sm); }
+.sa-sales-bad { color: var(--color-danger-text); font-weight: 600; }
+
+/* Tracking health check — status always with icon + label, never colour alone */
+.sa-health__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.sa-health__summary { margin: 0; font-size: var(--text-sm); color: var(--color-text-secondary); }
+.sa-health__icon--bad  { color: var(--color-danger); }
+.sa-health__icon--warn { color: var(--color-warning); }
+.sa-health__icon--ok   { color: var(--color-success); }
+.sa-health__list {
+    list-style: none; margin: var(--space-3) 0 0; padding: 0;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3);
+}
+@media (max-width: 900px) { .sa-health__list { grid-template-columns: minmax(0, 1fr); } }
+.sa-health__item {
+    display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--space-3); align-items: start;
+    padding: var(--space-3); border-radius: var(--radius-md);
+    border: 1px solid var(--color-border); border-left-width: 3px;
+}
+.sa-health__item--bad  { border-left-color: var(--color-danger); }
+.sa-health__item--warn { border-left-color: var(--color-warning); }
+.sa-health__item--info { border-left-color: var(--color-info); }
+.sa-health__item--ok   { border-left-color: var(--color-success); }
+.sa-health__status { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.sa-health__item--bad  .sa-health__status { color: var(--color-danger-text); }
+.sa-health__item--warn .sa-health__status { color: var(--color-warning); }
+.sa-health__item--info .sa-health__status { color: var(--color-info-text); }
+.sa-health__item--ok   .sa-health__status { color: var(--color-success); }
+.sa-health__body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.sa-health__body strong { color: var(--color-text-primary); }
+.sa-health__fix { color: var(--color-text-primary); }
+.sa-health__fix::before { content: "→ "; color: var(--color-text-muted); }
+.sa-health__more summary, .sa-health__passed > summary { cursor: pointer; color: var(--color-text-muted); font-size: var(--text-sm); margin-top: var(--space-2); }
+.sa-health__more[open] { grid-column: 1 / -1; }
+@media (max-width: 520px) { .sa-health__item { grid-template-columns: minmax(0, 1fr); } }
+
+/* Weekly chart */
+.sa-sales-chart__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.sa-sales-legend { display: flex; gap: var(--space-4); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--color-text-secondary); }
+.sa-sales-legend li { display: flex; align-items: center; gap: var(--space-2); }
+.sa-sales-legend__swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.sa-sales-legend__swatch--revenue { background: var(--color-data); }
+.sa-sales-legend__swatch--spend { background: rgb(var(--c-data-2)); }
+.sa-sales-chart__plot { position: relative; width: 100%; margin-top: var(--space-3); }
+.sa-sales-chart__plot svg { display: block; }
+.sa-sales-chart__grid { stroke: var(--color-border); stroke-width: 1; }
+.sa-sales-chart__tick { fill: var(--color-text-muted); font-size: 12px; }
+.sa-sales-chart__bar--revenue { fill: var(--color-data); }
+.sa-sales-chart__bar--spend { fill: rgb(var(--c-data-2)); }
+.sa-sales-chart__hover { fill: rgb(var(--c-white) / 0.05); }
+.sa-sales-chart__tip {
+    position: absolute; top: 0; transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: 2px;
+    padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+    background: var(--color-bg-raised); border: 1px solid var(--color-border-strong);
+    font-size: var(--text-sm); color: var(--color-text-primary); white-space: nowrap; pointer-events: none;
+}
+.sa-sales-chart__tip span { display: flex; align-items: center; gap: var(--space-1); color: var(--color-text-secondary); }
+.sa-sales-chart__table { margin-top: var(--space-2); font-size: var(--text-sm); }
+.sa-sales-chart__table summary { cursor: pointer; color: var(--color-text-muted); }
+
+/* Funnel: drop-off between steps, red only on the worst */
+.sa-sales-funnel { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; }
+.sa-sales-funnel__step { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 4.5rem; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; }
+.sa-sales-funnel__label { display: flex; flex-direction: column; color: var(--color-text-primary); font-size: var(--text-sm); }
+.sa-sales-funnel__label small { color: var(--color-text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.sa-sales-funnel__count { text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
+.sa-sales-funnel__drop { padding: 0 0 0 var(--space-3); margin-left: var(--space-2); border-left: 2px solid var(--color-border); font-size: var(--text-xs); color: var(--color-text-muted); }
+.sa-sales-funnel__drop--worst { border-left-color: var(--color-danger); color: var(--color-danger-text); font-weight: 600; }
+
+/* Campaigns nested under their platform */
+.sa-sales-campaigns__table th[scope="rowgroup"] { text-align: left; font-weight: 700; color: var(--color-text-primary); }
+.sa-sales-campaigns__platform > * { background: rgb(var(--c-white) / 0.04); border-top: 1px solid var(--color-border-strong); }
+.sa-sales-campaigns__row td:first-child { padding-left: var(--space-6); }
+.sa-sales-badge {
+    display: inline-block; margin-left: var(--space-2); padding: 0 var(--space-2); border-radius: 999px;
+    border: 1px solid rgb(var(--c-warning) / 0.5); color: var(--color-warning);
+    font-size: var(--text-xs); font-weight: 600; white-space: nowrap;
+}
+.sa-sales-sort { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.sa-sales-sort[aria-pressed="true"] { color: var(--color-text-primary); }
+.sa-sales-share { white-space: nowrap; }
+.sa-sales-share .sa-mini-bar { display: inline-block; width: 48px; vertical-align: middle; }
+
+/* Cross-site tracking: "Pending approval" heading with Dismiss all beside it */
+.sa-foreign-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: 8px; }
+.sa-foreign-head__ask { font-size: var(--text-sm); color: var(--color-text-secondary); }
+
+/* Top pages across several domains: the host before the path */
+.sa-table__host { display: block; font-size: var(--text-xs); color: var(--color-text-muted); }
+.sa-table__path--link { cursor: pointer; }
+.sa-table__path--link:hover { color: var(--color-accent-strong); text-decoration: underline; }
+
+/* Analytics settings → Your own link tags */
+.sa-own-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.sa-own-tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: 999px; border: 1px solid var(--color-border-strong); font-size: var(--text-sm); }
+.sa-own-tag button { background: none; border: 0; color: var(--color-text-muted); cursor: pointer; font-size: var(--text-base); line-height: 1; padding: 0 2px; }
+.sa-own-tag button:hover { color: var(--color-danger-text); }
+.sa-own-tags__suggest { margin: var(--space-3) 0; }
+.sa-own-tags__add { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; margin-top: var(--space-3); }
+@media (max-width: 520px) { .sa-own-tags__add { grid-template-columns: minmax(0, 1fr); } }

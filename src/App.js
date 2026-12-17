@@ -77,6 +77,8 @@ import AnalyticsRecordings, { AnalyticsRecordingDetail } from "./Pages/Analytics
 import AnalyticsBots from "./Pages/Analytics/Bots.js";
 import AnalyticsUserFlow from "./Pages/Analytics/UserFlow.js";
 import AnalyticsConversionsOverview from "./Pages/Analytics/ConversionsOverview.js";
+import AnalyticsSales from "./Pages/Analytics/Sales.js";
+import AnalyticsProducts from "./Pages/Analytics/Products.js";
 import PageExperiments from "./Pages/Analytics/PageExperiments.js";
 import PageExperimentEditor from "./Pages/Analytics/PageExperimentEditor.js";
 import PageExperimentVariantDetail from "./Pages/Analytics/PageExperimentVariantDetail.js";
@@ -461,6 +463,26 @@ export default function App() {
                                         <Route path="/analytics/conversions/:section?" exact>
                                             {subscriptionLoading ? <LoadingSpinner /> : needsPayment ? <SubscriptionPlans /> : !canAccess('starter') ? <TierGate minTier="starter" featureName="Conversions" fullPage /> : <ErrorBoundary>
                                                 <AnalyticsConversionsOverview />
+                                            </ErrorBoundary>}
+                                        </Route>
+                                        <Route path="/analytics/:handle/sales" exact>
+                                            {subscriptionLoading ? <LoadingSpinner /> : needsPayment ? <SubscriptionPlans /> : !canAccess('starter') ? <TierGate minTier="starter" featureName="Sales" fullPage /> : <ErrorBoundary>
+                                                <AnalyticsSales />
+                                            </ErrorBoundary>}
+                                        </Route>
+                                        <Route path="/analytics/sales" exact>
+                                            {subscriptionLoading ? <LoadingSpinner /> : needsPayment ? <SubscriptionPlans /> : !canAccess('starter') ? <TierGate minTier="starter" featureName="Sales" fullPage /> : <ErrorBoundary>
+                                                <AnalyticsSales />
+                                            </ErrorBoundary>}
+                                        </Route>
+                                        <Route path="/analytics/:handle/products" exact>
+                                            {subscriptionLoading ? <LoadingSpinner /> : needsPayment ? <SubscriptionPlans /> : !canAccess('starter') ? <TierGate minTier="starter" featureName="Products" fullPage /> : <ErrorBoundary>
+                                                <AnalyticsProducts />
+                                            </ErrorBoundary>}
+                                        </Route>
+                                        <Route path="/analytics/products" exact>
+                                            {subscriptionLoading ? <LoadingSpinner /> : needsPayment ? <SubscriptionPlans /> : !canAccess('starter') ? <TierGate minTier="starter" featureName="Products" fullPage /> : <ErrorBoundary>
+                                                <AnalyticsProducts />
                                             </ErrorBoundary>}
                                         </Route>
                                         <Route path="/analytics/:handle/event/:eventName" exact>

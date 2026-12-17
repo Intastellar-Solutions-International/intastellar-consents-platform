@@ -2,6 +2,7 @@ const { useState, useEffect, useContext, useMemo } = React;
 const useParams = window.ReactRouterDOM.useParams;
 const Link = window.ReactRouterDOM.Link;
 import { DomainContext } from "../../App.js";
+import { t } from "../../i18n/index.js";
 import {
     useSyncDomainFromRoute, isCombinedOrClearDomain, } from "../../Functions/domainPathSegments.js";
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
@@ -325,7 +326,11 @@ export default function GoogleAnalytics() {
                                         icon={<IconUsers />}
                                         label="Users"
                                         value={fmtInt(summary.totalUsers)}
-                                        sub={`${fmtInt(summary.newUsers)} new`}
+                                        sub={summary.totalUsers > summary.sessions
+                                            // GA's own figure: with Consent Mode, each page view from a visitor
+                                            // who declined is a cookieless ping counted as a new user, without a session
+                                            ? t("{count} new · more users than sessions: Google counts every page view without consent (Consent Mode) as a new user", { count: fmtInt(summary.newUsers) })
+                                            : `${fmtInt(summary.newUsers)} new`}
                                     />
                                     <KpiCard
                                         icon={<IconCursorClick />}

@@ -661,6 +661,19 @@ function CrossSiteSection({ domain }) {
         load();
     };
 
+    // Two-step so a stray click can't clear the whole list
+    const [confirmAll, setConfirmAll] = useState(false);
+    const dismissAll = async () => {
+        setSaving("*");
+        await fetch(FOREIGN_DOMAINS_URL + `?domain=${encodeURIComponent(domain)}&pending=all`, {
+            method: "DELETE",
+            headers: authHeaders(),
+        }).catch(() => null);
+        setSaving(null);
+        setConfirmAll(false);
+        load();
+    };
+
     const pending  = domains.filter(d => !d.approved);
     const approved = domains.filter(d =>  d.approved);
 
@@ -682,8 +695,25 @@ function CrossSiteSection({ domain }) {
 
             {pending.length > 0 && (
                 <div style={{ marginBottom: 20 }}>
-                    <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", color: "rgba(251,191,36,0.7)", marginBottom: 8 }}>
-                        Pending approval
+                    <div className="sa-foreign-head">
+                        <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", color: "rgba(251,191,36,0.7)" }}>
+                            Pending approval · {pending.length.toLocaleString(appLocale())}
+                        </div>
+                        {pending.length > 1 && (confirmAll ? (
+                            <div className="sa-foreign-row__actions">
+                                <span className="sa-foreign-head__ask">{t("Dismiss all {count} pending domains?", { count: pending.length.toLocaleString(appLocale()) })}</span>
+                                <button className="sa-btn sa-btn--sm" disabled={saving === "*"} onClick={dismissAll}>
+                                    {saving === "*" ? "…" : t("Yes, dismiss all")}
+                                </button>
+                                <button className="sa-btn sa-btn--sm sa-btn--ghost" disabled={saving === "*"} onClick={() => setConfirmAll(false)}>
+                                    {t("Cancel")}
+                                </button>
+                            </div>
+                        ) : (
+                            <button className="sa-btn sa-btn--sm sa-btn--ghost" onClick={() => setConfirmAll(true)}>
+                                {t("Dismiss all")}
+                            </button>
+                        ))}
                     </div>
                     {pending.map(d => (
                         <div key={d.domain} className="sa-foreign-row sa-foreign-row--pending">
@@ -736,6 +766,110 @@ function CrossSiteSection({ domain }) {
                     ))}
                 </div>
             )}
+        </div>
+    );
+}
+
+// ── Own link tags ─────────────────────────────────────────────────────────────
+
+const TAG_FIELD_LABEL = { utm_source: "utm_source", utm_medium: "utm_medium", utm_campaign: "utm_campaign" };
+
+/**
+ * UTM values the site puts on its own links (a header banner, a link to the
+ * booking portal). Visits carrying one count as direct, never as a campaign —
+ * see internalTagClause in api/_self-referral.js. Suggestions come from tags
+ * that mostly arrive from the site's own pages.
+ */
+function OwnTagsSection({ domain }) {
+    const [tags, setTags] = useState(null);
+    const [suggestions, setSuggestions] = useState([]);
+    const [field, setField] = useState("utm_campaign");
+    const [value, setValue] = useState("");
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState(null);
+
+    const load = useCallback(() => {
+        if (!domain) return;
+        const q = encodeURIComponent(domain);
+        fetch(`${SITE_URL}?domain=${q}`, { headers: authHeaders() })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => setTags(Array.isArray(d?.internal_utm_tags) ? d.internal_utm_tags : []))
+            .catch(() => setTags([]));
+        fetch(`${SITE_URL}?domain=${q}&suggest=internalTags`, { headers: authHeaders() })
+            .then((r) => (r.ok ? r.json() : { suggestions: [] }))
+            .then((d) => setSuggestions(d.suggestions || []))
+            .catch(() => setSuggestions([]));
+    }, [domain]);
+    useEffect(() => { load(); }, [load]);
+
+    const save = async (next) => {
+        setSaving(true);
+        setError(null);
+        const r = await fetch(`${SITE_URL}?domain=${encodeURIComponent(domain)}`, {
+            method: "PATCH", headers: authHeaders(), body: JSON.stringify({ internalTags: next }),
+        }).catch(() => null);
+        setSaving(false);
+        if (!r?.ok) { setError(t("The tags could not be saved.")); return; }
+        const d = await r.json().catch(() => null);
+        setTags(Array.isArray(d?.internal_utm_tags) ? d.internal_utm_tags : next);
+        const saved = new Set(next.map((x) => `${x.field}:${x.value.toLowerCase()}`));
+        setSuggestions((s) => s.filter((x) => !saved.has(`${x.field}:${String(x.value).toLowerCase()}`)));
+    };
+    const add = (list) => save([...(tags || []), ...list.map(({ field: f, value: v }) => ({ field: f, value: v }))]);
+    const remove = (i) => save((tags || []).filter((_, j) => j !== i));
+
+    if (tags == null) return <SkeletonRows rows={2} />;
+    return (
+        <div>
+            <p style={{ fontSize: 13, color: "rgba(180,180,180,0.65)", marginBottom: 12, lineHeight: 1.5 }}>
+                {t("UTM tags on your own links — a header banner, a link from your site to its booking portal — say which link was clicked, not where the visitor came from. Visits with one of these count as direct and never as a campaign. Tags on links from your own pages are recognised automatically; list them here when your site sends no referrer.")}
+            </p>
+
+            {tags.length > 0 ? (
+                <div className="sa-own-tags">
+                    {tags.map((x, i) => (
+                        <span key={`${x.field}:${x.value}`} className="sa-own-tag">
+                            <code>{TAG_FIELD_LABEL[x.field]}={x.value}</code>
+                            <button type="button" aria-label={t("Remove")} disabled={saving} onClick={() => remove(i)}>×</button>
+                        </span>
+                    ))}
+                </div>
+            ) : (
+                <p style={{ fontSize: 13, color: "rgba(180,180,180,0.4)", fontStyle: "italic" }}>{t("No tags listed yet.")}</p>
+            )}
+
+            {suggestions.length > 0 && (
+                <div className="sa-own-tags__suggest">
+                    <div className="sa-foreign-head">
+                        <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", color: "rgba(251,191,36,0.7)" }}>
+                            {t("Suggested — mostly reached from your own pages (last 90 days)")}
+                        </div>
+                        <button className="sa-btn sa-btn--sm sa-btn--ghost" disabled={saving} onClick={() => add(suggestions)}>{t("Add all")}</button>
+                    </div>
+                    {suggestions.map((x) => (
+                        <div key={`${x.field}:${x.value}`} className="sa-foreign-row sa-foreign-row--pending">
+                            <div className="sa-foreign-row__domain"><code>{TAG_FIELD_LABEL[x.field]}={x.value}</code></div>
+                            <div className="sa-foreign-row__meta">
+                                {t("{visits} visits · {own} from your pages · {none} without a referrer", {
+                                    visits: x.visits.toLocaleString(appLocale()), own: x.fromOwnPages.toLocaleString(appLocale()), none: x.withoutReferrer.toLocaleString(appLocale()),
+                                })}
+                            </div>
+                            <div className="sa-foreign-row__actions">
+                                <button className="sa-btn sa-btn--sm sa-btn--approve" disabled={saving} onClick={() => add([x])}>{t("Add")}</button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            <form className="sa-own-tags__add" onSubmit={(e) => { e.preventDefault(); if (value.trim()) { add([{ field, value: value.trim() }]); setValue(""); } }}>
+                <select className="sa-select" value={field} onChange={(e) => setField(e.target.value)}>
+                    {Object.keys(TAG_FIELD_LABEL).map((f) => <option key={f} value={f}>{f}</option>)}
+                </select>
+                <input className="sa-loc__input" value={value} maxLength={255} placeholder={t("e.g. Booking2026")} onChange={(e) => setValue(e.target.value)} />
+                <button type="submit" className="sa-btn sa-btn--sm" disabled={saving || !value.trim()}>{t("Add tag")}</button>
+            </form>
+            {error && <p className="sa-notice sa-notice--error">{error}</p>}
         </div>
     );
 }
@@ -1016,6 +1150,10 @@ export default function AnalyticsSettings() {
 
                     <Section title="Cross-site tracking">
                         <CrossSiteSection domain={domain} />
+                    </Section>
+
+                    <Section title={t("Your own link tags")} id="own-tags">
+                        <OwnTagsSection domain={domain} />
                     </Section>
 
                     <Section title="Display Currency">

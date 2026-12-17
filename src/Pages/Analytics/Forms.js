@@ -44,6 +44,12 @@ function useFormsReport(domain, fromIso, toIso) {
 // that don't carry a server-computed `label` (only the main per-form
 // breakdown does, via `f.label` — see its render below, where that richer,
 // provider-aware label is preferred over calling this directly).
+/** Site search, not a form to complete: by its id, class, label or action. */
+export function isSearchForm(f) {
+    return /(^|[^a-z])(search|s[oø]g(ning)?|suche|recherche|buscar|zoek|query)([^a-z]|$)/i
+        .test([f.formId, f.label, f.formAction].filter(Boolean).join(" "));
+}
+
 function cleanFormId(id) {
     if (!id || id === "unknown" || id === "form") return "Unnamed form";
     return id
@@ -200,8 +206,16 @@ function FormsTable({ forms, abandonMap, domain, formGoals }) {
                                 )}
                                 <MiniBar value={f.submissions} max={maxSubs} color="rgba(99,102,241,0.5)" />
                             </td>
-                            <td className="sa-table__num">{f.submissions.toLocaleString(appLocale())}</td>
-                            <td className="sa-table__num" style={rateColor ? { color: rateColor, fontWeight: 600 } : {}}>
+                            <td className="sa-table__num">
+                                {f.submissions.toLocaleString(appLocale())}
+                                {f.anonymousSubmissions > 0 && (
+                                    <span className="sa-form-action" title={t("Submissions from visitors without statistics consent can't be tied to a visit or a start. Many submissions here with few starts often means bots.")}>
+                                        {t("{count} without consent", { count: f.anonymousSubmissions.toLocaleString(appLocale()) })}
+                                    </span>
+                                )}
+                            </td>
+                            <td className="sa-table__num" style={rateColor ? { color: rateColor, fontWeight: 600 } : {}}
+                                title={rate != null ? t("{submitted} of {started} consented visits that started the form submitted it", { submitted: (f.sessionSubmissions ?? 0).toLocaleString(appLocale()), started: (f.sessionStarters ?? 0).toLocaleString(appLocale()) }) : undefined}>
                                 {rate != null ? formatPercent(rate, 1) : "—"}
                             </td>
                             <td className="sa-table__num" style={abColor ? { color: abColor, fontWeight: 600 } : {}}>
@@ -737,8 +751,11 @@ function buildFormsHeadline({ data, trendSubmissions }) {
     // Only call out a form by name once there's enough volume for the rate
     // to mean anything — a 1-starter form at 0% isn't a real finding — and
     // only below 60% completion, where the completion card stops being green.
+    // A search box is a form people type into without "submitting" in the
+    // conversion sense (many search as you type, never firing a submit), so its
+    // low completion isn't a finding.
     const MIN_STARTERS = 5;
-    const candidates = forms.filter(f => f.completionRate != null && f.starters >= MIN_STARTERS);
+    const candidates = forms.filter(f => f.completionRate != null && f.starters >= MIN_STARTERS && !isSearchForm(f));
     const worst = candidates.length
         ? candidates.reduce((a, b) => (b.completionRate < a.completionRate ? b : a))
         : null;

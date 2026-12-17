@@ -22,7 +22,7 @@
  *   LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET
  *
  * Optional env vars:
- *   CRON_AD_SYNC_BACKFILL_DAYS  — how far back to fill on first run (default 30)
+ *   CRON_AD_SYNC_BACKFILL_DAYS  — how far back missing days are filled (default and max 400)
  */
 
 import { tryRefreshToken, fetchPlatformDataDaily, PLATFORM_MAX_DAYS } from "./_ad-platform-fetch.js";
@@ -30,9 +30,14 @@ import { getEcbRates, fx } from "./_fx.js";
 import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
 
+// How far back the nightly run looks for missing days. A day the sync missed
+// (an expired token, an API outage) used to stay missing for good once it was
+// older than 30 days — Ad Spend totals and Blended ROAS then fell short of the
+// live campaign rows. Missing days are fetched in one request per connection
+// (first missing → last missing), so a long window costs one call, not many.
 const BACKFILL_DAYS = Math.min(
-    parseInt(process.env.CRON_AD_SYNC_BACKFILL_DAYS || "30", 10),
-    90
+    parseInt(process.env.CRON_AD_SYNC_BACKFILL_DAYS || "400", 10),
+    400
 );
 
 function isoDate(d) {
@@ -159,7 +164,11 @@ async function handler(req, res) {
 
         // For manual triggers with a requested date range: clamp to the platform's
         // maximum look-back window. Cron runs always use the global backfill window.
-        let windowFrom = backfillFrom;
+        // Never further back than the platform keeps data (GA4 365 days, …)
+        const platformMax = PLATFORM_MAX_DAYS[conn.platform] || BACKFILL_DAYS;
+        let windowFrom = platformMax < BACKFILL_DAYS
+            ? isoDate(new Date(today.getTime() - platformMax * 86_400_000))
+            : backfillFrom;
         let windowTo   = yesterday;
         if (manualFrom && manualTo) {
             const maxDays = PLATFORM_MAX_DAYS[conn.platform] || BACKFILL_DAYS;

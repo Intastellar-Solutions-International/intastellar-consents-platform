@@ -60,7 +60,7 @@ function cachedReport(domain, fromIso, toIso, tick) {
 function segCacheKey(domain, fromIso, toIso, segment, excludeBots = true) {
     const seg = segment || {};
     const dim = seg.dimension ? `${seg.dimension.key}=${seg.dimension.value}` : "";
-    return `${domain}|${fromIso}|${toIso}|${seg.device||""}|${seg.country||""}|${seg.channel||""}|${seg.consent||""}|${dim}|${excludeBots ? "nobots" : "bots"}`;
+    return `${domain}|${fromIso}|${toIso}|${seg.device||""}|${seg.country||""}|${seg.channel||""}|${seg.consent||""}|${seg.host||""}|${dim}|${excludeBots ? "nobots" : "bots"}`;
 }
 
 export function useAnalyticsReport(domain, fromIso, toIso, tick = 0, segment = null) {
@@ -99,6 +99,8 @@ export function useAnalyticsReport(domain, fromIso, toIso, tick = 0, segment = n
         if (segment?.country) params.seg_country = segment.country;
         if (segment?.channel) params.seg_channel = segment.channel;
         if (segment?.consent) params.seg_consent = segment.consent;
+        // One of the site's domains only (Acquisition → Hosts); all of them by default
+        if (segment?.host)    params.host        = segment.host;
         if (segment?.dimension) { params.seg_dim_key = segment.dimension.key; params.seg_dim_value = segment.dimension.value; }
         const qs = new URLSearchParams(params).toString();
         const headers = { ...authHeaders(), ExcludeBots: excludeBots ? "1" : "0" };
@@ -189,7 +191,7 @@ const DEFAULT_TO_DATE = new Date();
 // Analytics page — split out from useAnalyticsPage() below so pages with
 // their own bespoke data-fetching (Heatmap, Recordings, Bots, ...) can still
 // share it without being forced into the useAnalyticsReport() call.
-const SEGMENT_KEYS = ["device", "channel", "consent", "country"];
+const SEGMENT_KEYS = ["device", "channel", "consent", "country", "host"];
 const SEGMENT_VALUES = {
     device:  ["desktop", "mobile", "tablet", "other"],
     channel: ["organic", "paid", "paid_social", "referral", "direct"],
@@ -206,6 +208,7 @@ function readSegmentFromUrl() {
         channel: pick("channel"),
         consent: pick("consent"),
         country: /^[A-Z]{2}$/.test(country) ? country : "",
+        host: /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test((q.get("host") || "").toLowerCase()) ? q.get("host").toLowerCase() : "",
         dimension: parseDimensionOption(q.get("dim")),
     };
 }
@@ -306,7 +309,7 @@ export function useAnalyticsPage() {
     const [tick, setTick] = useState(0);
     const segParam = useMemo(() => {
         const s = chrome.segment;
-        const hasAny = s.device || s.country || s.channel || s.consent || s.dimension;
+        const hasAny = s.device || s.country || s.channel || s.consent || s.host || s.dimension;
         return hasAny ? s : null;
     }, [chrome.segment]);
 

@@ -77,6 +77,8 @@ function snippetFor(name, kind) {
   products: [
     { id: 'SKU-001', name: 'Blue T-Shirt', price: 29.99, quantity: 1, category: 'Apparel', variant: 'M / Blue' },
     { id: 'SKU-002', name: 'Black Jeans',  price: 19.99, quantity: 1, category: 'Apparel', variant: '32 / Black' },
+    // A booking? Add the day it's used (departure, check-in) for lead times:
+    // { id: 'TICKET-ADULT', name: 'Adult ticket', price: 120, quantity: 2, category: 'Tickets', date: '2026-07-14' },
   ],
 });`;
     }
@@ -206,12 +208,13 @@ function AutoCollectedBlock({ conversions }) {
  * so events fired without being "registered" here still show up (flagged
  * as unregistered) rather than being silently dropped.
  */
-// Same tiers as api/_conversions.js: lead / sale kinds count as conversions,
-// a click is a step toward one, anything else is only tracked.
+// Same tiers as api/_conversions.js: a lead or a purchase counts as a conversion,
+// a click or a checkout step is a step toward one, anything else is only tracked.
 const SALE_KINDS = new Set(["purchase", "view_item", "add_to_cart", "remove_from_cart", "wishlist_add", "view_basket", "begin_checkout", "checkout", "payment_info", "refund", "apply_coupon"]);
 function countsAs(kind) {
-    if (kind === "lead" || SALE_KINDS.has(kind)) return "conversion";
-    if (kind === "click") return "intent";
+    // A purchase is the sale; the checkout steps lead up to it
+    if (kind === "lead" || kind === "purchase") return "conversion";
+    if (kind === "click" || SALE_KINDS.has(kind)) return "intent";
     return "tracked";
 }
 

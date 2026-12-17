@@ -11,10 +11,10 @@
  */
 
 import { getPool } from "./_db.js";
-import { selfReferralClause, noiseReferralClause, getApprovedDomains } from "./_self-referral.js";
+import { getApprovedDomains, getInternalTags } from "./_self-referral.js";
 import { isHeadlineConversionSql } from "./_conversions.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
-import { dimensionClause } from "./analytics-report.js";
+import { dimensionClause, channelSql } from "./analytics-report.js";
 
 const ALLOWED_ORIGINS = [
     "https://www.intastellarconsents.com",
@@ -103,18 +103,10 @@ async function _handler(req, res) {
     const segChannel = VALID_CHANNELS.has(req.query.seg_channel) ? req.query.seg_channel : null;
     const segConsent = VALID_CONSENTS.has(req.query.seg_consent) ? req.query.seg_consent : null;
 
-    const META_SOURCE_PATTERN = `'^(fb|facebook|ig|instagram|msg|messenger|an)$'`;
-    // See docs/analytics-audit-plan.md items 2 and 3 — kept in sync with the
-    // identical fix in api/analytics-report.js.
-    const SELF_REFERRAL = selfReferralClause(domain, approvedDomains);
-    const NOISE_REFERRAL = noiseReferralClause();
-    const CHANNEL_SQL = {
-        organic:     `(utm_medium = 'organic' OR (COALESCE(utm_medium,'')='' AND COALESCE(utm_source,'')='' AND referrer_host ~* '(google|bing|duckduckgo|yahoo|baidu|yandex|ecosia)\\.'))`,
-        paid:        `(utm_medium ~* '^(cpc|ppc|paid|cpm|display)' OR (COALESCE(utm_source,'')!='' AND COALESCE(utm_medium,'') NOT IN ('organic','') AND utm_source !~* ${META_SOURCE_PATTERN}))`,
-        paid_social: `(utm_source ~* ${META_SOURCE_PATTERN})`,
-        referral:    `(COALESCE(referrer_host,'')!='' AND COALESCE(utm_source,'')='' AND COALESCE(utm_medium,'')='' AND NOT ${SELF_REFERRAL} AND NOT ${NOISE_REFERRAL})`,
-        direct:      `((COALESCE(referrer_host,'')='' OR ${SELF_REFERRAL} OR ${NOISE_REFERRAL}) AND COALESCE(utm_source,'')='' AND COALESCE(utm_medium,'')='')`,
-    };
+    // One definition of the channels for every report (api/analytics-report.js) —
+    // this file used to keep its own copy, which had drifted (no ad click ids,
+    // no internal-UTM rule).
+    const { CHANNEL_SQL, CHANNEL_CASE, INTERNAL_UTM } = channelSql(domain, approvedDomains, await getInternalTags(db, siteId));
 
     const segClauses = [
         segDevice  ? `device_type = '${segDevice}'`   : null,
@@ -122,6 +114,8 @@ async function _handler(req, res) {
         segConsent ? `consent_level = '${segConsent}'` : null,
         segChannel ? CHANNEL_SQL[segChannel]           : null,
         dimensionClause(req.query.seg_dim_key, req.query.seg_dim_value),
+        // ?host= narrows to one of the site's domains, as in analytics-report.js
+        /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(String(req.query.host || "").toLowerCase()) ? `page_host = '${String(req.query.host).toLowerCase()}'` : null,
         // Same bot preference as analytics-report.js (ExcludeBots header).
         String(req.headers.excludebots ?? "1") !== "0" ? "NOT (is_hosting_ip IS TRUE AND consent_level <> 'full')" : null,
     ].filter(Boolean);
@@ -237,27 +231,17 @@ async function _handler(req, res) {
         // without this such sessions fell through to 'direct'.
         db.query(`
             WITH first_touch AS (
-                SELECT DISTINCT ON (session_id) session_id, utm_source, utm_medium, referrer_host, gclid, msclkid, fbclid
+                -- The shared channel rules (api/analytics-report.js channelSql),
+                -- not a copy: one that read any utm_source as "paid" put the
+                -- site's own tagged links under paid campaigns.
+                SELECT DISTINCT ON (session_id) session_id, ${CHANNEL_CASE} AS channel
                 FROM analytics_events
                 WHERE site_id = $1 AND session_id IS NOT NULL
                   AND received_at >= $2 AND received_at < $3
                 ORDER BY session_id, received_at ASC
             )
             SELECT
-                CASE
-                    WHEN ft.utm_source ~* '^(fb|facebook|ig|instagram|msg|messenger|an)$'       THEN 'paid_social'
-                    WHEN ft.fbclid IS NOT NULL                                                  THEN 'paid_social'
-                    WHEN ft.gclid IS NOT NULL OR ft.msclkid IS NOT NULL                         THEN 'paid'
-                    WHEN ft.utm_medium ~* '^(cpc|ppc|paid|cpm|display)'                         THEN 'paid'
-                    WHEN ft.utm_medium = 'organic'
-                         OR (COALESCE(ft.utm_source, '') = ''
-                             AND ft.referrer_host ~* '(google|bing|duckduckgo|yahoo|baidu|yandex|ecosia)\.') THEN 'organic'
-                    WHEN COALESCE(ft.referrer_host, '') != ''
-                         AND NOT ${selfReferralClause(domain, approvedDomains, "ft.referrer_host")}
-                         AND NOT ${noiseReferralClause("ft.referrer_host")}                     THEN 'referral'
-                    WHEN COALESCE(ft.utm_source, '') != ''                                       THEN 'paid'
-                    ELSE 'direct'
-                END AS channel,
+                ft.channel AS channel,
                 COUNT(*)                              AS count,
                 COUNT(DISTINCT ce.session_id)          AS sessions
             FROM analytics_custom_events ce
@@ -314,6 +298,8 @@ async function _handler(req, res) {
                 WHERE site_id = $1 AND session_id IS NOT NULL
                   AND received_at >= $2 AND received_at < $3
                   AND ((utm_campaign IS NOT NULL AND TRIM(utm_campaign) != '') OR gclid IS NOT NULL)
+                  -- the site's own tagged links (header banners, links to the booking portal) aren't campaigns
+                  AND NOT ${INTERNAL_UTM}
                 ORDER BY session_id, received_at ASC
             ),
             campaign_events AS (
