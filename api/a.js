@@ -3,7 +3,7 @@ import { lookupNetwork, clientIp } from "./_geoip.js";
 import { verifyBotDNS } from "./_rdns.js";
 import { recordDebugHit, DEBUG_TOKEN_RE } from "./_debug-hits.js";
 import { createEmbedCache } from "./_minify-embed.js";
-import { classifyTier, FORM_GOALS_DDL } from "./_conversions.js";
+import { classifyTier, pushesTo, FORM_GOALS_DDL } from "./_conversions.js";
 import { sanitizeDims } from "./_dims.js";
 import { cleanBannerRef } from "./_banner-experiment.js";
 import { cleanCity, coarsePoint } from "./_locations.js";
@@ -2618,12 +2618,14 @@ export default async function handler(req, res) {
         const evId = evRows[0]?.id ?? null;
         const hasClickId = !!(cleanGclid || cleanMsclkid || cleanFbclid);
         let isConversionWorthy = false;
+        let defKind = null;
         if (!isMinimal && hasAdvConsent && evId && hasClickId) {
             const { rows: defRows } = await db.query(
                 `SELECT kind FROM analytics_event_defs WHERE site_id = $1 AND name = $2 LIMIT 1`,
                 [siteId, String(eventName).slice(0, 64)]
             ).catch(() => ({ rows: [] }));
-            const tier = classifyTier(String(eventName), defRows[0]?.kind ?? null);
+            defKind = defRows[0]?.kind ?? null;
+            const tier = classifyTier(String(eventName), defKind);
             isConversionWorthy = tier === "lead" || tier === "sale";
         }
         if (isConversionWorthy) {
@@ -2650,8 +2652,11 @@ export default async function handler(req, res) {
                     [orgId, pushRows.map(([platform]) => platform)]
                 ).catch(() => ({ rows: [] }));
                 const connectedPlatforms = new Set(connectedRows.map(r => r.platform));
+                const kind = defKind;
                 for (const [platform, clickId] of pushRows) {
                     if (!connectedPlatforms.has(platform)) continue;
+                    // Google / Microsoft: purchases and leads only (one conversion action each)
+                    if (!pushesTo(platform, String(eventName), kind)) continue;
                     await db.query(
                         `INSERT INTO analytics_conversion_pushes
                          (organisation_id, site_id, custom_event_id, platform, click_id, event_name,

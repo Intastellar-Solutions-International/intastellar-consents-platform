@@ -1,3 +1,4 @@
+import { CONFIG_ERROR_PREFIXES } from "./ad-conversion-push.js";
 import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
 /**
@@ -225,7 +226,22 @@ async function handler(req, res) {
         if (result.rowCount === 0) {
             return res.status(404).json({ error: `No ${platform} connection found for ${domain}` });
         }
-        return res.status(200).json({ ok: true });
+        // Pushes that failed only because this setting was missing go back in the
+        // queue (the next push run sends the ones the platform still accepts)
+        let requeued = 0;
+        if (conversionAction) {
+            const r = await db.query(
+                `UPDATE analytics_conversion_pushes p
+                    SET status = 'pending', error_message = NULL, platform_response = NULL
+                   FROM analytics_sites s
+                  WHERE s.id = p.site_id AND p.organisation_id = $1 AND LOWER(s.domain) = LOWER($2)
+                    AND p.platform = $3 AND p.status = 'failed'
+                    AND (${CONFIG_ERROR_PREFIXES.map((_, i) => `p.error_message LIKE $${i + 4}`).join(" OR ")})`,
+                [orgId, domain, platform, ...CONFIG_ERROR_PREFIXES.map((x) => `${x}%`)]
+            ).catch(() => ({ rowCount: 0 }));
+            requeued = r.rowCount || 0;
+        }
+        return res.status(200).json({ ok: true, requeued });
     }
 
     if (req.method === "DELETE") {

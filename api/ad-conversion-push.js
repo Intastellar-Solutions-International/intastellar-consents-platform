@@ -65,7 +65,12 @@ async function getValidToken(db, connection) {
 // was discarded on every failure, which is why past failures here were
 // undiagnosable without re-running with better logging).
 function apiError(resp, json, fallbackMsg) {
-    const topMsg = json?.error?.message || json?.message || fallbackMsg || `HTTP ${resp.status}`;
+    // Meta puts the useful part in error_user_title / error_user_msg; its
+    // `message` is often just "Invalid parameter"
+    const metaMsg = json?.error?.error_user_msg
+        ? [json.error.error_user_title, json.error.error_user_msg].filter(Boolean).join(": ")
+        : null;
+    const topMsg = metaMsg || json?.error?.message || json?.message || fallbackMsg || `HTTP ${resp.status}`;
     const details = json?.error?.details;
     const detailMsg = Array.isArray(details) && details.length
         ? details.map(d => {
@@ -78,6 +83,43 @@ function apiError(resp, json, fallbackMsg) {
     const err = new Error(detailMsg ? `${topMsg} — ${detailMsg}` : topMsg);
     err.response = json;
     return err;
+}
+
+// How old a conversion each platform still accepts: Meta's Conversions API
+// refuses events older than 7 days; Google and Microsoft Ads take offline
+// click conversions up to 90 days after the click.
+export const MAX_AGE_DAYS = { meta_ads: 7, google_ads: 90, microsoft_ads: 90 };
+const PLATFORM_NAME = { meta_ads: "Meta", google_ads: "Google Ads", microsoft_ads: "Microsoft Ads" };
+
+/** The reason a push is too old to send (a fixed text, so failures group), else null. */
+export function tooOldReason(push, now = Date.now()) {
+    const days = MAX_AGE_DAYS[push.platform];
+    const at = Date.parse(push.conversion_time);
+    if (!days || !Number.isFinite(at)) return null;
+    if (now - at <= days * 864e5) return null;
+    return `Too old to send: ${PLATFORM_NAME[push.platform]} only accepts conversions up to ${days} days after they happened`;
+}
+
+// Failures that only a setting caused — re-queued when that setting is saved
+export const CONFIG_ERROR_PREFIXES = ["No Meta Pixel configured", "No conversion_action configured", "No ad platform connection found"];
+
+// Our event names (and the checkout kinds) → Meta's standard events. Anything
+// else goes under its own name as a custom event — never as "Purchase", which
+// would count a basket view or a form as a sale in the ad account.
+const META_STANDARD_EVENTS = {
+    purchase: "Purchase",
+    lead: "Lead", form_submit: "Lead",
+    signup: "CompleteRegistration", sign_up: "CompleteRegistration",
+    subscribe: "Subscribe",
+    view_item: "ViewContent",
+    add_to_cart: "AddToCart", addtocart: "AddToCart",
+    wishlist_add: "AddToWishlist",
+    begin_checkout: "InitiateCheckout", checkout: "InitiateCheckout",
+    payment_info: "AddPaymentInfo", add_payment_info: "AddPaymentInfo",
+};
+export function metaEventName(name) {
+    const key = String(name || "").toLowerCase();
+    return META_STANDARD_EVENTS[key] || key.slice(0, 50) || "Lead";
 }
 
 async function pushGoogleAds(connection, token, push) {
@@ -158,15 +200,7 @@ async function pushMetaAds(connection, token, push) {
     if (!pixelId) throw new Error("No Meta Pixel configured for this connection — select one in Settings → Analytics Settings → Conversion actions");
 
     // Map internal event names to Meta standard events
-    const META_EVENT_MAP = {
-        purchase:  "Purchase",
-        lead:      "Lead",
-        signup:    "CompleteRegistration",
-        subscribe: "Subscribe",
-        checkout:  "InitiateCheckout",
-        addtocart: "AddToCart",
-    };
-    const eventName = META_EVENT_MAP[(push.event_name || "").toLowerCase()] || "Purchase";
+    const eventName = metaEventName(push.event_name);
 
     const userData = { fbclid: push.click_id, fbc: `fb.1.${Date.now()}.${push.click_id}` };
     const customData = {};
@@ -411,6 +445,18 @@ export async function processPendingPushes(db, { orgId = null, domain = null, li
                 ["No ad platform connection found for this domain", push.id]
             ).catch(() => {});
             results.push({ id: push.id, platform: push.platform, status: "failed", error: "No connection found" });
+            continue;
+        }
+
+        // Don't send what the platform will refuse for its age — say why instead
+        const tooOld = tooOldReason(push);
+        if (tooOld) {
+            await db.query(
+                `UPDATE analytics_conversion_pushes
+                 SET status='failed', error_message=$1, platform_response=NULL, pushed_at=NOW() WHERE id=$2`,
+                [tooOld, push.id]
+            ).catch(() => {});
+            results.push({ id: push.id, platform: push.platform, status: "failed", error: tooOld });
             continue;
         }
 

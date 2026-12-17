@@ -143,3 +143,17 @@ export function isHeadlineConversionSql(eventsAlias, defsAlias) {
 // e-commerce and the booking modes. Revenue and purchases only show on these —
 // same list as REVENUE_DASHBOARDS in src/Pages/Analytics/_shared.js.
 export const REVENUE_DASHBOARDS = ["ecommerce", "aviation", "tourism", "hospitality"];
+
+// Which ad platforms a conversion is pushed to. Meta takes every lead and sale
+// tier event under its own standard event (InitiateCheckout, AddPaymentInfo,
+// Purchase, Lead — see metaEventName in ad-conversion-push.js). Google and
+// Microsoft Ads send every upload to the one conversion action picked in
+// settings, so a checkout step there would count as a purchase: they get
+// leads and purchases only.
+export const SINGLE_ACTION_PLATFORMS = Object.freeze(["google_ads", "microsoft_ads"]);
+export function pushesTo(platform, name, kind, opts) {
+    const tier = classifyTier(name, kind, opts);
+    if (tier !== "lead" && tier !== "sale") return false;
+    if (SINGLE_ACTION_PLATFORMS.includes(platform)) return tier === "lead" || kind === "purchase";
+    return true;
+}
