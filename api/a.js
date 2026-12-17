@@ -509,6 +509,7 @@ async function ensureTables(db) {
         );
         CREATE INDEX IF NOT EXISTS idx_adr_site ON analytics_datalayer_rules (site_id);
     `).catch(() => {});
+    await db.query(`ALTER TABLE analytics_datalayer_rules ADD COLUMN IF NOT EXISTS items_path VARCHAR(120)`).catch(() => {});
     // Page Experiments — ab_tests/ab_test_variants are owned/migrated by
     // api/ab-tests.js; re-declared here defensively (same duplication
     // convention api/ab-test-proxy.js already uses) so the exposure-record
@@ -972,14 +973,16 @@ var _ownDomains=[];
       try{
         var cfg=JSON.parse(xhr.responseText);
         if(cfg&&Array.isArray(cfg.approvedDomains))_ownDomains=cfg.approvedDomains;
+        if(cfg&&cfg.datalayerEnabled&&cfg.datalayerRules&&cfg.datalayerRules.length)installDataLayerListener(cfg.datalayerRules);
       }catch(e){}
     };
     xhr.send();
   }catch(e){}
 })();
 
-// Dot-path walk into a dataLayer push, capped at 4 segments — never returns
-// nested objects/arrays, only whatever primitive sits at that exact path.
+// Dot-path walk into a dataLayer push, capped at 4 segments. Callers only
+// keep a primitive (safeNum/safeStr) or an items array read into the fixed
+// product shape (dlProducts) — never a whole nested object.
 function getPath(obj,path,maxDepth){
   if(!path)return undefined;
   var parts=String(path).split('.').slice(0,maxDepth||4);
@@ -990,29 +993,92 @@ function getPath(obj,path,maxDepth){
   }
   return cur;
 }
-function safeNum(v){return (typeof v==='number'&&isFinite(v))?v:undefined;}
-function safeStr(v,max){return (typeof v==='string')?v.slice(0,max):undefined;}
+// Numbers may arrive as strings ("664.00", UA's revenue often is).
+function safeNum(v){
+  if(typeof v==='number')return isFinite(v)?v:undefined;
+  if(typeof v!=='string')return undefined;
+  var t=v.trim();if(!t)return undefined;
+  var n=Number(t);
+  if(!isFinite(n)&&t.indexOf('.')===-1)n=Number(t.replace(',','.'));
+  return isFinite(n)?n:undefined;
+}
+function safeStr(v,max){
+  if(typeof v==='number'&&isFinite(v))v=String(v);
+  return (typeof v==='string'&&v)?v.slice(0,max):undefined;
+}
 
-var dlRules=null;
-// Only three fixed, typed extraction slots — a rule can only ever point at
-// *where* value/currency/transaction_id live in a pushed object, never
-// introduce a new field name, so a misconfigured path can't exfiltrate
-// something else (e.g. an email) sitting elsewhere in the same push.
-function handleDataLayerEntry(entry){
-  if(!entry||typeof entry!=='object'||!entry.event||!dlRules)return;
+var dlRules=null,dlInstalled=false;
+// Where GA4, gtag() and Universal Analytics (enhanced e-commerce) keep each
+// value, tried when a rule's own path finds nothing. Still only these fixed
+// slots — a rule can never read an arbitrary field (e.g. an email) out of a push.
+var DL_VALUE=['ecommerce.value','value','ecommerce.purchase.actionField.revenue','ecommerce.refund.actionField.revenue'];
+var DL_CURRENCY=['ecommerce.currency','currency','ecommerce.currencyCode'];
+var DL_TXN=['ecommerce.transaction_id','transaction_id','ecommerce.purchase.actionField.id','ecommerce.refund.actionField.id'];
+var DL_ITEMS=['ecommerce.items','items','ecommerce.purchase.products','ecommerce.checkout.products','ecommerce.add.products','ecommerce.remove.products','ecommerce.detail.products','ecommerce.refund.products','ecommerce.products'];
+function firstPath(entry,own,fallbacks,pick){
+  var v=own?pick(getPath(entry,own)):undefined;
+  for(var i=0;v===undefined&&i<fallbacks.length;i++)v=pick(getPath(entry,fallbacks[i]));
+  return v;
+}
+// GA4 items (item_id, item_name, …) and UA products (id, name, …) → the
+// fixed product shape track() takes. Nothing else on an item is read.
+function dlProducts(arr){
+  if(!Array.isArray(arr)||!arr.length)return undefined;
+  var out=[];
+  for(var i=0;i<arr.length&&i<50;i++){
+    var it=arr[i];if(!it||typeof it!=='object')continue;
+    var p={
+      id:safeStr(it.item_id!=null?it.item_id:(it.id!=null?it.id:it.sku),64),
+      name:safeStr(it.item_name!=null?it.item_name:it.name,100),
+      category:safeStr(it.item_category!=null?it.item_category:it.category,64),
+      variant:safeStr(it.item_variant!=null?it.item_variant:it.variant,64),
+      quantity:safeNum(it.quantity!=null?it.quantity:it.qty),
+      price:safeNum(it.price),
+      date:safeStr(it.date!=null?it.date:it.departure_date,10)
+    };
+    if(p.id||p.name)out.push(p);
+  }
+  return out.length?out:undefined;
+}
+// gtag('event','purchase',{…}) lands in the dataLayer as an arguments object
+// ['event','purchase',{…}] — read it as {event:'purchase', ecommerce:{…}, …}
+// so the same rule paths ('ecommerce.value' or 'value') work for both.
+function dlEntry(entry){
+  if(!entry||typeof entry!=='object')return null;
+  if(entry.event)return entry;
+  if(entry[0]==='event'&&typeof entry[1]==='string'){
+    var params=(entry[2]&&typeof entry[2]==='object')?entry[2]:{};
+    var o={event:entry[1],ecommerce:params};
+    for(var k in params){if(Object.prototype.hasOwnProperty.call(params,k)&&k!=='event'&&k!=='ecommerce')o[k]=params[k];}
+    return o;
+  }
+  return null;
+}
+function handleDataLayerEntry(raw){
+  var entry=dlEntry(raw);
+  if(!entry||!dlRules)return;
+  var ev=String(entry.event).toLowerCase();
   for(var i=0;i<dlRules.length;i++){
     var r=dlRules[i];
-    if(r.datalayerEvent!==entry.event)continue;
+    if(String(r.datalayerEvent||'').toLowerCase()!==ev)continue;
+    // A fixed code ("DKK") in place of a currency path, for pushes without one
+    var fixedCur=(r.currencyPath&&/^[A-Z]{3}$/.test(r.currencyPath))?r.currencyPath:undefined;
     track(r.mapsToName,{
-      value:safeNum(getPath(entry,r.valuePath)),
-      currency:safeStr(getPath(entry,r.currencyPath),10),
-      transactionId:safeStr(getPath(entry,r.transactionIdPath),64),
+      value:firstPath(entry,r.valuePath,DL_VALUE,safeNum),
+      currency:firstPath(entry,fixedCur?null:r.currencyPath,DL_CURRENCY,function(v){return safeStr(v,10);})||fixedCur,
+      transactionId:firstPath(entry,r.transactionIdPath,DL_TXN,function(v){return safeStr(v,64);}),
+      products:firstPath(entry,r.itemsPath,DL_ITEMS,dlProducts),
       _source:'datalayer'
     });
   }
 }
+// Installed once, for every visitor — a purchase from someone who declined
+// statistics cookies still counts (track() sends it without session or
+// click ids). Later calls only refresh the rules.
 function installDataLayerListener(rules){
   dlRules=rules;
+  if(dlInstalled)return;
+  dlInstalled=true;
   try{
     window.dataLayer=window.dataLayer||[];
     var dl=window.dataLayer;

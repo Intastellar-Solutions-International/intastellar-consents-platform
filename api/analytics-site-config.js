@@ -43,8 +43,8 @@ export default async function handler(req, res) {
     const [datalayerRuleRows, approvedDomainRows] = await Promise.all([
         site.datalayer_enabled === true
             ? db.query(
-                `SELECT datalayer_event, maps_to_name, kind, value_path, currency_path, transaction_id_path
-                 FROM analytics_datalayer_rules WHERE site_id = $1 AND enabled = true`,
+                // r.* so a database without items_path yet still serves its rules
+                `SELECT r.* FROM analytics_datalayer_rules r WHERE r.site_id = $1 AND r.enabled = true`,
                 [siteId]
               ).catch(() => ({ rows: [] }))
             : Promise.resolve({ rows: [] }),
@@ -62,6 +62,7 @@ export default async function handler(req, res) {
         valuePath:         r.value_path,
         currencyPath:      r.currency_path,
         transactionIdPath: r.transaction_id_path,
+        itemsPath:         r.items_path || null,
     }));
 
     return res.status(200).json({
