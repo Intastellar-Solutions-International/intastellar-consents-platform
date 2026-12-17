@@ -5,7 +5,7 @@ import { getApprovedDomains } from "./_self-referral.js";
 import { getEcbRates, FALLBACK_RATES, fx } from "./_fx.js";
 import {
     CHECKOUT_STEPS, pickDisplayCurrency, toDisplay, foldByKey, shapeFunnel, cumulativeReach, mergeSamePageSteps, pct, campaignName,
-    periodWindows, shapeCoverage, leadTime, RECEIPT_PAGE_RE, UUID_RE,
+    periodWindows, shapeCoverage, leadTime, shapeHealth, RECEIPT_PAGE_RE, UUID_RE,
 } from "./_sales.js";
 
 /**
@@ -194,7 +194,7 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
     const steps = CHECKOUT_STEPS.filter((k) => kinds.has(k));
 
     const [totalsRes, weeklyRes, refundsRes, sessionsRes, reachRes, stepPagesRes, attrRes, countryRes, productsRes,
-        receiptRes, receiptOrdersRes, campSessionsRes, spendRes, spendWeeklyRes] = await Promise.all([
+        receiptRes, receiptOrdersRes, campSessionsRes, spendRes, spendWeeklyRes, rawRes, checkoutTxnRes, lastRes] = await Promise.all([
         db.query(windowTotals(ORDERS), cmp).catch(missingTable),
         db.query(`WITH orders AS (${ORDERS})
             SELECT to_char(date_trunc('week', received_at), 'YYYY-MM-DD') AS week, currency,
@@ -279,13 +279,30 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
              WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND date >= $3::date AND date < $4::date
                AND platform NOT IN ('google_analytics', 'google_search_console') AND currency IS NOT NULL
              GROUP BY 1, 2`, [member.organisationId, domain, from, toExcl]).catch(missingTable),
+        // Health check: what the purchase events of the period carry (before de-duplication)
+        db.query(`
+            SELECT COUNT(*) AS raw,
+                   COUNT(*) FILTER (WHERE ace.value_cents IS NULL) AS no_value,
+                   COUNT(*) FILTER (WHERE NULLIF(ace.currency, '') IS NULL) AS no_currency,
+                   COUNT(*) FILTER (WHERE NULLIF(ace.transaction_id, '') IS NULL) AS no_txn,
+                   COUNT(*) FILTER (WHERE jsonb_typeof(ace.products) = 'array' AND jsonb_array_length(ace.products) > 0) AS with_products,
+                   COUNT(*) FILTER (WHERE jsonb_typeof(ace.products) = 'array'
+                                      AND EXISTS (SELECT 1 FROM jsonb_array_elements(ace.products) pr WHERE pr ? 'date')) AS with_dates
+              FROM analytics_custom_events ace
+              JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name AND d.kind = 'purchase'
+             WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3`, [siteId, from, toExcl]).catch(missingTable),
+        db.query(`
+            SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE NULLIF(ace.transaction_id, '') IS NOT NULL) AS with_txn
+              FROM analytics_custom_events ace
+              JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name AND d.kind = ANY($4::text[])
+             WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3`, [siteId, from, toExcl, PRE_PURCHASE]).catch(missingTable),
+        kinds.has("purchase") ? db.query(`
+            SELECT MAX(ace.received_at) AS at FROM analytics_custom_events ace
+              JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name AND d.kind = 'purchase'
+             WHERE ace.site_id = $1`, [siteId]).catch(missingTable) : { rows: [] },
     ]);
 
     const curRows = totalsRes.rows.map((r) => ({ currency: r.currency, orders: r.cur_orders }));
-    const lastRes = !curRows.some((r) => num(r.orders) > 0) && kinds.has("purchase") ? await db.query(`
-        SELECT MAX(ace.received_at) AS at FROM analytics_custom_events ace
-          JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name AND d.kind = 'purchase'
-         WHERE ace.site_id = $1`, [siteId]).catch(missingTable) : { rows: [] };
 
     const rates = await getEcbRates().catch(() => FALLBACK_RATES);
     const display = pickDisplayCurrency(curRows);
@@ -325,6 +342,30 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
         ])
         : [];
 
+    const coverage = shapeCoverage(
+        receiptRes.rows.map((r) => ({ page: r.page, paths: r.paths, views: r.views, idPaths: r.id_paths })),
+        receiptOrdersRes.rows, orders.value,
+    );
+    const rawRow = rawRes.rows[0] || {};
+    const health = shapeHealth({
+        registered: kinds.has("purchase"),
+        orders: orders.value,
+        purchases: {
+            raw: num(rawRow.raw), noValue: num(rawRow.no_value), noCurrency: num(rawRow.no_currency),
+            noTxn: num(rawRow.no_txn), withProducts: num(rawRow.with_products), withDates: num(rawRow.with_dates),
+        },
+        lastPurchaseAt: lastRes.rows[0]?.at || null,
+        checkoutSessions: Math.max(0, ...reach.slice(0, Math.max(0, steps.indexOf("purchase") === -1 ? steps.length : steps.indexOf("purchase")))),
+        coverage,
+        checkoutTxn: { total: num(checkoutTxnRes.rows[0]?.total), withTxn: num(checkoutTxnRes.rows[0]?.with_txn) },
+        attribution: {
+            orders: res.reduce((s, r) => s + num(r.orders), 0),
+            sourced: res.filter((r) => r.via && r.channel && r.channel !== "direct").reduce((s, r) => s + num(r.orders), 0),
+        },
+        periodFrom: from,
+        periodTo: query.to,
+    });
+
     const weekly = new Map();
     const week = (key) => { if (!weekly.has(key)) weekly.set(key, { week: key, revenue: 0, orders: 0, spend: 0 }); return weekly.get(key); };
     for (const r of weeklyRes.rows) { const e = week(r.week); e.revenue += toDisplay(r.cents, r.currency, display, rates); e.orders += num(r.orders); }
@@ -346,10 +387,8 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
                 traced: traced.reduce((s, r) => s + num(r.orders), 0),
                 viaCheckout: traced.filter((r) => r.via === "checkout").reduce((s, r) => s + num(r.orders), 0),
             },
-            coverage: shapeCoverage(
-                receiptRes.rows.map((r) => ({ page: r.page, paths: r.paths, views: r.views, idPaths: r.id_paths })),
-                receiptOrdersRes.rows, orders.value,
-            ),
+            coverage,
+            health,
             weekly: [...weekly.values()]
                 .map((e) => ({ ...e, revenue: Math.round(e.revenue * 100) / 100, spend: Math.round(e.spend * 100) / 100 }))
                 .sort((a, b) => a.week.localeCompare(b.week)),

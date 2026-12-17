@@ -162,3 +162,69 @@ export function campaignName(raw, resolved) {
     if (/^\d+$/.test(v)) return `Unnamed campaign (ID: ${v})`;
     return v;
 }
+
+const share = (part, whole) => (whole > 0 ? (part / whole) * 100 : null);
+
+/**
+ * The Sales page's tracking health check: is the purchase event set up, still
+ * arriving, firing on every receipt page, and carrying what the page needs?
+ * Returns checks of { key, status: ok | warn | bad | info, ...numbers };
+ * Sales.js words them. "UTM missing" campaigns are added on the client, where
+ * the live ad data is.
+ *
+ *   registered      a purchase event exists        purchases  raw purchase-event stats this period
+ *   orders          de-duplicated orders           lastPurchaseAt, checkoutSessions
+ *   coverage        shapeCoverage() result         checkoutTxn { total, withTxn }
+ *   attribution     { orders, sourced }            (orders with a non-direct source)
+ */
+export function shapeHealth({ registered, orders, purchases, lastPurchaseAt, checkoutSessions, coverage, checkoutTxn, attribution, periodFrom, periodTo }) {
+    const checks = [];
+    const raw = Number(purchases?.raw) || 0;
+    if (!registered) {
+        checks.push({ key: "registered", status: "bad" });
+        return checks;
+    }
+    // Arriving at all
+    if (orders > 0) {
+        // Sales earlier in the period, then none for 30+ days while people still check out
+        const quietDays = lastPurchaseAt && periodTo ? Math.floor((Date.parse(periodTo) - Date.parse(lastPurchaseAt)) / 864e5) : 0;
+        checks.push({ key: "arriving", status: quietDays > 30 && checkoutSessions > 0 ? "warn" : "ok", orders, lastPurchaseAt, quietDays, checkoutSessions });
+    }
+    else {
+        const stale = !lastPurchaseAt || String(lastPurchaseAt).slice(0, 10) < periodFrom;
+        checks.push({ key: "arriving", status: checkoutSessions > 0 ? "bad" : stale ? "warn" : "ok", orders, lastPurchaseAt, checkoutSessions });
+    }
+    // Every receipt page fires it
+    if (coverage && coverage.pct != null) {
+        const missing = coverage.pages.filter((p) => p.counted && p.bookings > 0 && p.tracked === 0);
+        checks.push({
+            key: "coverage", status: coverage.pct >= 90 ? "ok" : coverage.pct >= 50 ? "warn" : "bad",
+            pct: coverage.pct, tracked: coverage.tracked, bookings: coverage.bookings,
+            missingPages: missing.map((p) => ({ page: p.page, bookings: p.bookings })),
+        });
+    }
+    if (raw > 0) {
+        const noValue = Number(purchases.noValue) || 0;
+        const noCurrency = Number(purchases.noCurrency) || 0;
+        const noTxn = Number(purchases.noTxn) || 0;
+        const withProducts = Number(purchases.withProducts) || 0;
+        const withDates = Number(purchases.withDates) || 0;
+        checks.push({ key: "value", status: noValue === 0 ? "ok" : share(noValue, raw) <= 10 ? "warn" : "bad", missing: noValue, total: raw });
+        checks.push({ key: "currency", status: noCurrency === 0 ? "ok" : "warn", missing: noCurrency, total: raw });
+        checks.push({ key: "transactionId", status: noTxn === 0 ? "ok" : "warn", missing: noTxn, total: raw });
+        const dupes = Math.max(0, raw - orders);
+        checks.push({ key: "duplicates", status: dupes === 0 ? "ok" : "info", duplicates: dupes, total: raw, orders });
+        checks.push({ key: "products", status: withProducts === raw ? "ok" : withProducts > 0 ? "warn" : "warn", withProducts, total: raw });
+        if (withProducts > 0) checks.push({ key: "productDates", status: withDates > 0 ? "ok" : "info", withDates, withProducts });
+    }
+    // Checkout steps carry the order's id, so a sale can be credited to the visit where checkout began
+    if (checkoutTxn && checkoutTxn.total > 0) {
+        const pctTxn = share(checkoutTxn.withTxn, checkoutTxn.total);
+        checks.push({ key: "checkoutLink", status: pctTxn >= 80 ? "ok" : pctTxn > 0 ? "warn" : "warn", pct: pctTxn, total: checkoutTxn.total, withTxn: checkoutTxn.withTxn });
+    }
+    if (attribution && attribution.orders > 0) {
+        const pctSourced = share(attribution.sourced, attribution.orders);
+        checks.push({ key: "sources", status: pctSourced >= 30 ? "ok" : attribution.orders >= 5 ? "warn" : "info", pct: pctSourced, sourced: attribution.sourced, orders: attribution.orders });
+    }
+    return checks;
+}

@@ -4,6 +4,8 @@ import { validateJwt, withMembership } from "./_member-auth.js";
  * GET    /api/analytics-foreign-domains?domain=   → list foreign domains for a site
  * PATCH  /api/analytics-foreign-domains?domain=   body: { foreignDomain, approved } → approve/revoke
  * DELETE /api/analytics-foreign-domains?domain=&foreignDomain=  → remove record entirely
+ * DELETE /api/analytics-foreign-domains?domain=&pending=all      → dismiss every domain still pending approval
+ *        (approved ones stay; a dismissed domain reappears if the script fires there again)
  *
  * "Foreign domain" = a host from which the analytics script fired events but
  * whose hostname doesn't match the domain the site key was registered under.
@@ -91,6 +93,13 @@ async function handler(req, res) {
 
     // ── DELETE: remove a foreign domain record ────────────────────────────────
     if (req.method === "DELETE") {
+        if (req.query.pending === "all") {
+            const { rowCount } = await db.query(
+                `DELETE FROM analytics_foreign_domains WHERE site_id = $1 AND approved = false`,
+                [siteId]
+            ).catch(() => ({ rowCount: 0 }));
+            return res.status(200).json({ ok: true, dismissed: rowCount || 0 });
+        }
         const foreignDomain = (req.query.foreignDomain || "").trim().toLowerCase();
         if (!foreignDomain) return res.status(400).json({ error: "foreignDomain is required" });
 
