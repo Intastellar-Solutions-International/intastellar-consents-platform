@@ -109,7 +109,7 @@ export function monthsBetween(from, to) {
     return out;
 }
 
-async function runReport(conn, body, fetchImpl) {
+export async function runReport(conn, body, fetchImpl = globalThis.fetch) {
     const res = await fetchImpl(`${API}/properties/${encodeURIComponent(conn.account_id)}:runReport`, {
         method: "POST",
         headers: { Authorization: `Bearer ${conn.access_token}`, "Content-Type": "application/json" },

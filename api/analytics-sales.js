@@ -3,6 +3,8 @@ import { requireMember } from "./_member-auth.js";
 import { channelSql } from "./analytics-report.js";
 import { getApprovedDomains, getInternalTags } from "./_self-referral.js";
 import { getEcbRates, FALLBACK_RATES, fx } from "./_fx.js";
+import { importGa4Orders, importStatus, backfillFrom } from "./_ga4-orders.js";
+import { tryRefreshToken } from "./_ad-platform-fetch.js";
 import {
     CHECKOUT_STEPS, pickDisplayCurrency, toDisplay, foldByKey, shapeFunnel, cumulativeReach, mergeSamePageSteps, pct, campaignName,
     periodWindows, shapeCoverage, leadTime, shapeHealth, RECEIPT_PAGE_RE, UUID_RE,
@@ -51,20 +53,56 @@ const PRE_PURCHASE = CHECKOUT_STEPS.filter((k) => k !== "purchase");
 /**
  * Orders of one event kind between $2 and $4, one row per order.
  * $1 site, $2 earliest window start, $3 period start, $4 period end (exclusive).
+ *
+ * With { imported: true } (purchases only) GA4's orders fill the gaps
+ * (api/_ga4-orders.js): a GA4 transaction counts unless we tracked the same
+ * transaction ID ourselves; GA4 purchases without an ID count only on days
+ * without any purchase of our own. GA4's source / medium become the row's
+ * UTM tags or referrer, so the channel rules (and the site's own link tags)
+ * apply to them as to our own orders. `imported` marks them.
  */
-export function ordersCte(kind) {
-    return `SELECT DISTINCT ON (k) * FROM (
+export function ordersCte(kind, { imported = false } = {}) {
+    const own = `SELECT DISTINCT ON (k) * FROM (
         SELECT COALESCE(NULLIF(ace.transaction_id, ''), ace.session_id || ':' || ace.pathname, ace.id::text) AS k,
                NULLIF(ace.transaction_id, '') AS transaction_id,
-               ace.received_at, ace.session_id, ace.value_cents, ace.pathname,
+               ace.received_at, ace.session_id, ace.value_cents::bigint AS value_cents, ace.pathname,
                UPPER(COALESCE(NULLIF(ace.currency, ''), 'EUR')) AS currency,
                ace.country_code, ace.products,
                ace.utm_campaign, ace.utm_source, ace.utm_medium, ace.gclid, ace.msclkid, ace.fbclid,
-               ace.received_at >= $3 AS cur
+               ace.received_at >= $3 AS cur,
+               false AS imported, NULL::text AS referrer_host
           FROM analytics_custom_events ace
           JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name AND d.kind = '${kind}'
          WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $4
     ) x ORDER BY k, received_at`;
+    if (!imported || kind !== "purchase") return own;
+    // Our own purchases' transaction IDs and days — subqueries Postgres runs once (hashed)
+    const ownPurchases = (col) => `SELECT ${col} FROM analytics_custom_events e
+          JOIN analytics_event_defs ed ON ed.site_id = e.site_id AND ed.name = e.name AND ed.kind = 'purchase'
+         WHERE e.site_id = $1`;
+    const at = `((io.day + time '12:00') AT TIME ZONE 'UTC')`;
+    return `SELECT * FROM (${own}) own
+    UNION ALL
+    SELECT 'ga4:' || io.order_key || ':' || g AS k,
+           io.transaction_id::varchar AS transaction_id,
+           ${at} AS received_at, NULL::varchar AS session_id,
+           (io.value_cents / GREATEST(io.orders, 1))::bigint AS value_cents, NULL::varchar AS pathname,
+           UPPER(COALESCE(io.currency, 'EUR')) AS currency,
+           io.country_code, CASE WHEN g = 1 THEN io.products END AS products,
+           io.ga_campaign::varchar AS utm_campaign,
+           (CASE WHEN io.ga_medium IS NULL OR LOWER(io.ga_medium) = 'referral' THEN NULL ELSE io.ga_source END)::varchar AS utm_source,
+           (CASE WHEN LOWER(io.ga_medium) = 'referral' THEN NULL ELSE io.ga_medium END)::varchar AS utm_medium,
+           NULL::varchar AS gclid, NULL::varchar AS msclkid, NULL::varchar AS fbclid,
+           ${at} >= $3 AS cur,
+           true AS imported,
+           (CASE WHEN LOWER(io.ga_medium) = 'referral' THEN io.ga_source END)::text AS referrer_host
+      FROM analytics_imported_orders io, generate_series(1, GREATEST(io.orders, 1)) g
+     WHERE io.site_id = $1 AND io.source = 'ga4'
+       AND ${at} >= $2 AND ${at} < $4
+       AND CASE WHEN io.transaction_id IS NOT NULL
+                THEN io.transaction_id NOT IN (${ownPurchases("NULLIF(e.transaction_id, '')")} AND NULLIF(e.transaction_id, '') IS NOT NULL)
+                ELSE io.day NOT IN (${ownPurchases("(e.received_at AT TIME ZONE 'UTC')::date")})
+           END`;
 }
 
 /**
@@ -73,7 +111,7 @@ export function ordersCte(kind) {
  * resolved_name, source, medium. Params: $1–$4 as ordersCte, $5 organisation,
  * $6 domain, $7 the pre-purchase checkout kinds.
  */
-export function attributionCte(CHANNEL_CASE, withClickIds, INTERNAL_UTM = "false") {
+export function attributionCte(CHANNEL_CASE, withClickIds, INTERNAL_UTM = "false", { imported = false } = {}) {
     // The site's own tagged links (INTERNAL_UTM) carry no campaign
     const tag = (col) => `CASE WHEN ${INTERNAL_UTM} THEN NULL ELSE ${col} END AS ${col}`;
     const firstTouch = (sid) => `SELECT ${CHANNEL_CASE} AS channel, ${PAGE("pathname")} AS landing,
@@ -81,13 +119,15 @@ export function attributionCte(CHANNEL_CASE, withClickIds, INTERNAL_UTM = "false
            FROM analytics_events
           WHERE site_id = $1 AND session_id = ${sid} AND received_at <= o.received_at + interval '1 minute'
           ORDER BY received_at ASC LIMIT 1`;
-    const pickCol = (c, s, o) => `CASE via WHEN 'checkout' THEN ${c} WHEN 'session' THEN ${s} WHEN 'order' THEN ${o} END`;
-    return `WITH orders AS (${ordersCte("purchase")}),
+    // 'import': a GA4 order — its source is GA4's (as UTM tags / referrer on the row)
+    const pickCol = (c, s, o) => `CASE via WHEN 'checkout' THEN ${c} WHEN 'session' THEN ${s} WHEN 'order' THEN ${o} WHEN 'import' THEN ${o} END`;
+    return `WITH orders AS (${ordersCte("purchase", { imported })}),
     src AS (
         SELECT o.k, o.currency, o.value_cents,
                fc.channel AS c_ch, fc.landing AS c_land, fc.utm_campaign AS c_camp, fc.utm_source AS c_src, fc.utm_medium AS c_med, fc.gclid AS c_g,
                fo.channel AS s_ch, fo.landing AS s_land, fo.utm_campaign AS s_camp, fo.utm_source AS s_src, fo.utm_medium AS s_med, fo.gclid AS s_g,
-               fp.channel AS o_ch, o.utm_campaign AS o_camp, o.utm_source AS o_src, o.utm_medium AS o_med, o.gclid AS o_g
+               fp.channel AS o_ch, o.utm_campaign AS o_camp, o.utm_source AS o_src, o.utm_medium AS o_med, o.gclid AS o_g,
+               o.imported AS o_imp
           FROM orders o
           LEFT JOIN LATERAL (
               SELECT ce.session_id FROM analytics_custom_events ce
@@ -101,13 +141,14 @@ export function attributionCte(CHANNEL_CASE, withClickIds, INTERNAL_UTM = "false
           LEFT JOIN LATERAL (
               SELECT ${CHANNEL_CASE} AS channel FROM (
                   SELECT o.utm_source AS utm_source, o.utm_medium AS utm_medium, o.gclid AS gclid,
-                         o.msclkid AS msclkid, o.fbclid AS fbclid, NULL::text AS referrer_host
+                         o.msclkid AS msclkid, o.fbclid AS fbclid, o.referrer_host AS referrer_host
               ) z
           ) fp ON true
          WHERE o.cur
     ),
     pick AS (
         SELECT *, CASE
+            WHEN o_imp THEN 'import'
             WHEN c_ch IS NOT NULL AND c_ch <> 'direct' THEN 'checkout'
             WHEN s_ch IS NOT NULL AND s_ch <> 'direct' THEN 'session'
             WHEN o_ch <> 'direct' THEN 'order'
@@ -150,6 +191,15 @@ async function withClickIdFallback(db, build, params) {
     }
 }
 
+async function ga4Connected(db, orgId, domain) {
+    const { rows } = await db.query(
+        `SELECT 1 FROM ad_platform_connections
+          WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND platform = 'google_analytics'
+            AND account_id IS NOT NULL AND access_token IS NOT NULL LIMIT 1`, [orgId, domain],
+    ).catch(() => ({ rows: [] }));
+    return rows.length > 0;
+}
+
 async function siteFor(db, member, query) {
     if (!DAY_RE.test(String(query.from || "")) || !DAY_RE.test(String(query.to || ""))) {
         return { error: { status: 400, body: { error: "from and to (YYYY-MM-DD) are required" } } };
@@ -182,11 +232,16 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
 
     const { CHANNEL_CASE, INTERNAL_UTM, CAMPAIGN } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []), await getInternalTags(db, siteId));
     const PV = `AND is_embedded = false${excludeBots ? " AND NOT (is_hosting_ip IS TRUE AND consent_level <> 'full')" : ""}`;
-    const ORDERS = ordersCte("purchase");
+    // GA4 orders fill the gaps unless ?imported=0 (api/_ga4-orders.js)
+    const [ga4, gaConnected] = await Promise.all([importStatus(db, siteId), ga4Connected(db, member.organisationId, domain)]);
+    const useImported = !!ga4 && query.imported !== "0";
+    const ORDERS = ordersCte("purchase", { imported: useImported });
     const windowTotals = (cte) => `WITH orders AS (${cte})
         SELECT currency,
                ${["cur", "prev", "yoy"].map((k) => `COUNT(*) FILTER (WHERE ${IN[k]}) AS ${k}_orders,
                COALESCE(SUM(value_cents) FILTER (WHERE ${IN[k]}), 0) AS ${k}_cents,
+               COUNT(*) FILTER (WHERE ${IN[k]} AND imported) AS ${k}_imported,
+               COALESCE(SUM(value_cents) FILTER (WHERE ${IN[k]} AND imported), 0) AS ${k}_imported_cents,
                COUNT(DISTINCT session_id) FILTER (WHERE ${IN[k]}) AS ${k}_sessions`).join(",\n               ")},
                COUNT(*) FILTER (WHERE cur AND value_cents IS NULL) AS without_value
           FROM orders GROUP BY 1`;
@@ -200,7 +255,9 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
         db.query(windowTotals(ORDERS), cmp).catch(missingTable),
         db.query(`WITH orders AS (${ORDERS})
             SELECT to_char(date_trunc('week', received_at), 'YYYY-MM-DD') AS week, currency,
-                   COUNT(*) AS orders, COALESCE(SUM(value_cents), 0) AS cents
+                   COUNT(*) AS orders, COALESCE(SUM(value_cents), 0) AS cents,
+                   COUNT(*) FILTER (WHERE imported) AS imported_orders,
+                   COALESCE(SUM(value_cents) FILTER (WHERE imported), 0) AS imported_cents
               FROM orders WHERE cur GROUP BY 1, 2`, p).catch(missingTable),
         db.query(windowTotals(ordersCte("refund")), cmp).catch(missingTable),
         db.query(`
@@ -225,7 +282,7 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
               JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name
              WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3 AND d.kind = ANY($4::text[])
              GROUP BY 1, 2`, [siteId, from, toExcl, steps]).catch(missingTable) : { rows: [] },
-        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids, INTERNAL_UTM)}
+        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids, INTERNAL_UTM, { imported: useImported })}
             SELECT via, channel, landing, campaign, resolved_name, source, medium, currency,
                    COUNT(*) AS orders, COALESCE(SUM(value_cents), 0) AS cents
               FROM res GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`, [...p, member.organisationId, domain, PRE_PURCHASE]),
@@ -344,14 +401,17 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
         ])
         : [];
 
+    // The health check is about our own tracking: GA4 orders don't count there
+    const importedCur = T.reduce((s, r) => s + num(r.cur_imported), 0);
+    const ownOrders = orders.value - importedCur;
     const coverage = shapeCoverage(
         receiptRes.rows.map((r) => ({ page: r.page, paths: r.paths, views: r.views, idPaths: r.id_paths })),
-        receiptOrdersRes.rows, orders.value,
+        receiptOrdersRes.rows, ownOrders,
     );
     const rawRow = rawRes.rows[0] || {};
     const health = shapeHealth({
         registered: kinds.has("purchase"),
-        orders: orders.value,
+        orders: ownOrders,
         purchases: {
             raw: num(rawRow.raw), noValue: num(rawRow.no_value), noCurrency: num(rawRow.no_currency),
             noTxn: num(rawRow.no_txn), withProducts: num(rawRow.with_products), withDates: num(rawRow.with_dates),
@@ -361,16 +421,22 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
         coverage,
         checkoutTxn: { total: num(checkoutTxnRes.rows[0]?.total), withTxn: num(checkoutTxnRes.rows[0]?.with_txn) },
         attribution: {
-            orders: res.reduce((s, r) => s + num(r.orders), 0),
-            sourced: res.filter((r) => r.via && r.channel && r.channel !== "direct").reduce((s, r) => s + num(r.orders), 0),
+            orders: res.filter((r) => r.via !== "import").reduce((s, r) => s + num(r.orders), 0),
+            sourced: res.filter((r) => r.via && r.via !== "import" && r.channel && r.channel !== "direct").reduce((s, r) => s + num(r.orders), 0),
         },
         periodFrom: from,
         periodTo: query.to,
     });
 
     const weekly = new Map();
-    const week = (key) => { if (!weekly.has(key)) weekly.set(key, { week: key, revenue: 0, orders: 0, spend: 0 }); return weekly.get(key); };
-    for (const r of weeklyRes.rows) { const e = week(r.week); e.revenue += toDisplay(r.cents, r.currency, display, rates); e.orders += num(r.orders); }
+    const week = (key) => { if (!weekly.has(key)) weekly.set(key, { week: key, revenue: 0, orders: 0, spend: 0, importedRevenue: 0, importedOrders: 0 }); return weekly.get(key); };
+    for (const r of weeklyRes.rows) {
+        const e = week(r.week);
+        e.revenue += toDisplay(r.cents, r.currency, display, rates);
+        e.orders += num(r.orders);
+        e.importedRevenue += toDisplay(r.imported_cents, r.currency, display, rates);
+        e.importedOrders += num(r.imported_orders);
+    }
     for (const r of spendWeeklyRes.rows) week(r.week).spend += spendAmount(r, display, rates);
 
     return {
@@ -380,6 +446,12 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
             compare: { prevFrom: w.prevFrom, yoyFrom: w.yoyFrom, yoyTo: new Date(Date.parse(w.yoyTo) - 864e5).toISOString().slice(0, 10) },
             purchaseEvent: kinds.get("purchase")?.name || null,
             lastPurchaseAt: lastRes.rows[0]?.at || null,
+            // GA4 import: whether it's possible, what's in, whether it's counted here
+            ga4: { connected: gaConnected, status: ga4, included: useImported },
+            imported: {
+                orders: importedCur,
+                revenue: Math.round(T.reduce((s, r) => s + toDisplay(r.cur_imported_cents, r.currency, display, rates), 0) * 100) / 100,
+            },
             kpis: { revenue, orders, aov, rate, spend, roas },
             totals: {
                 withoutValue: T.reduce((s, r) => s + num(r.without_value), 0),
@@ -392,7 +464,7 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
             coverage,
             health,
             weekly: [...weekly.values()]
-                .map((e) => ({ ...e, revenue: Math.round(e.revenue * 100) / 100, spend: Math.round(e.spend * 100) / 100 }))
+                .map((e) => ({ ...e, revenue: Math.round(e.revenue * 100) / 100, spend: Math.round(e.spend * 100) / 100, importedRevenue: Math.round(e.importedRevenue * 100) / 100 }))
                 .sort((a, b) => a.week.localeCompare(b.week)),
             funnel,
             byChannel: foldByKey(traced, (r) => r.channel, display, rates),
@@ -427,10 +499,11 @@ export async function productsReport(db, member, query) {
     const p = [siteId, w.yoyFrom, w.from, w.toExcl];
     const { CHANNEL_CASE, INTERNAL_UTM } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []), await getInternalTags(db, siteId));
     const ITEMS = `jsonb_array_elements(CASE WHEN jsonb_typeof(o.products) = 'array' THEN o.products ELSE '[]'::jsonb END) pr`;
+    const imported = !!(await importStatus(db, siteId)) && query.imported !== "0";
     const ID = "COALESCE(NULLIF(pr->>'id', ''), pr->>'name')";
 
     const [itemsRes, yoyRes, attrRes] = await Promise.all([
-        db.query(`WITH orders AS (${ordersCte("purchase")})
+        db.query(`WITH orders AS (${ordersCte("purchase", { imported })})
             SELECT o.k, ${ID} AS id, pr->>'name' AS name, pr->>'cat' AS category, pr->>'var' AS variant,
                    o.currency, COALESCE(o.country_code, '') AS country,
                    COALESCE((pr->>'qty')::numeric, 1) AS qty,
@@ -439,13 +512,13 @@ export async function productsReport(db, member, query) {
               FROM orders o, ${ITEMS}
              WHERE o.cur AND ${ID} IS NOT NULL
              LIMIT 20000`, p).catch(missingTable),
-        db.query(`WITH orders AS (${ordersCte("purchase")})
+        db.query(`WITH orders AS (${ordersCte("purchase", { imported })})
             SELECT ${ID} AS id, o.currency, SUM(COALESCE((pr->>'qty')::numeric, 1)) AS units,
                    ROUND(SUM(COALESCE((pr->>'price')::numeric, 0) * COALESCE((pr->>'qty')::numeric, 1)) * 100) AS cents
               FROM orders o, ${ITEMS}
              WHERE o.received_at < $5 AND ${ID} IS NOT NULL
              GROUP BY 1, 2`, [...p, w.yoyTo]).catch(missingTable),
-        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids, INTERNAL_UTM)} SELECT k, channel FROM res`,
+        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids, INTERNAL_UTM, { imported })} SELECT k, channel FROM res`,
             [...p, member.organisationId, domain, PRE_PURCHASE]),
     ]);
 
@@ -516,7 +589,7 @@ export async function productsReport(db, member, query) {
     return {
         status: 200,
         body: {
-            from: w.from, to: query.to, currency: display,
+            from: w.from, to: query.to, currency: display, importedIncluded: imported,
             compare: { yoyFrom: w.yoyFrom, yoyTo: new Date(Date.parse(w.yoyTo) - 864e5).toISOString().slice(0, 10) },
             orders: itemsByOrder.size,
             revenue: Math.round(total * 100) / 100,
@@ -529,18 +602,51 @@ export async function productsReport(db, member, query) {
     };
 }
 
+/**
+ * POST ?action=import-ga4&domain=[&range=full|recent] — fetch purchases from
+ * the site's GA4 connection: the whole backfill window (default) or the last
+ * 30 days. Returns what was imported and the import status.
+ */
+export async function importGa4(db, member, query, { today = new Date().toISOString().slice(0, 10), fetchImpl } = {}) {
+    const domain = String(query.domain || "").trim().toLowerCase();
+    const { rows: sites } = await db.query(
+        "SELECT id, organisation_id FROM analytics_sites WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND active = true LIMIT 1",
+        [member.organisationId, domain],
+    );
+    if (!sites.length) return { status: 404, body: { error: "No analytics site for this domain" } };
+    const { rows: conns } = await db.query(
+        `SELECT * FROM ad_platform_connections
+          WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND platform = 'google_analytics'
+            AND account_id IS NOT NULL AND access_token IS NOT NULL LIMIT 1`,
+        [member.organisationId, domain],
+    );
+    if (!conns.length) return { status: 409, body: { error: "Connect Google Analytics for this domain first (Analytics settings → Connections)." } };
+    const conn = await tryRefreshToken(db, conns[0]).catch(() => conns[0]);
+    const from = query.range === "recent"
+        ? new Date(Date.parse(today) - 30 * 864e5).toISOString().slice(0, 10)
+        : backfillFrom(today);
+    const site = { id: sites[0].id, organisationId: sites[0].organisation_id };
+    try {
+        const result = await importGa4Orders(db, site, conn, from, today, { fetchImpl });
+        return { status: 200, body: { result, status: await importStatus(db, site.id) } };
+    } catch (err) {
+        return { status: 502, body: { error: `Google Analytics: ${err.message}` } };
+    }
+}
+
 export default async function handler(req, res) {
     const origin = req.headers.origin || "";
     if (ALLOWED_ORIGINS.includes(origin)) {
         res.setHeader("Access-Control-Allow-Origin", origin);
         res.setHeader("Vary", "Origin");
     }
-    res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Authorization, Organisation, X-User-Email, ExcludeBots, Content-Type");
     res.setHeader("Cache-Control", "no-store");
     if (req.method === "OPTIONS") return res.status(204).end();
-    if (req.method !== "GET") {
-        res.setHeader("Allow", "GET");
+    const isImport = req.method === "POST" && (req.query || {}).action === "import-ga4";
+    if (req.method !== "GET" && !isImport) {
+        res.setHeader("Allow", "GET, POST");
         return res.status(405).json({ error: "Method not allowed" });
     }
     const member = await requireMember(req);
@@ -548,7 +654,9 @@ export default async function handler(req, res) {
     try {
         const q = req.query || {};
         const excludeBots = String(req.headers.excludebots ?? "1") !== "0";
-        const out = q.view === "products"
+        const out = isImport
+            ? await importGa4(getPool(), member, q)
+            : q.view === "products"
             ? await productsReport(getPool(), member, q)
             : await salesReport(getPool(), member, q, { excludeBots });
         return res.status(out.status).json(out.body);

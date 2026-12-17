@@ -28,6 +28,7 @@
 import { tryRefreshToken, fetchPlatformDataDaily, PLATFORM_MAX_DAYS } from "./_ad-platform-fetch.js";
 import { getEcbRates, fx } from "./_fx.js";
 import { getPool } from "./_db.js";
+import { importGa4Orders, importStatus } from "./_ga4-orders.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
 
 // How far back the nightly run looks for missing days. A day the sync missed
@@ -309,7 +310,30 @@ async function handler(req, res) {
         console.log(`${tag} synced ${daysSaved}/${missingDays.length} days`);
     }
 
+    // GA4 purchases (Sales page gap filling, api/_ga4-orders.js): for sites
+    // that imported them once, refresh the last 14 days each night — GA4 keeps
+    // processing a day for up to 48 hours. Sites that never imported are left alone.
+    const ga4Results = [];
+    for (const rawConn of connections.filter((c) => c.platform === "google_analytics")) {
+        try {
+            const { rows: sites } = await db.query(
+                `SELECT id, organisation_id FROM analytics_sites WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND active = true LIMIT 1`,
+                [rawConn.organisation_id, rawConn.domain],
+            );
+            if (!sites.length || !(await importStatus(db, sites[0].id))) continue;
+            const conn = await tryRefreshToken(db, { ...rawConn }).catch(() => rawConn);
+            const today = isoDate(new Date());
+            const r = await importGa4Orders(db, { id: sites[0].id, organisationId: sites[0].organisation_id }, conn,
+                isoDate(new Date(Date.now() - 14 * 86_400_000)), today);
+            ga4Results.push({ domain: rawConn.domain, orders: r.orders });
+        } catch (e) {
+            console.warn(`[ga4 orders] ${rawConn.domain}:`, e.message);
+            ga4Results.push({ domain: rawConn.domain, error: e.message });
+        }
+    }
+
     return res.status(200).json({
+        ga4Orders: ga4Results,
         ok: true,
         connections: connections.length,
         totalDaysFetched,
