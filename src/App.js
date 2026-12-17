@@ -1,4 +1,7 @@
 import punycode from "punycode";
+import { isCmp, migrateStoredPlatform, legacyCmpPath } from "./Functions/cmpPlatform.js";
+import { loadVerificationStatuses } from "./Functions/domainVerification.js";
+import { foldDomainList, loadDomainAliases, ALIASES_EVENT } from "./Functions/domainAliases.js";
 import "./styles/tokens.css";
 import "./styles/tailwind.css";
 import "./App.css";
@@ -14,6 +17,7 @@ import API from "./API/api";
 import Dashboard from "./Pages/Dashboard/Dashboard.js";
 import FerryDashboard from "./Pages/Dashboard/ferry/Dashboard.js";
 import Websites from "./Pages/Domains/index.js";
+import VerifyDomains from "./Pages/Domains/Verify.js";
 import Settings from "./Pages/Settings";
 import CreateOrganisation from "./Pages/Settings/CreateOrganisation";
 import AddUser from "./Pages/Settings/AddUser";
@@ -117,6 +121,8 @@ const Router = window.ReactRouterDOM.BrowserRouter;
 const Route = window.ReactRouterDOM.Route;
 const Switch = window.ReactRouterDOM.Switch;
 const Redirect = window.ReactRouterDOM.Redirect;
+// Before any state reads it: a browser from before the /gdpr → /consents rename
+migrateStoredPlatform();
 
 /* import { IntastellarConsentProvider } from "@intastellar/consents-react"; */
 
@@ -273,8 +279,23 @@ export default function App() {
                             if (BARE_TLD_RE.test(decoded)) return false;
                             return true;
                         });
+                        // Verification from the server, so every page shows the same status
+                        // (the domain picker re-renders when it arrives)
+                        loadVerificationStatuses(cleaned.map((d) => d.domain), Authentication.getOrganisation()).catch(() => {});
                         cleaned.unshift({ domain: "combined view", installed: null, lastedVisited: null });
-                        setDomains(cleaned);
+                        // Aliases (one site, several addresses) fold into their main domain:
+                        // from the cache now, from the server when it answers
+                        setDomains(foldDomainList(cleaned));
+                        loadDomainAliases().then(() => setDomains(foldDomainList(cleaned))).catch(() => {});
+                        // …and again after a merge on the Domains page
+                        window.addEventListener(ALIASES_EVENT, () => {
+                            setDomains(foldDomainList(cleaned));
+                            try {
+                                localStorage.setItem("domains", JSON.stringify(foldDomainList(cleaned)
+                                    .map((d) => { try { return punycode.toUnicode(d.domain); } catch { return d.domain; } })
+                                    .filter((d) => d && d !== "combined view")));
+                            } catch { /* storage blocked */ }
+                        });
                         /*
                          * Mirror the names-only cache the header
                          * relies on to hydrate its dropdown
@@ -287,7 +308,7 @@ export default function App() {
                          * introducing a parallel one.
                          */
                         try {
-                            const allowedDomains = cleaned
+                            const allowedDomains = foldDomainList(cleaned)
                                 .map((d) => { try { return punycode.toUnicode(d.domain); } catch { return d.domain; } })
                                 .filter((d) => d && d !== "combined view");
                             localStorage.setItem(
@@ -351,11 +372,13 @@ export default function App() {
                                         so the footer below can't share a line with it. */}
                                     <div className="main-page">
                                     {orgSetup === "none" ? <CreateFirstOrganisation /> : <Switch>
+                                        {/* Old CMP addresses (/gdpr/…) — bookmarks, e-mails, notifications */}
+                                        <Route path="/gdpr" render={({ location }) => <Redirect to={legacyCmpPath(location)} />} />
                                         <Route path="/:id/dashboard" exact>
                                             <div style={{ flex: "1" }}>
                                                 {subscriptionLoading ? <LoadingSpinner /> : needsPayment ? <SubscriptionPlans /> : !canAccess('starter') ? <TierGate minTier="starter" featureName="Analytics Dashboard" fullPage /> : <>
                                                     {domainError ? <AddDomain /> :
-                                                        (id == "gdpr") ? <Dashboard dashboardView={dashboardView} setDashboardView={setDashboardView} /> : <FerryDashboard />
+                                                        isCmp(id) ? <Dashboard dashboardView={dashboardView} setDashboardView={setDashboardView} /> : <FerryDashboard />
                                                     }
                                                 </>}
                                             </div>
@@ -728,7 +751,7 @@ export default function App() {
                                             <div style={{ flex: "1" }}>
                                                 {subscriptionLoading ? <LoadingSpinner /> : needsPayment ? <SubscriptionPlans /> : !canAccess('starter') ? <TierGate minTier="starter" featureName="Analytics Dashboard" fullPage /> : <>
                                                     {domainError ? <AddDomain /> :
-                                                        (id == "gdpr") ? <Dashboard dashboardView={dashboardView} setDashboardView={setDashboardView} /> : <FerryDashboard />
+                                                        isCmp(id) ? <Dashboard dashboardView={dashboardView} setDashboardView={setDashboardView} /> : <FerryDashboard />
                                                     }
                                                 </>}
                                             </div>
@@ -747,6 +770,11 @@ export default function App() {
                                                     {domainError ? <AddDomain /> : <Websites />}
                                                 </ErrorBoundary>
                                             }
+                                        </Route>
+                                        <Route path="/:id/domains/verify" exact>
+                                            <ErrorBoundary>
+                                                {domainError ? <AddDomain /> : <VerifyDomains />}
+                                            </ErrorBoundary>
                                         </Route>
                                         <Route path="/settings" exact>
                                             {

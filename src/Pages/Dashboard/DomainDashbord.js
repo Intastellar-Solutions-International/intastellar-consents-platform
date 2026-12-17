@@ -1,4 +1,5 @@
 import useFetch from "../../Functions/FetchHook";
+import { isCmp } from "../../Functions/cmpPlatform.js";
 import Fetch from "../../Functions/fetch";
 import API from "../../API/api";
 import Widget from "../../Components/widget/widget";
@@ -317,14 +318,14 @@ export default function DomainDashbord(props) {
 
                 }
                 {/* {
-                    (id === "gdpr" && organisation != null && JSON.parse(organisation).id == 1) ? <TopWidgets dashboardView={dashboardView} API={{
+                    (isCmp(id) && organisation != null && JSON.parse(organisation).id == 1) ? <TopWidgets dashboardView={dashboardView} API={{
                         url: API[id].getTotalNumber.url,
                         method: API[id].getTotalNumber.method,
                         header: API[id].getTotalNumber.headers
                     }} /> : null
                 }
                 {
-                    (id === "gdpr" && organisation != null && JSON.parse(organisation).id == 1) ? <StyleWidget dashboardView={dashboardView} API={{
+                    (isCmp(id) && organisation != null && JSON.parse(organisation).id == 1) ? <StyleWidget dashboardView={dashboardView} API={{
                         url: API[id].getStyle.url,
                         method: API[id].getStyle.method,
                         header: API[id].getStyle.headers

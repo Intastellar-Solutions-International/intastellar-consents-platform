@@ -1199,7 +1199,7 @@ export default function MarketingReport() {
     // :id — fall back to the platform stashed at login time, same as the
     // header and main nav do for other analytics-scoped routes.
     const { id: routeId, handle } = useParams();
-    const id = routeId || localStorage.getItem("platform") || "gdpr";
+    const id = routeId || localStorage.getItem("platform") || "consents";
     useSyncDomainFromRoute(handle, setGlobalDomain);
 
     const settings = (() => {

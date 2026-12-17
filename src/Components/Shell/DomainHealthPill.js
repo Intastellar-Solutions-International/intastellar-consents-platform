@@ -31,7 +31,7 @@ export default function DomainHealthPill() {
     }
     const logging = checks?.[0];
     const level = LEVEL[compliance?.level] || LEVEL.unknown;
-    const platform = localStorage.getItem("platform") || "gdpr";
+    const platform = localStorage.getItem("platform") || "consents";
     return (
         <>
             {logging && <StatusPill status={logging.status} word={`Consent logging: ${LOGGING_WORD[logging.status]}`} title={logging.detail} className="shell-logging-pill" />}

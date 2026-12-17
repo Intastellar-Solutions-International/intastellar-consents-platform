@@ -976,7 +976,7 @@ export default function SiteAnalytics() {
                     )}
 
                     {/* Shared CMP + Analytics checklist; hidden once setup is complete */}
-                    <SetupProgressCard platform={localStorage.getItem("platform") || "gdpr"} to={analyticsGettingStartedPath()} />
+                    <SetupProgressCard platform={localStorage.getItem("platform") || "consents"} to={analyticsGettingStartedPath()} />
 
                     {hasDomain && loading && <OverviewSkeleton />}
                     {hasDomain && error && (

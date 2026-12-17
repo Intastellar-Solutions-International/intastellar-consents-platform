@@ -41,7 +41,7 @@ export function buildHealthChecks({ lastConsentAt, lastScanAt, consentFailed, sc
 export default function useDomainHealth(domain) {
     const [checks, setChecks] = useState(null);
     useEffect(() => {
-        const platform = localStorage.getItem("platform") || "gdpr";
+        const platform = localStorage.getItem("platform") || "consents";
         const api = API[platform];
         if (!api?.getDomainsUrl || isCombinedOrClearDomain(domain)) { setChecks(null); return undefined; }
         const ac = new AbortController();

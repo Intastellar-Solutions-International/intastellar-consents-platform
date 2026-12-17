@@ -24,7 +24,7 @@ import { getOrg } from "../../Functions/storage.js";
 export default function Nav() {
     const [currentDomain] = useContext(DomainContext);
     const location = useLocation();
-    const platform = localStorage.getItem("platform") || "gdpr";
+    const platform = localStorage.getItem("platform") || "consents";
     const isAdminOrg = Number(getOrg?.()?.id) === 1;
     const path = location.pathname;
     const mode = detectDashboardMode(path);

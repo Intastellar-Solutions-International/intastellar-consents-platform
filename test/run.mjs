@@ -72,6 +72,8 @@ import "./consent-explain.test.mjs";
 import "./locations.test.mjs";
 import "./sales.test.mjs";
 import "./datalayer-bridge.test.mjs";
+import "./cmp-slug.test.mjs";
+import "./domain-aliases.test.mjs";
 import "./transfer-compliance.test.mjs";
 import "./legal-basis.test.mjs";
 import "./evidence.test.mjs";

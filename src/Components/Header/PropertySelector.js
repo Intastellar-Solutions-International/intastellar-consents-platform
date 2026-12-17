@@ -3,6 +3,7 @@ import punycode from "punycode";
 import {
     isDomainVerified,
     isVerificationExpired,
+    VERIFICATION_EVENT,
 } from "../../Functions/domainVerification.js";
 import {
     getFavouriteDomains,
@@ -170,6 +171,13 @@ export default function PropertySelector(props) {
         return items;
     }, [agencyWorkspaces, hasAgency]);
 
+    // Statuses arrive from the server after login (App.js) or a check on Verify domains
+    const [verificationTick, setVerificationTick] = useState(0);
+    useEffect(() => {
+        const onChange = () => setVerificationTick((n) => n + 1);
+        window.addEventListener(VERIFICATION_EVENT, onChange);
+        return () => window.removeEventListener(VERIFICATION_EVENT, onChange);
+    }, []);
     const domainItems = useMemo(() => {
         if (activeWorkspace) {
             // Unlike the plain org-level `domains` list below, workspace
@@ -212,7 +220,7 @@ export default function PropertySelector(props) {
                 hasAnalytics: analyticsDomains.has(name),
             };
         });
-    }, [activeWorkspace, domains, orgId, analyticsDomains]);
+    }, [activeWorkspace, domains, orgId, analyticsDomains, verificationTick]);
 
     const recent = useMemo(() => getRecentDomains(), [isOpen]);
 

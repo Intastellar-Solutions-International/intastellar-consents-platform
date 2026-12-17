@@ -625,4 +625,6 @@ const API = {
     },
 };
 
+// The CMP's address segment is /consents/… now (src/Functions/cmpPlatform.js); same API.
+API.consents = API.gdpr;
 export default API;

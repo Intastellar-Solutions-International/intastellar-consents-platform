@@ -75,7 +75,7 @@ function handleLogin(account, product = "cmp") {
     const timer = setTimeout(() => controller.abort(), SIGN_IN_TIMEOUT_MS);
     return fetchUserOrganisations(account?.user?.email, controller.signal)
     .then((organisations) => {
-        localStorage.setItem("platform", "gdpr");
+        localStorage.setItem("platform", "consents");
         // No organisation yet is fine — App shows the first-run setup.
         storeUserOrganisations(account, organisations);
 

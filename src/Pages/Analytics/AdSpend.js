@@ -434,7 +434,7 @@ export default function AdSpend() {
             <div className="dashboard-content">
                 <div className="sa-page">
                     <RelatedPages links={[
-                        { product: "cmp", label: "Ad reconciliation", to: reportsPath(localStorage.getItem("platform") || "gdpr", domainLabel, "/reconcile"), hint: "Ad clicks vs. visits that consented, per campaign" },
+                        { product: "cmp", label: "Ad reconciliation", to: reportsPath(localStorage.getItem("platform") || "consents", domainLabel, "/reconcile"), hint: "Ad clicks vs. visits that consented, per campaign" },
                         { product: "settings", label: "Ad connections", to: `/settings/ad-connections${domainLabel ? `?site=${encodeURIComponent(domainLabel)}` : ""}`, hint: "Connect, re-sync or disconnect ad platforms" },
                     ]} />
 

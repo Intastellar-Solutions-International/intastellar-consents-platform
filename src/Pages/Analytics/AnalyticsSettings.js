@@ -1134,7 +1134,7 @@ export default function AnalyticsSettings() {
             <div className="dashboard-content">
                 <div className="sa-page">
                     <RelatedPages links={[
-                        { product: "cmp", label: "Domains & banner", to: `/${localStorage.getItem("platform") || "gdpr"}/domains`, hint: "The cookie banner the tracker reads consent from" },
+                        { product: "cmp", label: "Domains & banner", to: `/${localStorage.getItem("platform") || "consents"}/domains`, hint: "The cookie banner the tracker reads consent from" },
                         { product: "settings", label: "Install code", to: "/settings/analytics-script", hint: "Site key and tracker snippet" },
                     ]} />
 

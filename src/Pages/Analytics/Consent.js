@@ -44,7 +44,7 @@ export default function AnalyticsConsent() {
             <div className="dashboard-content">
                 <div className="sa-page">
                     <RelatedPages links={[
-                        { product: "cmp", label: "Compliance", to: reportsPath(localStorage.getItem("platform") || "gdpr", domain, "/compliance"), hint: "Cookies and vendors that load before consent" },
+                        { product: "cmp", label: "Compliance", to: reportsPath(localStorage.getItem("platform") || "consents", domain, "/compliance"), hint: "Cookies and vendors that load before consent" },
                         { product: "settings", label: "Legal basis", to: "/settings/legal-basis", hint: "Which services may run before consent" },
                     ]} />
                     {!hasDomain && (
@@ -161,7 +161,7 @@ export default function AnalyticsConsent() {
                     {/* The CMP's banner acceptance next to this page's statistics consent */}
                     {showData && domain && (
                         <ConsentRatesBridge
-                            platform={localStorage.getItem("platform") || "gdpr"}
+                            platform={localStorage.getItem("platform") || "consents"}
                             domain={domain}
                             fromIso={fromIso}
                             toIso={toIso}

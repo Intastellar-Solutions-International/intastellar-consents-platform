@@ -87,9 +87,9 @@ export default function NotificationCenter() {
         }
         if (n.rule_type === "dsr_new_request" && n.scan_id) {
             setOpen(false);
-            history.push(`/${localStorage.getItem("platform") || "gdpr"}/reports/dsr/${encodeURIComponent(n.scan_id)}`);
+            history.push(`/${localStorage.getItem("platform") || "consents"}/reports/dsr/${encodeURIComponent(n.scan_id)}`);
         } else if (n.scan_id) {
-            const platform = localStorage.getItem("platform") || "gdpr";
+            const platform = localStorage.getItem("platform") || "consents";
             setOpen(false);
             history.push(`${reportsPath(platform, toUnicodeDomain(n.domain), "/compliance")}?scan=${encodeURIComponent(n.scan_id)}`);
         }

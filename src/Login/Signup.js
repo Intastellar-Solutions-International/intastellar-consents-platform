@@ -37,7 +37,7 @@ export default function Login() {
                     return;
                 }
 
-                localStorage.setItem("platform", "gdpr");
+                localStorage.setItem("platform", "consents");
 
                 appStorage.setItem("organisation", response[0]);
                 appStorage.setItem("globals", JSON.stringify(account));

@@ -65,7 +65,7 @@ const ITEM = "tw-flex tw-items-center tw-gap-3 tw-h-10 tw-px-3 tw-rounded-md tw-
 export default function ShellRail() {
     const [currentDomain] = useContext(DomainContext);
     const path = useLocation().pathname;
-    const platform = localStorage.getItem("platform") || "gdpr";
+    const platform = localStorage.getItem("platform") || "consents";
     // Phones get a drawer opened from the header's menu button; the rail's
     // remembered collapsed state only applies on larger screens.
     const [mobile, setMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);

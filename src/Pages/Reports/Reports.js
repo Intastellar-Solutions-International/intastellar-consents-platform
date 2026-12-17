@@ -97,7 +97,7 @@ export default function Reports() {
     }, [globalDomain]);
 
     const cardHrefs = useMemo(() => {
-        const platformId = id || "gdpr";
+        const platformId = id || "consents";
         return HUB_CARDS.map((c) => ({
             ...c,
             to: reportsPath(platformId, globalDomain, c.leaf),

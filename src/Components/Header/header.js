@@ -1,4 +1,6 @@
 import { OrganisationContext, DomainContext, WorkspaceContext } from "../../App";
+import { foldDomainList, ALIASES_EVENT } from "../../Functions/domainAliases.js";
+import { isCmp } from "../../Functions/cmpPlatform.js";
 import "./header.css";
 import logo from "./logo.svg";
 import logoAnalytics from "./logo-analytics.svg";
@@ -233,7 +235,7 @@ function resolveDomainsPlatformKey(API) {
     if (fromPath && API[fromPath]?.getDomains?.url) return fromPath;
     const fromStorage = localStorage.getItem("platform");
     if (fromStorage && API[fromStorage]?.getDomains?.url) return fromStorage;
-    return "gdpr";
+    return "consents";
 }
 
 const newShell = isNewShell();
@@ -262,7 +264,7 @@ export default function Header(props) {
     const [currentDomain, setCurrentDomain] = useState(displayDomain);
     const profileImage = JSON.parse(appStorage.getItem("globals"))?.user?.avatar;
     const history = useHistory();
-    const platformId = props.id || window.location.pathname.split("/").filter(Boolean)[0] || "gdpr";
+    const platformId = props.id || window.location.pathname.split("/").filter(Boolean)[0] || "consents";
     const [allOrganisations, setallOrganisations] = useState(null);
     /*
      * Bootstrap order on first render:
@@ -273,13 +275,22 @@ export default function Header(props) {
      *   3. null — the placeholder selector renders briefly until the
      *      effect below repopulates from the API.
      */
-    const [domains, setDomains] = useState(
+    const [rawDomains, setDomains] = useState(
         () => props.domains || readCachedDomains()
     );
+    // Merged addresses (Domains → Addresses) show once: aliases fold into
+    // their main domain, again whenever a merge changes them
+    const [aliasTick, setAliasTick] = useState(0);
+    useEffect(() => {
+        const onChange = () => setAliasTick((n) => n + 1);
+        window.addEventListener(ALIASES_EVENT, onChange);
+        return () => window.removeEventListener(ALIASES_EVENT, onChange);
+    }, []);
+    const domains = useMemo(() => (Array.isArray(rawDomains) ? foldDomainList(rawDomains) : rawDomains), [rawDomains, aliasTick]);
     const [viewUserProfile, setViewUserProfile] = useState(false);
     const [activeWorkspace, setActiveWorkspace] = useContext(WorkspaceContext);
     const [agencyWorkspaces, setAgencyWorkspaces] = useState(() => readAgencyWorkspaces());
-    const Platform = (localStorage.getItem("platform") == "gdpr") ? "Intastellar Consents | CMP" : "Ferry Booking";
+    const Platform = isCmp(localStorage.getItem("platform")) ? "Intastellar Consents | CMP" : "Ferry Booking";
 
 
     useEffect(() => {
@@ -347,7 +358,7 @@ export default function Header(props) {
                 });
                 setDomains(data);
 
-                const allowedDomains = data?.map((d) => {
+                const allowedDomains = foldDomainList(data).map((d) => {
                     return punycode.toUnicode(d.domain);
                 }).filter((d) => {
                     return d !== undefined && d !== "" && d !== "undefined." && d !== "combined view";

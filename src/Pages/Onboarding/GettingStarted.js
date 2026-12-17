@@ -68,7 +68,7 @@ export default function GettingStarted() {
     document.title = "Get started | Intastellar";
     const params = useParams();
     // Analytics' route has no platform segment; the CMP platform id is remembered at login.
-    const platform = params.id || localStorage.getItem("platform") || "gdpr";
+    const platform = params.id || localStorage.getItem("platform") || "consents";
     const history = useHistory();
     const analyticsOnPlan = canAccess("starter");
 

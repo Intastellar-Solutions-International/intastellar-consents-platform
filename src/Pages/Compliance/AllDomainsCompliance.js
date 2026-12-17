@@ -45,7 +45,7 @@ const onLoginExpired = () => {
 };
 
 /** One scanCompliance() per domain, from the same request the header status uses. */
-async function checkDomain(api, domain, records, signal) {
+export async function checkDomain(api, domain, records, signal) {
     try {
         const scan = await fetchJsonWithTimeout(`${api.getPreConsentTransfers.url}?domain=${encodeURIComponent(domain)}`, { headers: { ...api.getPreConsentTransfers.headers } }, { signal, onLoginExpired });
         return { domain, status: scanCompliance(scan, records), scannedAt: scan?.scanned_at || null, preConsentCookies: preConsentCookieStat(scan).count };

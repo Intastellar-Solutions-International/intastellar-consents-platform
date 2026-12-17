@@ -340,6 +340,8 @@ export function buildCmpLinks(platform, domain, isAdminOrg = false) {
     const r = (leaf) => reportsPath(platform, domain, leaf);
     return [
         { name: "Home", path: dashboardPath(platform, domain), match: (p) => /\/[^/]+\/dashboard(\/|$)/.test(p) || /^\/[^/]+\/view\//.test(p) },
+        { name: "Domains", path: `/${platform}/domains`, match: (p) => /^\/[^/]+\/domains\/?$/.test(p) },
+        { name: "Verify domains", path: `/${platform}/domains/verify`, match: (p) => /\/domains\/verify\/?$/.test(p), indent: true },
         { name: "Get started", path: `/${platform}/onboarding`, match: (p) => p.endsWith("/onboarding") },
 
         { divider: true, label: "Compliance" },

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { mainOf } from "./domainAliases.js";
 import punycode from "punycode";
 
 /** Domains that mean “all domains” / no specific host in the URL */
@@ -451,6 +452,7 @@ export function useSyncDomainFromRoute(handle, setCurrentDomain) {
             setCurrentDomain("combined view");
             return;
         }
-        setCurrentDomain(decoded);
+        // An alias in a link opens its main domain (src/Functions/domainAliases.js)
+        setCurrentDomain(mainOf(decoded));
     }, [handle, setCurrentDomain]);
 }

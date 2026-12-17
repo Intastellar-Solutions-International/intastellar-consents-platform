@@ -1825,3 +1825,7 @@
 /* dataLayer rules: body takes the row, Edit + Remove sit together on the right */
 .as-rule-row__body { flex: 1; }
 .as-rule-presets { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: 12px; }
+
+/* Workspaces: where domain verification moved to */
+.settings-workspace__hint { margin: 6px 0 10px; font-size: 13px; color: var(--color-text-muted); }
+.settings-workspace__hint a { color: var(--color-accent-strong); font-weight: 600; }

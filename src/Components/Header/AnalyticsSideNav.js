@@ -30,7 +30,7 @@ export default function AnalyticsSideNav() {
     const [globalDomain] = useContext(DomainContext);
     const mode = detectDashboardMode(location.pathname);
     const newShell = isNewShell();
-    const platform = localStorage.getItem("platform") || "gdpr";
+    const platform = localStorage.getItem("platform") || "consents";
 
     const domainLabel = useMemo(() => {
         if (mode === "shield") return SHIELD_NAME;

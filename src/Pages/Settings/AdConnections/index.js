@@ -321,7 +321,7 @@ export default function AdConnectionsSettings() {
                         </p>
                         <RelatedPages className="tw-mt-3" links={[
                             { product: "analytics", label: "Ad Spend", to: analyticsAdSpendPath(selectedDomain || null), hint: "What these connections report: spend, clicks, campaigns" },
-                            { product: "cmp", label: "Ad reconciliation", to: reportsPath(localStorage.getItem("platform") || "gdpr", selectedDomain || null, "/reconcile"), hint: "Ad clicks vs. visits that consented" },
+                            { product: "cmp", label: "Ad reconciliation", to: reportsPath(localStorage.getItem("platform") || "consents", selectedDomain || null, "/reconcile"), hint: "Ad clicks vs. visits that consented" },
                         ]} />
                     </header>
 

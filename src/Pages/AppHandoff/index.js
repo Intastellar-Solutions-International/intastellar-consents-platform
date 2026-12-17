@@ -37,7 +37,7 @@ export default function AppHandoff() {
             storeUserOrganisations(account, organisations);
             const chosen = organisations.find((o) => Number(o.id) === Number(body.organisationId));
             if (chosen) appStorage.setItem("organisation", JSON.stringify(chosen));
-            if (!localStorage.getItem("platform")) localStorage.setItem("platform", "gdpr");
+            if (!localStorage.getItem("platform")) localStorage.setItem("platform", "consents");
 
             window.location.replace(isSafeReturnPath(to) ? to : "/analytics");
         })().catch(() => setFailed(true));

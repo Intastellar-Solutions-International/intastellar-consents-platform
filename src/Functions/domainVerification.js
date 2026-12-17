@@ -6,6 +6,7 @@
  * cache so synchronous render calls (getVerificationStatusLabel) stay fast.
  */
 
+import punycode from "punycode";
 import Authentication from "../Authentication/Auth";
 import { PrimaryHost } from "../API/host";
 
@@ -28,8 +29,20 @@ function saveVerifications(verifications) {
     } catch { /* ignore */ }
 }
 
+// One key per domain however it's written: "cykelfærgen.dk" and
+// "xn--cykelfrgen-i6a.dk" are the same domain (Workspaces stored one form,
+// the domain lists use the other, so lookups missed).
+export { domainKey } from "./domainAliasLogic.js";
+import { domainKey } from "./domainAliasLogic.js";
+
 function createKey(domain, organisationId) {
-    return `${organisationId}:${domain.toLowerCase()}`;
+    return `${organisationId}:${domainKey(domain)}`;
+}
+
+// Pages showing verification listen for this and re-render.
+export const VERIFICATION_EVENT = "inta:domain-verification";
+function notify() {
+    try { window.dispatchEvent(new Event(VERIFICATION_EVENT)); } catch { /* not in a browser */ }
 }
 
 // ── Auth headers (fresh at call time) ────────────────────────────────────────
@@ -242,6 +255,7 @@ export async function checkDomainVerification(domain, organisationId) {
         };
     }
     saveVerifications(verifications);
+    notify();
 
     return data;
 }
@@ -298,4 +312,68 @@ export function getDomainsNeedingReverification(withinDays = 3) {
     }
 
     return needsReverification;
+}
+
+// ── Loading the server's status ────────────────────────────────────────────────
+
+function storeRecord(domain, organisationId, data) {
+    const verifications = getStoredVerifications();
+    verifications[createKey(domain, organisationId)] = {
+        domain:              data.domain || domain,
+        organisationId,
+        token:               data.token,
+        verified:            !!data.verified,
+        verifiedAt:          data.verifiedAt || null,
+        lastCheckedAt:       data.lastCheckedAt || null,
+        nextVerificationDue: data.nextVerificationDue || null,
+        createdAt:           data.createdAt || null,
+    };
+    saveVerifications(verifications);
+}
+
+/**
+ * The server's verification record for a domain (the source of truth; the
+ * local cache only mirrors it). /init is idempotent: it returns the existing
+ * record, or creates one with a token for a domain that has none yet.
+ */
+async function initRecord(domain, organisationId, signal) {
+    const res = await fetch(`${PrimaryHost}/analytics/settings/domain-verification/v1/init`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ domain, organisationId }),
+        signal,
+    });
+    if (!res.ok) throw new Error(`Verification status unavailable (${res.status})`);
+    return res.json();
+}
+
+export async function loadVerificationStatus(domain, organisationId, { signal } = {}) {
+    const ascii = domainKey(domain);
+    let data = await initRecord(ascii, organisationId, signal);
+    // A domain with special characters may have been verified under its
+    // written form (cykelfærgen.dk) rather than the xn-- form
+    let unicode = ascii;
+    try { unicode = punycode.toUnicode(ascii); } catch { /* keep */ }
+    if (!data.verified && unicode !== ascii) {
+        const other = await initRecord(unicode, organisationId, signal).catch(() => null);
+        if (other?.verified) data = other;
+    }
+    storeRecord(ascii, organisationId, data);
+    return getVerificationStatus(ascii, organisationId);
+}
+
+/** Every domain's status from the server, a few at a time; the cache is updated as they arrive. */
+export async function loadVerificationStatuses(domains, organisationId, { signal, limit = 4 } = {}) {
+    const queue = [...new Set(domains.map(domainKey))];
+    const out = new Map();
+    const worker = async () => {
+        while (queue.length && !signal?.aborted) {
+            const d = queue.shift();
+            try { out.set(d, await loadVerificationStatus(d, organisationId, { signal })); }
+            catch { out.set(d, null); }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker));
+    notify();
+    return out;
 }

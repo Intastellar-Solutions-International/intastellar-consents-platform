@@ -22,7 +22,7 @@ export default function useDomainCompliance(domain) {
     }, []);
 
     useEffect(() => {
-        const api = API[localStorage.getItem("platform") || "gdpr"];
+        const api = API[localStorage.getItem("platform") || "consents"];
         if (!api?.getPreConsentTransfers || !api?.vendorCompliance || isCombinedOrClearDomain(domain)) { setStatus(null); return undefined; }
         const ac = new AbortController();
         const options = (cfg) => ({ headers: { ...cfg.headers }, signal: ac.signal });
