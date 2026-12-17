@@ -1417,7 +1417,7 @@ if(hasStat(c)){
 
 // ── Custom conversion events ────────────────────────────────────────────────
 // window.intaAnalytics.track('purchase', { value: 49.99, currency: 'EUR',
-//   products: [{ id: 'SKU-1', name: 'Blue T-Shirt', price: 29.99, quantity: 2, category: 'Apparel' }] })
+//   products: [{ id: 'SKU-1', name: 'Blue T-Shirt', price: 29.99, quantity: 2, category: 'Apparel', date: '2026-07-14' }] })
 // window.intaAnalytics.track('verification_code_send_failed', { data: { reason: 'invalid_phone_format' } })
 // Fires a minimal (unlinked) record always; upgrades to a session-linked
 // record only when the visitor has accepted statisticCookies. \`data\` is a
@@ -1476,6 +1476,7 @@ function track(name,opts){
       if(typeof p.quantity==='number'&&isFinite(p.quantity))o.qty=Math.round(p.quantity);
       if(p.category)o.cat=String(p.category).slice(0,64);
       if(p.variant)o.var=String(p.variant).slice(0,64);
+      if(p.date)o.date=String(p.date).slice(0,10);
       return o;
     });
   }
@@ -2454,6 +2455,8 @@ export default async function handler(req, res) {
                     if (typeof p.qty   === "number" && isFinite(p.qty))   item.qty   = Math.round(p.qty);
                     if (p.cat)  item.cat  = String(p.cat).slice(0, 64);
                     if (p.var)  item.var  = String(p.var).slice(0, 64);
+                    // The day the item is used (departure, check-in) — booking lead time on Products
+                    if (typeof p.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.date)) item.date = p.date;
                     return item;
                 })
             );

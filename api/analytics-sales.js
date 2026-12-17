@@ -2,25 +2,36 @@ import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
 import { channelSql } from "./analytics-report.js";
 import { getApprovedDomains } from "./_self-referral.js";
-import { getEcbRates, FALLBACK_RATES } from "./_fx.js";
+import { getEcbRates, FALLBACK_RATES, fx } from "./_fx.js";
 import {
-    CHECKOUT_STEPS, pickDisplayCurrency, toDisplay, foldByKey, shapeFunnel, pct, campaignName,
+    CHECKOUT_STEPS, pickDisplayCurrency, toDisplay, foldByKey, shapeFunnel, cumulativeReach, mergeSamePageSteps, pct, campaignName,
+    periodWindows, shapeCoverage, leadTime, RECEIPT_PAGE_RE, UUID_RE,
 } from "./_sales.js";
 
 /**
- * /api/analytics-sales — the Sales page: revenue, orders, average order value,
- * refunds, the checkout funnel, and what brought the sales (channel, campaign,
- * landing page, country) plus top products. Ad spend per campaign is joined on
- * the client from /api/ad-campaign-report (live from the ad platforms), using
- * `campaign` here as the join key — the same keys ConversionCampaigns.js uses.
+ * /api/analytics-sales — the Sales page (src/Pages/Analytics/Sales.js) and,
+ * with view=products, the Products page (Products.js).
  *
- *   GET ?domain=&from=YYYY-MM-DD&to=YYYY-MM-DD
+ *   GET ?domain=&from=YYYY-MM-DD&to=YYYY-MM-DD[&view=products]
  *
  * A sale is an event registered with type Purchase (analytics_event_defs.kind);
  * a refund one registered as Refund. Orders are de-duplicated by transaction
  * id (else session + page), since a receipt page can fire its event twice.
- * Sources need a session, so they cover visitors who accepted statistics
- * cookies; revenue, orders, products and country cover everyone.
+ * Every headline figure comes for the period, the one before it and the same
+ * dates a year earlier (a seasonal business compares against last season).
+ *
+ * Where an order came from, first match wins:
+ *   1. the session that started checkout — a checkout step (begin_checkout,
+ *      checkout, …) sent with the same transactionId — when it isn't direct;
+ *      this survives a payment app or a receipt opened in a new browser
+ *   2. the session the purchase arrived in, when it isn't direct
+ *   3. the campaign / click id the tracker kept from the visitor's landing
+ *      (_ia_cid, 90 days) and sent with the purchase itself
+ *   4. direct.
+ * Sources need a session or the click-id cookie, so they cover visitors who
+ * accepted statistics cookies; revenue, orders, products and country cover all.
+ * Ad spend: weekly and per-period totals from ad_daily_data (cron-ad-sync);
+ * the client joins live per-campaign spend from /api/ad-campaign-report.
  * Signed in: Authorization + Organisation (requireMember).
  */
 const ALLOWED_ORIGINS = [
@@ -33,17 +44,22 @@ const ALLOWED_ORIGINS = [
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const num = (v) => Number(v) || 0;
 const missingTable = (err) => { if (/does not exist/.test(err.message)) return { rows: [] }; throw err; };
+const PAGE = (col) => `regexp_replace(${col}, '${UUID_RE}', ':id', 'g')`;
+// Checkout steps before the purchase — what links an order to the session that started it
+const PRE_PURCHASE = CHECKOUT_STEPS.filter((k) => k !== "purchase");
 
 /**
  * Orders of one event kind between $2 and $4, one row per order.
- * $1 site, $2 previous-period start, $3 period start, $4 period end (exclusive).
+ * $1 site, $2 earliest window start, $3 period start, $4 period end (exclusive).
  */
 export function ordersCte(kind) {
     return `SELECT DISTINCT ON (k) * FROM (
         SELECT COALESCE(NULLIF(ace.transaction_id, ''), ace.session_id || ':' || ace.pathname, ace.id::text) AS k,
-               ace.received_at, ace.session_id, ace.value_cents,
+               NULLIF(ace.transaction_id, '') AS transaction_id,
+               ace.received_at, ace.session_id, ace.value_cents, ace.pathname,
                UPPER(COALESCE(NULLIF(ace.currency, ''), 'EUR')) AS currency,
                ace.country_code, ace.products,
+               ace.utm_campaign, ace.utm_source, ace.utm_medium, ace.gclid, ace.msclkid, ace.fbclid,
                ace.received_at >= $3 AS cur
           FROM analytics_custom_events ace
           JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name AND d.kind = '${kind}'
@@ -51,84 +67,166 @@ export function ordersCte(kind) {
     ) x ORDER BY k, received_at`;
 }
 
-const orders0 = (res) => !res.rows.some((r) => r.cur && num(r.orders) > 0);
+/**
+ * Orders of the period with their source (see the module comment), as CTEs
+ * ending in `res`: k, currency, value_cents, via, channel, landing, campaign,
+ * resolved_name, source, medium. Params: $1–$4 as ordersCte, $5 organisation,
+ * $6 domain, $7 the pre-purchase checkout kinds.
+ */
+export function attributionCte(CHANNEL_CASE, withClickIds) {
+    const firstTouch = (sid) => `SELECT ${CHANNEL_CASE} AS channel, ${PAGE("pathname")} AS landing,
+                utm_campaign, utm_source, utm_medium, gclid
+           FROM analytics_events
+          WHERE site_id = $1 AND session_id = ${sid} AND received_at <= o.received_at + interval '1 minute'
+          ORDER BY received_at ASC LIMIT 1`;
+    const pickCol = (c, s, o) => `CASE via WHEN 'checkout' THEN ${c} WHEN 'session' THEN ${s} WHEN 'order' THEN ${o} END`;
+    return `WITH orders AS (${ordersCte("purchase")}),
+    src AS (
+        SELECT o.k, o.currency, o.value_cents,
+               fc.channel AS c_ch, fc.landing AS c_land, fc.utm_campaign AS c_camp, fc.utm_source AS c_src, fc.utm_medium AS c_med, fc.gclid AS c_g,
+               fo.channel AS s_ch, fo.landing AS s_land, fo.utm_campaign AS s_camp, fo.utm_source AS s_src, fo.utm_medium AS s_med, fo.gclid AS s_g,
+               fp.channel AS o_ch, o.utm_campaign AS o_camp, o.utm_source AS o_src, o.utm_medium AS o_med, o.gclid AS o_g
+          FROM orders o
+          LEFT JOIN LATERAL (
+              SELECT ce.session_id FROM analytics_custom_events ce
+                JOIN analytics_event_defs cd ON cd.site_id = ce.site_id AND cd.name = ce.name AND cd.kind = ANY($7::text[])
+               WHERE ce.site_id = $1 AND ce.transaction_id = o.transaction_id AND ce.session_id IS NOT NULL
+                 AND ce.received_at <= o.received_at AND ce.received_at > o.received_at - interval '30 days'
+               ORDER BY ce.received_at ASC LIMIT 1
+          ) cs ON o.transaction_id IS NOT NULL
+          LEFT JOIN LATERAL (${firstTouch("cs.session_id")}) fc ON cs.session_id IS NOT NULL
+          LEFT JOIN LATERAL (${firstTouch("o.session_id")}) fo ON o.session_id IS NOT NULL
+          LEFT JOIN LATERAL (
+              SELECT ${CHANNEL_CASE} AS channel FROM (
+                  SELECT o.utm_source AS utm_source, o.utm_medium AS utm_medium, o.gclid AS gclid,
+                         o.msclkid AS msclkid, o.fbclid AS fbclid, NULL::text AS referrer_host
+              ) z
+          ) fp ON true
+         WHERE o.cur
+    ),
+    pick AS (
+        SELECT *, CASE
+            WHEN c_ch IS NOT NULL AND c_ch <> 'direct' THEN 'checkout'
+            WHEN s_ch IS NOT NULL AND s_ch <> 'direct' THEN 'session'
+            WHEN o_ch <> 'direct' THEN 'order'
+            WHEN c_ch IS NOT NULL THEN 'checkout'
+            WHEN s_ch IS NOT NULL THEN 'session'
+        END AS via FROM src
+    ),
+    att AS (
+        SELECT k, currency, value_cents, via,
+               ${pickCol("c_ch", "s_ch", "o_ch")} AS channel,
+               COALESCE(${pickCol("c_land", "s_land", "NULL")}, s_land, c_land) AS landing,
+               ${pickCol("c_camp", "s_camp", "o_camp")} AS camp,
+               ${pickCol("c_src", "s_src", "o_src")} AS source,
+               ${pickCol("c_med", "s_med", "o_med")} AS medium,
+               ${pickCol("c_g", "s_g", "o_g")} AS gclid
+          FROM pick
+    ),
+    res AS (
+        SELECT a.k, a.currency, a.value_cents, a.via, a.channel, a.landing,
+               NULLIF(a.source, '') AS source, NULLIF(a.medium, '') AS medium,
+               ${withClickIds ? "COALESCE(r.campaign_id, NULLIF(TRIM(a.camp), ''))" : "NULLIF(TRIM(a.camp), '')"} AS campaign,
+               ${withClickIds ? "r.campaign_name" : "NULL::text"} AS resolved_name
+          FROM att a
+          ${withClickIds ? `LEFT JOIN analytics_click_resolutions r
+                 ON r.organisation_id = $5 AND r.domain = $6 AND r.platform = 'google_ads'
+                AND r.click_id = a.gclid AND r.found = true` : NO_CLICK_IDS("$5", "$6")}
+    )`;
+}
 
-export async function salesReport(db, member, query, { excludeBots = true } = {}) {
+// Without the click-id join its two parameters still have to be referenced (pg rejects unused ones)
+const NO_CLICK_IDS = (org, dom) => `WHERE COALESCE(${org}::int, 0) IS NOT NULL AND COALESCE(${dom}::text, '') IS NOT NULL`;
+
+/** Runs a query that joins analytics_click_resolutions, without it if that table is missing. */
+async function withClickIdFallback(db, build, params) {
+    try {
+        return await db.query(build(true), params);
+    } catch (err) {
+        if (/analytics_click_resolutions/.test(err.message)) return db.query(build(false), params).catch(missingTable);
+        return missingTable(err);
+    }
+}
+
+async function siteFor(db, member, query) {
     if (!DAY_RE.test(String(query.from || "")) || !DAY_RE.test(String(query.to || ""))) {
-        return { status: 400, body: { error: "from and to (YYYY-MM-DD) are required" } };
+        return { error: { status: 400, body: { error: "from and to (YYYY-MM-DD) are required" } } };
     }
     const domain = String(query.domain || "").trim().toLowerCase();
-    const { rows: sites } = await db.query(
+    const { rows } = await db.query(
         "SELECT id FROM analytics_sites WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND active = true LIMIT 1",
         [member.organisationId, domain],
     );
-    if (!sites.length) return { status: 404, body: { error: "No analytics site for this domain" } };
-    const siteId = sites[0].id;
+    if (!rows.length) return { error: { status: 404, body: { error: "No analytics site for this domain" } } };
+    return { siteId: rows[0].id, domain };
+}
 
-    const from = query.from;
-    const toExcl = new Date(Date.parse(query.to) + 864e5).toISOString().slice(0, 10);
-    const days = Math.round((Date.parse(toExcl) - Date.parse(from)) / 864e5);
-    const prevFrom = new Date(Date.parse(from) - days * 864e5).toISOString().slice(0, 10);
-    const p = [siteId, prevFrom, from, toExcl];
+/** Ad spend rows (amount + currency, or EUR when synced with spend_eur) → display currency. */
+function spendAmount(r, display, rates) {
+    if (r.all_eur) return fx(num(r.eur), "EUR", display, rates);
+    return fx(num(r.native), String(r.currency || "EUR").toUpperCase(), display, rates);
+}
+
+export async function salesReport(db, member, query, { excludeBots = true } = {}) {
+    const site = await siteFor(db, member, query);
+    if (site.error) return site.error;
+    const { siteId, domain } = site;
+    const w = periodWindows(query.from, query.to);
+    const { from, toExcl } = w;
+    const p = [siteId, w.windowStart, from, toExcl];
+    const cmp = [...p, w.prevFrom, w.yoyFrom, w.yoyTo];
+    // FILTER clauses for the three windows ($3–$4, $5–$3, $6–$7)
+    const IN = { cur: "received_at >= $3", prev: "received_at >= $5 AND received_at < $3", yoy: "received_at >= $6 AND received_at < $7" };
 
     const { CHANNEL_CASE } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []));
     const PV = `AND is_embedded = false${excludeBots ? " AND NOT (is_hosting_ip IS TRUE AND consent_level <> 'full')" : ""}`;
     const ORDERS = ordersCte("purchase");
+    const windowTotals = (cte) => `WITH orders AS (${cte})
+        SELECT currency,
+               ${["cur", "prev", "yoy"].map((k) => `COUNT(*) FILTER (WHERE ${IN[k]}) AS ${k}_orders,
+               COALESCE(SUM(value_cents) FILTER (WHERE ${IN[k]}), 0) AS ${k}_cents,
+               COUNT(DISTINCT session_id) FILTER (WHERE ${IN[k]}) AS ${k}_sessions`).join(",\n               ")},
+               COUNT(*) FILTER (WHERE cur AND value_cents IS NULL) AS without_value
+          FROM orders GROUP BY 1`;
 
-    // Each order's session start (first page view up to the sale): channel,
-    // campaign tag or Google click id, landing page.
-    const attributionSql = (withClickIds) => `
-        WITH orders AS (${ORDERS})
-        SELECT ft.channel, ft.landing,
-               ${withClickIds ? "COALESCE(r.campaign_id, NULLIF(TRIM(ft.utm_campaign), ''))" : "NULLIF(TRIM(ft.utm_campaign), '')"} AS campaign,
-               ${withClickIds ? "r.campaign_name" : "NULL"} AS resolved_name,
-               NULLIF(ft.utm_source, '') AS source, NULLIF(ft.utm_medium, '') AS medium,
-               ft.channel IS NOT NULL AS traced,
-               o.currency, COUNT(*) AS orders, COALESCE(SUM(o.value_cents), 0) AS cents
-          FROM orders o
-          LEFT JOIN LATERAL (
-              SELECT ${CHANNEL_CASE} AS channel,
-                     regexp_replace(pathname, '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', ':id', 'g') AS landing, utm_campaign, utm_source, utm_medium, gclid
-                FROM analytics_events
-               WHERE site_id = $1 AND session_id = o.session_id
-                 AND received_at <= o.received_at + interval '1 minute'
-               ORDER BY received_at ASC LIMIT 1
-          ) ft ON o.session_id IS NOT NULL
-          ${withClickIds ? `LEFT JOIN analytics_click_resolutions r
-                 ON r.organisation_id = $5 AND r.domain = $6 AND r.platform = 'google_ads'
-                AND r.click_id = ft.gclid AND r.found = true` : ""}
-         WHERE o.cur
-         GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`;
+    const defsRes = await db.query("SELECT name, kind, label FROM analytics_event_defs WHERE site_id = $1", [siteId]).catch(missingTable);
+    const kinds = new Map(defsRes.rows.map((d) => [d.kind, d]));
+    const steps = CHECKOUT_STEPS.filter((k) => kinds.has(k));
 
-    const [defsRes, totalsRes, dailyRes, refundsRes, sessionsRes, funnelRes, attrRes, countryRes, productsRes] = await Promise.all([
-        db.query("SELECT name, kind, label FROM analytics_event_defs WHERE site_id = $1", [siteId]).catch(missingTable),
+    const [totalsRes, weeklyRes, refundsRes, sessionsRes, reachRes, stepPagesRes, attrRes, countryRes, productsRes,
+        receiptRes, receiptOrdersRes, campSessionsRes, spendRes, spendWeeklyRes] = await Promise.all([
+        db.query(windowTotals(ORDERS), cmp).catch(missingTable),
         db.query(`WITH orders AS (${ORDERS})
-            SELECT cur, currency, COUNT(*) AS orders, COALESCE(SUM(value_cents), 0) AS cents,
-                   COUNT(*) FILTER (WHERE value_cents IS NULL) AS without_value
-              FROM orders GROUP BY 1, 2`, p).catch(missingTable),
-        db.query(`WITH orders AS (${ORDERS})
-            SELECT to_char(date_trunc('day', received_at), 'YYYY-MM-DD') AS day, currency,
+            SELECT to_char(date_trunc('week', received_at), 'YYYY-MM-DD') AS week, currency,
                    COUNT(*) AS orders, COALESCE(SUM(value_cents), 0) AS cents
-              FROM orders WHERE cur GROUP BY 1, 2 ORDER BY 1`, p).catch(missingTable),
-        db.query(`WITH orders AS (${ordersCte("refund")})
-            SELECT cur, currency, COUNT(*) AS orders, COALESCE(SUM(value_cents), 0) AS cents
-              FROM orders GROUP BY 1, 2`, p).catch(missingTable),
+              FROM orders WHERE cur GROUP BY 1, 2`, p).catch(missingTable),
+        db.query(windowTotals(ordersCte("refund")), cmp).catch(missingTable),
         db.query(`
-            SELECT received_at >= $3 AS cur, COUNT(DISTINCT session_id) AS sessions FROM analytics_events
+            SELECT ${["cur", "prev", "yoy"].map((k) => `COUNT(DISTINCT session_id) FILTER (WHERE ${IN[k]}) AS ${k}`).join(", ")}
+              FROM analytics_events
              WHERE site_id = $1 AND received_at >= $2 AND received_at < $4
-               AND consent_level = 'full' AND session_id IS NOT NULL ${PV}
-             GROUP BY 1`, p),
-        // Consented sessions reaching each registered checkout step
-        db.query(`
-            SELECT d.kind, COUNT(DISTINCT ace.session_id) AS sessions
+               AND consent_level = 'full' AND session_id IS NOT NULL ${PV}`, cmp),
+        // Furthest registered checkout step each consented session reached
+        steps.length ? db.query(`
+            WITH s AS (
+                SELECT ace.session_id, MAX(array_position($4::text[], d.kind)) AS reached
+                  FROM analytics_custom_events ace
+                  JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name
+                 WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3
+                   AND ace.session_id IS NOT NULL AND d.kind = ANY($4::text[])
+                 GROUP BY 1)
+            SELECT reached, COUNT(*) AS sessions FROM s GROUP BY 1`, [siteId, from, toExcl, steps]).catch(missingTable) : { rows: [] },
+        // Where each step fires, so two similar-sounding steps can be told apart
+        steps.length ? db.query(`
+            SELECT d.kind, ${PAGE("ace.pathname")} AS page, COUNT(*) AS n
               FROM analytics_custom_events ace
               JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name
-             WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3
-               AND ace.session_id IS NOT NULL AND d.kind = ANY($4)
-             GROUP BY 1`, [siteId, from, toExcl, CHECKOUT_STEPS]).catch(missingTable),
-        db.query(attributionSql(true), [...p, member.organisationId, domain])
-            .catch((err) => (/analytics_click_resolutions/.test(err.message) ? db.query(attributionSql(false), p) : Promise.reject(err)))
-            .catch(missingTable),
+             WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3 AND d.kind = ANY($4::text[])
+             GROUP BY 1, 2`, [siteId, from, toExcl, steps]).catch(missingTable) : { rows: [] },
+        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids)}
+            SELECT via, channel, landing, campaign, resolved_name, source, medium, currency,
+                   COUNT(*) AS orders, COALESCE(SUM(value_cents), 0) AS cents
+              FROM res GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`, [...p, member.organisationId, domain, PRE_PURCHASE]),
         db.query(`WITH orders AS (${ORDERS})
             SELECT COALESCE(country_code, '') AS country, currency, COUNT(*) AS orders, COALESCE(SUM(value_cents), 0) AS cents
               FROM orders WHERE cur GROUP BY 1, 2`, p).catch(missingTable),
@@ -140,72 +238,252 @@ export async function salesReport(db, member, query, { excludeBots = true } = {}
               FROM orders o, jsonb_array_elements(CASE WHEN jsonb_typeof(o.products) = 'array' THEN o.products ELSE '[]'::jsonb END) pr
              WHERE o.cur
              GROUP BY 1, 4`, p).catch(missingTable),
+        // Receipt / confirmation pages seen by anyone (consent or not)
+        db.query(`
+            SELECT ${PAGE("pathname")} AS page, COUNT(DISTINCT pathname) AS paths, COUNT(*) AS views,
+                   COUNT(DISTINCT pathname) FILTER (WHERE pathname ~ '${UUID_RE}' OR pathname ~ '/[0-9]{4,}(/|$)') AS id_paths
+              FROM analytics_events
+             WHERE site_id = $1 AND received_at >= $2 AND received_at < $3 AND is_embedded = false
+               AND pathname ~* '${RECEIPT_PAGE_RE}'
+             GROUP BY 1`, [siteId, from, toExcl]).catch(missingTable),
+        db.query(`WITH orders AS (${ORDERS})
+            SELECT ${PAGE("pathname")} AS page, COUNT(*) AS orders FROM orders WHERE cur GROUP BY 1`, p).catch(missingTable),
+        // Consented sessions per campaign (first touch) — for clicks → sessions → orders
+        withClickIdFallback(db, (ids) => `
+            WITH ft AS (
+                SELECT DISTINCT ON (session_id) session_id, utm_campaign, gclid FROM analytics_events
+                 WHERE site_id = $1 AND received_at >= $2 AND received_at < $3
+                   AND consent_level = 'full' AND session_id IS NOT NULL ${PV}
+                 ORDER BY session_id, received_at)
+            SELECT ${ids ? "COALESCE(r.campaign_id, NULLIF(TRIM(ft.utm_campaign), ''))" : "NULLIF(TRIM(ft.utm_campaign), '')"} AS k,
+                   ${ids ? "MAX(r.campaign_name)" : "NULL"} AS name, COUNT(*) AS sessions
+              FROM ft
+              ${ids ? `LEFT JOIN analytics_click_resolutions r ON r.organisation_id = $4 AND r.domain = $5
+                   AND r.platform = 'google_ads' AND r.click_id = ft.gclid AND r.found = true` : NO_CLICK_IDS("$4", "$5")}
+             GROUP BY 1 HAVING ${ids ? "COALESCE(r.campaign_id, NULLIF(TRIM(ft.utm_campaign), ''))" : "NULLIF(TRIM(ft.utm_campaign), '')"} IS NOT NULL`,
+            [siteId, from, toExcl, member.organisationId, domain]),
+        db.query(`
+            SELECT currency, BOOL_AND(spend_eur IS NOT NULL) AS all_eur,
+                   ${["cur", "prev", "yoy"].map((k) => {
+                       const f = k === "cur" ? "date >= $3::date AND date < $4::date" : k === "prev" ? "date >= $5::date AND date < $3::date" : "date >= $6::date AND date < $7::date";
+                       return `COALESCE(SUM(spend) FILTER (WHERE ${f}), 0) AS ${k}_native, COALESCE(SUM(spend_eur) FILTER (WHERE ${f}), 0) AS ${k}_eur`;
+                   }).join(", ")}
+              FROM ad_daily_data
+             WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND date >= $8::date AND date < $4::date
+               AND platform NOT IN ('google_analytics', 'google_search_console') AND currency IS NOT NULL
+             GROUP BY 1`, [member.organisationId, domain, from, toExcl, w.prevFrom, w.yoyFrom, w.yoyTo, w.windowStart]).catch(missingTable),
+        db.query(`
+            SELECT to_char(date_trunc('week', date), 'YYYY-MM-DD') AS week, currency, BOOL_AND(spend_eur IS NOT NULL) AS all_eur,
+                   COALESCE(SUM(spend), 0) AS native, COALESCE(SUM(spend_eur), 0) AS eur
+              FROM ad_daily_data
+             WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND date >= $3::date AND date < $4::date
+               AND platform NOT IN ('google_analytics', 'google_search_console') AND currency IS NOT NULL
+             GROUP BY 1, 2`, [member.organisationId, domain, from, toExcl]).catch(missingTable),
     ]);
 
-    // When a period has none, when did a sale last arrive? (a receipt page
-    // that stopped firing its event shows up here first)
-    const lastRes = orders0(totalsRes) ? await db.query(`
+    const curRows = totalsRes.rows.map((r) => ({ currency: r.currency, orders: r.cur_orders }));
+    const lastRes = !curRows.some((r) => num(r.orders) > 0) && kinds.has("purchase") ? await db.query(`
         SELECT MAX(ace.received_at) AS at FROM analytics_custom_events ace
           JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name AND d.kind = 'purchase'
          WHERE ace.site_id = $1`, [siteId]).catch(missingTable) : { rows: [] };
+
     const rates = await getEcbRates().catch(() => FALLBACK_RATES);
-    const display = pickDisplayCurrency(totalsRes.rows.filter((r) => r.cur));
-    const sum = (rows) => rows.reduce((s, r) => s + toDisplay(r.cents, r.currency, display, rates), 0);
-    const count = (rows) => rows.reduce((s, r) => s + num(r.orders), 0);
-    const cur = totalsRes.rows.filter((r) => r.cur), prev = totalsRes.rows.filter((r) => !r.cur);
-    const revenue = sum(cur), prevRevenue = sum(prev);
-    const orders = count(cur), prevOrders = count(prev);
-    const refundsCur = refundsRes.rows.filter((r) => r.cur);
-    const sessions = num(sessionsRes.rows.find((r) => r.cur)?.sessions);
-    const prevSessions = num(sessionsRes.rows.find((r) => !r.cur)?.sessions);
+    const display = pickDisplayCurrency(curRows);
+    const money = (rows, k) => rows.reduce((s, r) => s + toDisplay(r[`${k}_cents`], r.currency, display, rates), 0);
+    const count = (rows, k) => rows.reduce((s, r) => s + num(r[`${k}_orders`]), 0);
+    const conv = (rows, k) => rows.reduce((s, r) => s + num(r[`${k}_sessions`]), 0);
+    const sess = sessionsRes.rows[0] || {};
+    const spendIn = (k) => spendRes.rows.reduce((s, r) => s + spendAmount({ ...r, native: r[`${k}_native`], eur: r[`${k}_eur`] }, display, rates), 0);
 
-    const traced = attrRes.rows.filter((r) => r.traced);
-    const untraced = attrRes.rows.filter((r) => !r.traced);
-    const tracedOrders = count(traced);
-    const rate = (o, s) => (s ? (o / s) * 100 : null);
+    // Each headline figure for the period, the one before it and last year
+    const metric = (fn) => {
+        const cur = fn("cur"), prev = fn("prev"), yoy = fn("yoy");
+        return { value: cur, prev, yoy, vsPrev: cur == null ? null : pct(cur, prev), vsYoy: cur == null ? null : pct(cur, yoy) };
+    };
+    const T = totalsRes.rows, R = refundsRes.rows;
+    const revenue = metric((k) => money(T, k));
+    const orders = metric((k) => count(T, k));
+    const aov = metric((k) => (count(T, k) ? money(T, k) / count(T, k) : null));
+    const rate = metric((k) => (num(sess[k]) ? (conv(T, k) / num(sess[k])) * 100 : null));
+    const spend = metric((k) => spendIn(k));
+    const roas = metric((k) => (spendIn(k) > 0 ? money(T, k) / spendIn(k) : null));
 
-    const kinds = new Map(defsRes.rows.map((d) => [d.kind, d]));
-    const stepSessions = new Map(funnelRes.rows.map((r) => [r.kind, num(r.sessions)]));
-    const funnel = CHECKOUT_STEPS.filter((k) => kinds.has(k))
-        .map((k) => ({ key: k, label: kinds.get(k).label || kinds.get(k).name, sessions: stepSessions.get(k) || 0 }));
-    const funnelSteps = funnel.length >= 2
-        ? shapeFunnel([{ key: "sessions", sessions }, ...funnel]).map((s, i) => ({ ...s, label: i ? funnel[i - 1].label : "Sessions" }))
+    const res = attrRes.rows;
+    const traced = res.filter((r) => r.via);
+    const untraced = res.filter((r) => !r.via);
+
+    const reach = cumulativeReach(steps.length, reachRes.rows);
+    const topPage = new Map();
+    for (const r of stepPagesRes.rows) {
+        const best = topPage.get(r.kind);
+        if (!best || num(r.n) > best.n) topPage.set(r.kind, { page: r.page, n: num(r.n) });
+    }
+    const funnel = steps.length >= 2
+        ? shapeFunnel([
+            { key: "sessions", label: "Sessions", sessions: num(sess.cur), page: null },
+            ...mergeSamePageSteps(steps.map((k, i) => ({ key: k, label: kinds.get(k).label || kinds.get(k).name, sessions: reach[i], page: topPage.get(k)?.page || null }))),
+        ])
         : [];
+
+    const weekly = new Map();
+    const week = (key) => { if (!weekly.has(key)) weekly.set(key, { week: key, revenue: 0, orders: 0, spend: 0 }); return weekly.get(key); };
+    for (const r of weeklyRes.rows) { const e = week(r.week); e.revenue += toDisplay(r.cents, r.currency, display, rates); e.orders += num(r.orders); }
+    for (const r of spendWeeklyRes.rows) week(r.week).spend += spendAmount(r, display, rates);
 
     return {
         status: 200,
         body: {
             from, to: query.to, currency: display,
+            compare: { prevFrom: w.prevFrom, yoyFrom: w.yoyFrom, yoyTo: new Date(Date.parse(w.yoyTo) - 864e5).toISOString().slice(0, 10) },
             purchaseEvent: kinds.get("purchase")?.name || null,
             lastPurchaseAt: lastRes.rows[0]?.at || null,
+            kpis: { revenue, orders, aov, rate, spend, roas },
             totals: {
-                revenue, prevRevenue, revenueTrend: pct(revenue, prevRevenue),
-                orders, prevOrders, ordersTrend: pct(orders, prevOrders),
-                aov: orders ? revenue / orders : null,
-                prevAov: prevOrders ? prevRevenue / prevOrders : null,
-                withoutValue: cur.reduce((s, r) => s + num(r.without_value), 0),
-                refunds: count(refundsCur), refundValue: sum(refundsCur),
-                consentedSessions: sessions,
-                rate: rate(tracedOrders, sessions),
-                prevConsentedSessions: prevSessions,
-                traced: tracedOrders,
+                withoutValue: T.reduce((s, r) => s + num(r.without_value), 0),
+                refunds: count(R, "cur"), refundValue: money(R, "cur"),
+                consentedSessions: num(sess.cur),
+                convertedSessions: conv(T, "cur"),
+                traced: traced.reduce((s, r) => s + num(r.orders), 0),
+                viaCheckout: traced.filter((r) => r.via === "checkout").reduce((s, r) => s + num(r.orders), 0),
             },
-            daily: foldByKey(dailyRes.rows, (r) => r.day, display, rates)
-                .map((d) => ({ date: d.key, orders: d.orders, revenue: d.revenue }))
-                .sort((a, b) => a.date.localeCompare(b.date)),
-            funnel: funnelSteps,
+            coverage: shapeCoverage(
+                receiptRes.rows.map((r) => ({ page: r.page, paths: r.paths, views: r.views, idPaths: r.id_paths })),
+                receiptOrdersRes.rows, orders.value,
+            ),
+            weekly: [...weekly.values()]
+                .map((e) => ({ ...e, revenue: Math.round(e.revenue * 100) / 100, spend: Math.round(e.spend * 100) / 100 }))
+                .sort((a, b) => a.week.localeCompare(b.week)),
+            funnel,
             byChannel: foldByKey(traced, (r) => r.channel, display, rates),
             byCampaign: foldByKey(traced.filter((r) => r.campaign), (r) => r.campaign, display, rates, (r) => ({
                 name: campaignName(r.campaign, r.resolved_name),
                 resolvedViaClickId: !!r.resolved_name,
                 source: r.source, medium: r.medium,
             })),
+            campaignSessions: campSessionsRes.rows.map((r) => ({ key: r.k, name: r.name || null, sessions: num(r.sessions) })),
             byLanding: foldByKey(traced, (r) => r.landing || "", display, rates).slice(0, 15),
             byCountry: foldByKey(countryRes.rows, (r) => r.country, display, rates).slice(0, 15),
-            notTraceable: { orders: count(untraced), revenue: Math.round(sum(untraced) * 100) / 100 },
-            products: foldByKey(productsRes.rows, (r) => r.id, display, rates, (r) => ({ name: r.name, category: r.category, units: 0 }))
+            notTraceable: { orders: untraced.reduce((s, r) => s + num(r.orders), 0), revenue: Math.round(untraced.reduce((s, r) => s + toDisplay(r.cents, r.currency, display, rates), 0) * 100) / 100 },
+            products: foldByKey(productsRes.rows, (r) => r.id, display, rates, (r) => ({ name: r.name, category: r.category }))
                 .map((x) => ({ ...x, units: productsRes.rows.filter((r) => r.id === x.key).reduce((s, r) => s + num(r.units), 0) }))
-                .slice(0, 20),
+                .slice(0, 8),
+        },
+    };
+}
+
+/**
+ * view=products: per product units, orders, revenue, share and the change
+ * against the same dates last year; what's bought together; days from booking
+ * to the line item's date (products[].date, e.g. a departure); channel and
+ * country per product.
+ */
+export async function productsReport(db, member, query) {
+    const site = await siteFor(db, member, query);
+    if (site.error) return site.error;
+    const { siteId, domain } = site;
+    const w = periodWindows(query.from, query.to);
+    // The orders CTE here spans last year's window and this period only
+    const p = [siteId, w.yoyFrom, w.from, w.toExcl];
+    const { CHANNEL_CASE } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []));
+    const ITEMS = `jsonb_array_elements(CASE WHEN jsonb_typeof(o.products) = 'array' THEN o.products ELSE '[]'::jsonb END) pr`;
+    const ID = "COALESCE(NULLIF(pr->>'id', ''), pr->>'name')";
+
+    const [itemsRes, yoyRes, attrRes] = await Promise.all([
+        db.query(`WITH orders AS (${ordersCte("purchase")})
+            SELECT o.k, ${ID} AS id, pr->>'name' AS name, pr->>'cat' AS category, pr->>'var' AS variant,
+                   o.currency, COALESCE(o.country_code, '') AS country,
+                   COALESCE((pr->>'qty')::numeric, 1) AS qty,
+                   ROUND(COALESCE((pr->>'price')::numeric, 0) * COALESCE((pr->>'qty')::numeric, 1) * 100) AS cents,
+                   CASE WHEN pr->>'date' ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN (pr->>'date')::date - o.received_at::date END AS lead_days
+              FROM orders o, ${ITEMS}
+             WHERE o.cur AND ${ID} IS NOT NULL
+             LIMIT 20000`, p).catch(missingTable),
+        db.query(`WITH orders AS (${ordersCte("purchase")})
+            SELECT ${ID} AS id, o.currency, SUM(COALESCE((pr->>'qty')::numeric, 1)) AS units,
+                   ROUND(SUM(COALESCE((pr->>'price')::numeric, 0) * COALESCE((pr->>'qty')::numeric, 1)) * 100) AS cents
+              FROM orders o, ${ITEMS}
+             WHERE o.received_at < $5 AND ${ID} IS NOT NULL
+             GROUP BY 1, 2`, [...p, w.yoyTo]).catch(missingTable),
+        withClickIdFallback(db, (ids) => `${attributionCte(CHANNEL_CASE, ids)} SELECT k, channel FROM res`,
+            [...p, member.organisationId, domain, PRE_PURCHASE]),
+    ]);
+
+    const rates = await getEcbRates().catch(() => FALLBACK_RATES);
+    const display = pickDisplayCurrency(itemsRes.rows.map((r) => ({ currency: r.currency, orders: 1 })));
+    const channelOf = new Map(attrRes.rows.map((r) => [r.k, r.channel]));
+    const byId = new Map();
+    const ordersById = new Map();
+    for (const r of itemsRes.rows) {
+        let e = byId.get(r.id);
+        if (!e) {
+            e = { key: r.id, name: r.name, category: r.category, units: 0, revenue: 0, orders: 0, lead: [], channels: new Map(), countries: new Map() };
+            byId.set(r.id, e);
+            ordersById.set(r.id, new Set());
+        }
+        const amount = toDisplay(r.cents, r.currency, display, rates);
+        e.units += num(r.qty);
+        e.revenue += amount;
+        if (!ordersById.get(r.id).has(r.k)) { ordersById.get(r.id).add(r.k); e.orders += 1; }
+        if (r.lead_days != null) e.lead.push(num(r.lead_days));
+        const ch = channelOf.get(r.k) || "untraced";
+        e.channels.set(ch, (e.channels.get(ch) || 0) + amount);
+        e.countries.set(r.country, (e.countries.get(r.country) || 0) + amount);
+    }
+    const yoy = new Map();
+    for (const r of yoyRes.rows) {
+        const e = yoy.get(r.id) || { units: 0, revenue: 0 };
+        e.units += num(r.units);
+        e.revenue += toDisplay(r.cents, r.currency, display, rates);
+        yoy.set(r.id, e);
+    }
+    const total = [...byId.values()].reduce((s, e) => s + e.revenue, 0);
+    const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([key, revenue]) => ({ key, revenue: Math.round(revenue * 100) / 100 }));
+    const products = [...byId.values()].map((e) => {
+        const ly = yoy.get(e.key);
+        return {
+            key: e.key, name: e.name, category: e.category,
+            units: e.units, orders: e.orders, revenue: Math.round(e.revenue * 100) / 100,
+            share: total ? (e.revenue / total) * 100 : 0,
+            lastYear: ly ? { units: ly.units, revenue: Math.round(ly.revenue * 100) / 100 } : null,
+            vsYoy: ly ? pct(e.revenue, ly.revenue) : null,
+            leadTime: leadTime(e.lead),
+            channels: top(e.channels, 4),
+            countries: top(e.countries, 4),
+        };
+    }).sort((a, b) => b.revenue - a.revenue);
+
+    // Bought together: product pairs in the same order
+    const itemsByOrder = new Map();
+    for (const r of itemsRes.rows) {
+        if (!itemsByOrder.has(r.k)) itemsByOrder.set(r.k, new Set());
+        itemsByOrder.get(r.k).add(r.id);
+    }
+    const pairs = new Map();
+    for (const ids of itemsByOrder.values()) {
+        const list = [...ids].sort();
+        for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+            const key = `${list[i]}\u0000${list[j]}`;
+            pairs.set(key, (pairs.get(key) || 0) + 1);
+        }
+    }
+    const nameOf = (id) => byId.get(id)?.name || id;
+    const together = [...pairs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([key, n]) => {
+        const [a, b] = key.split("\u0000");
+        return { a: nameOf(a), b: nameOf(b), orders: n, ofA: ordersById.get(a)?.size ? (n / ordersById.get(a).size) * 100 : null };
+    });
+
+    return {
+        status: 200,
+        body: {
+            from: w.from, to: query.to, currency: display,
+            compare: { yoyFrom: w.yoyFrom, yoyTo: new Date(Date.parse(w.yoyTo) - 864e5).toISOString().slice(0, 10) },
+            orders: itemsByOrder.size,
+            revenue: Math.round(total * 100) / 100,
+            lastYearRevenue: Math.round([...yoy.values()].reduce((s, e) => s + e.revenue, 0) * 100) / 100,
+            hasLeadTimes: products.some((x) => x.leadTime.count > 0),
+            leadTime: leadTime(itemsRes.rows.filter((r) => r.lead_days != null).map((r) => num(r.lead_days))),
+            products: products.slice(0, 100),
+            together,
         },
     };
 }
@@ -227,8 +505,11 @@ export default async function handler(req, res) {
     const member = await requireMember(req);
     if (member.error) return res.status(member.status).json({ error: member.error });
     try {
+        const q = req.query || {};
         const excludeBots = String(req.headers.excludebots ?? "1") !== "0";
-        const out = await salesReport(getPool(), member, req.query || {}, { excludeBots });
+        const out = q.view === "products"
+            ? await productsReport(getPool(), member, q)
+            : await salesReport(getPool(), member, q, { excludeBots });
         return res.status(out.status).json(out.body);
     } catch (err) {
         console.error("[analytics-sales]", err.message);

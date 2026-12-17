@@ -49,13 +49,106 @@ export function foldByKey(rows, keyOf, display, rates, extra = () => ({})) {
         .sort((a, b) => b.revenue - a.revenue || b.orders - a.orders);
 }
 
-/** Funnel step counts (sessions) → steps with the share kept from the step before. */
+/**
+ * Funnel step counts (sessions) → steps with the share kept from the step
+ * before and the share lost (dropPct); `worst` marks the step that loses the
+ * most, the one place the page uses red.
+ */
 export function shapeFunnel(steps) {
-    return steps.map((s, i) => {
+    const out = steps.map((s, i) => {
         const count = Number(s.sessions) || 0;
         const before = i ? Number(steps[i - 1].sessions) || 0 : null;
-        return { key: s.key, sessions: count, keptPct: before ? Math.min(100, (count / before) * 100) : null };
+        const keptPct = before ? Math.min(100, (count / before) * 100) : null;
+        return { ...s, key: s.key, sessions: count, keptPct, dropPct: keptPct == null ? null : 100 - keptPct, worst: false };
     });
+    const drops = out.filter((s) => s.dropPct != null && s.dropPct > 0);
+    if (drops.length) drops.reduce((a, b) => (b.dropPct > a.dropPct ? b : a)).worst = true;
+    return out;
+}
+
+/**
+ * Sessions per step from "furthest step reached" counts: a session that got
+ * to step i also passed every step before it, so the funnel never grows.
+ * `reached` rows: { reached: 1-based step index, sessions }.
+ */
+export function cumulativeReach(stepCount, reachedRows) {
+    const at = new Array(stepCount).fill(0);
+    for (const r of reachedRows) {
+        const i = Number(r.reached) - 1;
+        if (i >= 0 && i < stepCount) at[i] += Number(r.sessions) || 0;
+    }
+    for (let i = stepCount - 2; i >= 0; i--) at[i] += at[i + 1];
+    return at;
+}
+
+/** The three windows a period is compared in: itself, the one before, the same dates a year earlier. */
+export function periodWindows(from, to) {
+    const day = 864e5;
+    const toExcl = new Date(Date.parse(to) + day).toISOString().slice(0, 10);
+    const days = Math.round((Date.parse(toExcl) - Date.parse(from)) / day);
+    const prevFrom = new Date(Date.parse(from) - days * day).toISOString().slice(0, 10);
+    const yearBack = (iso) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCFullYear(d.getUTCFullYear() - 1); return d.toISOString().slice(0, 10); };
+    const yoyFrom = yearBack(from), yoyTo = yearBack(toExcl);
+    return { from, toExcl, days, prevFrom, yoyFrom, yoyTo, windowStart: prevFrom < yoyFrom ? prevFrom : yoyFrom };
+}
+
+// Pages a visitor sees once a booking or order is done. Each booking's
+// receipt usually has its own id in the URL, so distinct URLs ≈ bookings.
+export const RECEIPT_PAGE_RE = "(receipt|kvittering|confirmation|confirmed|bestaetigung|bestätigung|thank-?you|thanks|tak-for|danke|order-(received|complete|success)|checkout/(success|complete))";
+export const UUID_RE = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+
+/**
+ * Receipt-page rows ({ page, paths, views, idPaths }) and tracked orders per
+ * page → coverage. Only pages with an id per booking in the URL estimate
+ * bookings (distinct URLs); a shared page such as /thank-you is listed with
+ * its views but not counted, since a reload or another form lands there too.
+ */
+export function shapeCoverage(pageRows, ordersByPage, totalOrders) {
+    const tracked = new Map(ordersByPage.map((r) => [r.page, Number(r.orders) || 0]));
+    const pages = pageRows.map((r) => {
+        const counted = Number(r.idPaths) > 0;
+        const t = tracked.get(r.page) || 0;
+        return {
+            page: r.page, counted, tracked: t,
+            bookings: counted ? Math.max(Number(r.paths) || 0, t) : null,
+            views: Number(r.views) || 0,
+        };
+    }).sort((a, b) => (b.bookings ?? -1) - (a.bookings ?? -1) || b.views - a.views);
+    const onCounted = pages.filter((p) => p.counted).reduce((s, p) => s + p.tracked, 0);
+    const counted = pages.filter((p) => p.counted).reduce((s, p) => s + p.bookings, 0);
+    const bookings = counted + Math.max(0, totalOrders - onCounted);
+    return { tracked: totalOrders, bookings, pct: counted ? (totalOrders / bookings) * 100 : null, pages: pages.slice(0, 8) };
+}
+
+/**
+ * Adjacent funnel steps that fire on the same page are one step for the
+ * visitor ("Viewed basket" and "Began checkout" both on /summary): keep one,
+ * with both names, and the later step's sessions.
+ */
+export function mergeSamePageSteps(steps) {
+    const out = [];
+    for (const s of steps) {
+        const last = out[out.length - 1];
+        if (last && s.page && last.page === s.page) {
+            out[out.length - 1] = { ...s, label: `${last.label} + ${s.label}`, merged: [...(last.merged || [last.key]), s.key] };
+        } else out.push(s);
+    }
+    return out;
+}
+
+export const LEAD_BUCKETS = [
+    { key: "0to1", max: 1 }, { key: "2to7", max: 7 }, { key: "8to30", max: 30 },
+    { key: "31to90", max: 90 }, { key: "over90", max: Infinity },
+];
+
+/** Days from booking to the line item's date → buckets + median. */
+export function leadTime(daysList) {
+    const v = daysList.map(Number).filter((d) => Number.isFinite(d) && d >= 0).sort((a, b) => a - b);
+    const buckets = LEAD_BUCKETS.map((b) => ({ key: b.key, count: 0 }));
+    for (const d of v) buckets[LEAD_BUCKETS.findIndex((b) => d <= b.max)].count += 1;
+    const mid = Math.floor(v.length / 2);
+    const median = !v.length ? null : v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+    return { median, count: v.length, buckets };
 }
 
 export const pct = (cur, prev) => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
