@@ -3,7 +3,7 @@ import { requireMember } from "./_member-auth.js";
 import { isHeadlineConversionSql, formIdSql } from "./_conversions.js";
 import { channelSql } from "./analytics-report.js";
 import { getApprovedDomains } from "./_self-referral.js";
-import { goalKeySql, cleanGoalKey, shapeGoals, shapePath, bucketMinutes, median } from "./_goals.js";
+import { goalKeySql, cleanGoalKey, shapeGoals, shapePath, bucketMinutes, median, PINNED_GOAL_KINDS } from "./_goals.js";
 
 /**
  * /api/analytics-goals — the Conversions page: conversions per goal (form
@@ -75,7 +75,7 @@ export async function goalsReport(db, member, query, { excludeBots = true } = {}
              WHERE ace.site_id = $1 AND ace.received_at >= $4 AND ace.received_at < $3
                AND ${isHeadlineConversionSql("ace", "d")}
              GROUP BY 1`, [siteId, from, toExcl, prevFrom]).catch(missingTable),
-        db.query("SELECT name, label FROM analytics_event_defs WHERE site_id = $1", [siteId]).catch(missingTable),
+        db.query("SELECT name, label, kind FROM analytics_event_defs WHERE site_id = $1", [siteId]).catch(missingTable),
         db.query(`SELECT to_char(date_trunc('day', ace.received_at), 'YYYY-MM-DD') AS day, COUNT(*) AS n ${CONV} GROUP BY 1 ORDER BY 1`, gp).catch(missingTable),
         db.query(`
             SELECT COUNT(DISTINCT session_id) AS sessions FROM analytics_events
@@ -126,7 +126,8 @@ export async function goalsReport(db, member, query, { excludeBots = true } = {}
     ]);
 
     const defLabels = new Map(defsRes.rows.map((d) => [d.name, d.label || d.name]));
-    const goals = shapeGoals(goalsRes.rows, defLabels);
+    const pinned = defsRes.rows.filter((d) => PINNED_GOAL_KINDS.includes(d.kind)).map((d) => `event:${d.name}`);
+    const goals = shapeGoals(goalsRes.rows, defLabels, pinned);
     const conv = convRes.rows[0] || {};
     const sessions = num(sessionsRes.rows[0]?.sessions);
     const denom = new Map(denomRes.rows.map((r) => [r.k, num(r.sessions)]));

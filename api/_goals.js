@@ -34,11 +34,23 @@ export function goalLabel(key, defLabels = new Map()) {
 
 const pct = (cur, prev) => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
 
-/** Goal count rows (key, cur, prev) → chips, biggest first, plus the "All" total. */
-export function shapeGoals(rows, defLabels) {
-    const goals = rows
+// Registered events of these kinds are outcomes a site picks on purpose (a
+// purchase, a confirmed booking), so they keep a chip even in a period with
+// none — "0 purchases" is the answer, not a missing filter.
+export const PINNED_GOAL_KINDS = Object.freeze(["purchase", "lead"]);
+
+/**
+ * Goal count rows (key, cur, prev) → chips, biggest first, plus the "All"
+ * total. `pinnedKeys` (event:<name> of registered purchase / lead events)
+ * get a chip at zero.
+ */
+export function shapeGoals(rows, defLabels, pinnedKeys = []) {
+    const pinned = new Set(pinnedKeys);
+    const seen = new Set(rows.map((r) => r.goal_key));
+    const zero = [...pinned].filter((k) => !seen.has(k)).map((k) => ({ goal_key: k, cur: 0, prev: 0 }));
+    const goals = [...rows, ...zero]
         .map((r) => ({ key: r.goal_key, cur: Number(r.cur) || 0, prev: Number(r.prev) || 0 }))
-        .filter((g) => g.cur > 0 || g.prev > 0)
+        .filter((g) => g.cur > 0 || g.prev > 0 || pinned.has(g.key))
         .map((g) => ({ key: g.key, label: goalLabel(g.key, defLabels), count: g.cur, prevCount: g.prev, trend: pct(g.cur, g.prev) }))
         .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
     const cur = goals.reduce((s, g) => s + g.count, 0);
