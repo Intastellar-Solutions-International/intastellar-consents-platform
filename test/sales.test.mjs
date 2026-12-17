@@ -194,3 +194,45 @@ test("reports count every approved domain by default; ?host= narrows to one", ()
     assert.match(src, /const hostParam = String\(req\.query\.host/);
     assert.match(src, /GROUP BY page_host, pathname ORDER BY views DESC/);
 });
+
+test("GA4 orders: one per transaction, repeated events undone, anonymous purchases kept per day", async () => {
+    const { shapeOrders, dedupeItems } = await import("../api/_ga4-orders.js");
+    const row = (dims, metrics) => ({ dimensionValues: dims.map((value) => ({ value })), metricValues: metrics.map((value) => ({ value: String(value) })) });
+    const orders = shapeOrders([
+        row(["20260714", "1562442", "google", "organic", "(organic)", "DK", "mobile"], [664, 2]),   // fired twice: 664 is two events
+        row(["20260715", "1562442", "(direct)", "(none)", "(not set)", "DK", "mobile"], [200, 1]), // same order seen again
+        row(["20260714", "(not set)", "header", "banner", "Booking2026", "DE", "desktop"], [300, 2]),
+        row(["20260714", "(not set)", "header", "banner", "Booking2026", "DE", "desktop"], [100, 1]),
+    ], [
+        row(["1562442", "si-1199", "Pax", "Billetter", "(not set)"], [4, 400]),  // 2× the order's 2 tickets
+        row(["1562442", "si-1205", "El-cykel", "Billetter", "(not set)"], [2, 264]),
+    ], "DKK");
+    const byId = orders.find((o) => o.transactionId === "1562442");
+    assert.equal(byId.day, "2026-07-14", "earliest day");
+    assert.equal(byId.valueCents, 33200, "one event's revenue, not the sum of repeats");
+    assert.equal(byId.gaSource, "google");
+    assert.deepEqual(byId.products.map((p) => [p.name, p.qty, p.price]), [["Pax", 2, 100], ["El-cykel", 1, 132]], "quantities divided back down");
+    const anon = orders.find((o) => !o.transactionId);
+    assert.equal(anon.orders, 3);
+    assert.equal(anon.valueCents, 25000, "150 + 100");
+    assert.equal(anon.gaCampaign, "Booking2026");
+    assert.equal(dedupeItems([{ price: 10, qty: 3 }], 3000)[0].qty, 3, "already matching: left alone");
+});
+
+test("GA4 orders fill gaps only: our own transaction IDs and days with our own purchases win", async () => {
+    const { ordersCte } = await import("../api/analytics-sales.js");
+    const sql = ordersCte("purchase", { imported: true });
+    assert.match(sql, /UNION ALL/);
+    assert.match(sql, /io\.transaction_id NOT IN \(SELECT NULLIF\(e\.transaction_id, ''\)/);
+    assert.match(sql, /ELSE io\.day NOT IN \(SELECT \(e\.received_at AT TIME ZONE 'UTC'\)::date/);
+    assert.match(sql, /LOWER\(io\.ga_medium\) = 'referral' THEN io\.ga_source END\)::text AS referrer_host/, "a GA4 referral stays a referral");
+    assert.doesNotMatch(ordersCte("purchase"), /analytics_imported_orders/, "off unless asked");
+    assert.doesNotMatch(ordersCte("refund", { imported: true }), /analytics_imported_orders/, "purchases only");
+});
+
+test("GA4 import endpoint needs a GA4 connection", async () => {
+    const { importGa4 } = await import("../api/analytics-sales.js");
+    const db = { query: async (sql) => (/FROM analytics_sites/.test(sql) ? { rows: [{ id: "s1", organisation_id: 7 }] } : { rows: [] }) };
+    const r = await importGa4(db, { organisationId: 7 }, { domain: "ferry.dk" });
+    assert.equal(r.status, 409);
+});

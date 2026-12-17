@@ -1,5 +1,6 @@
 const { useState, useEffect, useCallback, useContext } = window.React;
 import Authentication from "../../../Authentication/Auth.js";
+import { t } from "../../../i18n/index.js";
 import SideNav from "../../../Components/Header/SideNav.js";
 import { reportsLinks } from "../../../Components/Header/SideNavLinks/index.js";
 import StickyPageTitle from "../../../Components/Header/Sticky/index.js";
@@ -221,24 +222,21 @@ function DataLayerSection({ domain, datalayerEnabled, onToggle }) {
     return (
         <div className="as-card">
             <div className="as-section-head">
-                <h3 className="as-section-title">Automatic event tracking (dataLayer)</h3>
+                <h3 className="as-section-title">{t("Automatic event tracking (dataLayer)")}</h3>
                 <label className="as-toggle">
                     <input type="checkbox" checked={datalayerEnabled} onChange={e => onToggle(e.target.checked)} />
                     <span className="as-toggle__track"><span className="as-toggle__thumb" /></span>
                 </label>
             </div>
             <p className="as-section-hint">
-                Listens to your site&rsquo;s <code>window.dataLayer</code> (GTM/GA4) and maps matching pushes to{" "}
-                <code>intaAnalytics.track()</code> automatically &mdash; GA4, <code>gtag()</code> and Universal Analytics
-                (<code>eec.purchase</code>) pushes alike. Only fixed fields are ever read from a matched push &mdash;{" "}
-                <strong>value</strong>, <strong>currency</strong>, <strong>transaction ID</strong> and the <strong>line items</strong>{" "}
-                (ID, name, category, variant, quantity, price and date of each) &mdash; nothing else in the pushed object is captured or stored.
-                Leave a path empty to use where GA4 or Universal Analytics usually put it.
+                {t("Listens to your site's window.dataLayer (Google Tag Manager, GA4, gtag() and Universal Analytics pushes such as eec.purchase) and sends matching pushes as events automatically.")}{" "}
+                {t("Only fixed fields are read from a matched push — value, currency, transaction ID and the line items (ID, name, category, variant, quantity, price and date of each). Nothing else in the push is captured or stored.")}{" "}
+                {t("Leave a path empty to use where GA4 or Universal Analytics usually put it.")}
             </p>
 
             {datalayerEnabled && (
                 <>
-                    {loading && <p className="as-loading">Loading&hellip;</p>}
+                    {loading && <p className="as-loading">{t("Loading…")}</p>}
 
                     {!loading && rules.map(r => (
                         <div className="as-rule-row" key={r.datalayerEvent}>
@@ -249,30 +247,30 @@ function DataLayerSection({ domain, datalayerEnabled, onToggle }) {
                                 <span className="as-rule-row__paths">
                                     {r.valuePath && <span>value: <code>{r.valuePath}</code></span>}
                                     {r.currencyPath && <span>currency: <code>{r.currencyPath}</code></span>}
-                                    {r.transactionIdPath && <span>txn id: <code>{r.transactionIdPath}</code></span>}
+                                    {r.transactionIdPath && <span>{t("transaction ID")}: <code>{r.transactionIdPath}</code></span>}
                                     {r.itemsPath && <span>items: <code>{r.itemsPath}</code></span>}
                                 </span>
                             </div>
                             <button type="button" className="as-cancel-btn" onClick={() => startEdit(r)}>
-                                Edit
+                                {t("Edit")}
                             </button>
                             <button type="button" className="as-rule-row__delete" onClick={() => removeRule(r.datalayerEvent)}>
-                                Remove
+                                {t("Remove")}
                             </button>
                         </div>
                     ))}
 
                     {!loading && !rules.length && !showForm && (
-                        <p className="as-panel__sub">No rules yet — add one below (the defaults match GA4&rsquo;s standard purchase schema).</p>
+                        <p className="as-panel__sub">{t("No rules yet — add one below.")}</p>
                     )}
 
                     {!showForm && (
                         <div className="as-rule-presets">
                             <button type="button" className="as-generate-btn" onClick={() => startNew("ga4")}>
-                                + Add rule (GA4 / gtag)
+                                + {t("Add rule (GA4 / gtag)")}
                             </button>
                             <button type="button" className="as-cancel-btn" onClick={() => startNew("ua")}>
-                                + Add rule (Universal Analytics, eec.purchase)
+                                + {t("Add rule (Universal Analytics, eec.purchase)")}
                             </button>
                         </div>
                     )}
@@ -280,44 +278,42 @@ function DataLayerSection({ domain, datalayerEnabled, onToggle }) {
                     {showForm && (
                         <form className="as-rule-form" onSubmit={addRule}>
                             <div className="as-rule-form__row">
-                                <label>dataLayer event name</label>
-                                <input value={form.datalayerEvent} onChange={e => setForm(f => ({ ...f, datalayerEvent: e.target.value }))} placeholder="purchase or eec.purchase" required />
+                                <label>{t("dataLayer event name")}</label>
+                                <input value={form.datalayerEvent} onChange={e => setForm(f => ({ ...f, datalayerEvent: e.target.value }))} placeholder={t("purchase or eec.purchase")} required />
                             </div>
                             <div className="as-rule-form__row">
-                                <label>Maps to (our event name)</label>
+                                <label>{t("Maps to (our event name)")}</label>
                                 <input value={form.mapsToName} onChange={e => setForm(f => ({ ...f, mapsToName: e.target.value }))} placeholder="purchase" required />
                             </div>
                             <div className="as-rule-form__row">
-                                <label>Kind</label>
+                                <label>{t("Type")}</label>
                                 <select value={form.kind} onChange={e => setForm(f => ({ ...f, kind: e.target.value }))}>
                                     {KIND_OPTIONS.map(k => <option key={k} value={k}>{k}</option>)}
                                 </select>
                             </div>
                             <div className="as-rule-form__row">
-                                <label>Value path</label>
+                                <label>{t("Value path")}</label>
                                 <input value={form.valuePath} onChange={e => setForm(f => ({ ...f, valuePath: e.target.value }))} placeholder="ecommerce.value" />
                             </div>
                             <div className="as-rule-form__row">
-                                <label>Currency path</label>
-                                <input value={form.currencyPath} onChange={e => setForm(f => ({ ...f, currencyPath: e.target.value }))} placeholder="ecommerce.currency or a fixed code such as DKK" />
+                                <label>{t("Currency path")}</label>
+                                <input value={form.currencyPath} onChange={e => setForm(f => ({ ...f, currencyPath: e.target.value }))} placeholder={t("ecommerce.currency or a fixed code such as DKK")} />
                             </div>
                             <div className="as-rule-form__row">
-                                <label>Transaction ID path</label>
+                                <label>{t("Transaction ID path")}</label>
                                 <input value={form.transactionIdPath} onChange={e => setForm(f => ({ ...f, transactionIdPath: e.target.value }))} placeholder="ecommerce.transaction_id" />
                             </div>
                             <div className="as-rule-form__row">
-                                <label>Line items path</label>
+                                <label>{t("Line items path")}</label>
                                 <input value={form.itemsPath || ""} onChange={e => setForm(f => ({ ...f, itemsPath: e.target.value }))} placeholder="ecommerce.items" />
                             </div>
                             <p className="as-section-hint">
-                                Each item&rsquo;s <code>item_id</code>/<code>id</code>, <code>item_name</code>/<code>name</code>,{" "}
-                                <code>item_category</code>/<code>category</code>, <code>item_variant</code>/<code>variant</code>,{" "}
-                                <code>quantity</code>, <code>price</code> and <code>date</code> (or <code>departure_date</code>, YYYY-MM-DD) become the products on Sales and Products.
+                                {t("Each item's item_id / id, item_name / name, item_category / category, item_variant / variant, quantity, price and date (or departure_date, YYYY-MM-DD) become the products on Sales and Products.")}
                             </p>
                             {error && <p className="as-error">{error}</p>}
                             <div className="as-rule-form__actions">
-                                <button type="submit" className="as-generate-btn" disabled={saving}>{saving ? "Saving…" : "Save rule"}</button>
-                                <button type="button" className="as-cancel-btn" onClick={() => { setShowForm(false); setEditing(null); }}>Cancel</button>
+                                <button type="submit" className="as-generate-btn" disabled={saving}>{saving ? t("Saving…") : t("Save rule")}</button>
+                                <button type="button" className="as-cancel-btn" onClick={() => { setShowForm(false); setEditing(null); }}>{t("Cancel")}</button>
                             </div>
                         </form>
                     )}

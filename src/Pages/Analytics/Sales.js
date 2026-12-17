@@ -255,6 +255,67 @@ function HealthCheck({ checks, ctx }) {
     );
 }
 
+/**
+ * Tracking health, folded into the page header: an icon whose colour and
+ * symbol say the worst status, a count of what needs attention, and the full
+ * check list in a panel on click. Escape or a click outside closes it.
+ */
+function HealthButton({ checks, ctx }) {
+    const [open, setOpen] = useState(false);
+    const [pos, setPos] = useState(null);
+    const ref = useRef(null);
+    // Fixed to the window, under the button, but never past either edge — the
+    // header toolbar sits mid-page, so a panel hung off the button ran off screen
+    useEffect(() => {
+        if (!open) return undefined;
+        const place = () => {
+            const btn = ref.current?.querySelector(".sa-health-btn");
+            if (!btn) return;
+            const r = btn.getBoundingClientRect();
+            const margin = 16;
+            const width = Math.min(760, window.innerWidth - margin * 2);
+            const left = Math.min(Math.max(margin, r.left), window.innerWidth - width - margin);
+            const top = r.bottom + 8;
+            setPos({ left, top, width, maxHeight: Math.max(200, window.innerHeight - top - margin) });
+        };
+        place();
+        window.addEventListener("resize", place);
+        window.addEventListener("scroll", place, true);
+        return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+    }, [open]);
+    useEffect(() => {
+        if (!open) return undefined;
+        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+        const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
+        document.addEventListener("mousedown", onDown);
+        document.addEventListener("keydown", onKey);
+        return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+    }, [open]);
+    if (!checks.length) return null;
+    const bad = checks.filter((c) => c.status === "bad").length;
+    const warn = checks.filter((c) => c.status === "warn").length;
+    const status = bad ? "bad" : warn ? "warn" : "ok";
+    const { Icon } = STATUS[status];
+    const label = bad
+        ? t("Tracking health: {count} problems", { count: bad + warn })
+        : warn ? t("Tracking health: {count} to improve", { count: warn }) : t("Tracking health: all checks pass");
+    return (
+        <div className="sa-health-btn__wrap" ref={ref}>
+            <button type="button" className={`sa-health-btn sa-health-btn--${status}`} aria-expanded={open} aria-haspopup="dialog"
+                title={label} aria-label={label} onClick={() => setOpen((o) => !o)}>
+                <Icon className="sa-icon" aria-hidden="true" />
+                <span className="sa-health-btn__text">{t("Tracking")}</span>
+                {bad + warn > 0 && <span className="sa-health-btn__count">{bad + warn}</span>}
+            </button>
+            {open && pos && (
+                <div className="sa-health-pop" role="dialog" aria-label={t("Tracking health")} style={pos}>
+                    <HealthCheck checks={checks} ctx={ctx} />
+                </div>
+            )}
+        </div>
+    );
+}
+
 /** Mondays from the week of `from` to `to`, YYYY-MM-DD (as date_trunc('week') keys them). */
 function weekKeys(from, to) {
     const out = [];
@@ -296,6 +357,8 @@ function WeeklyChart({ weekly, from, to, currency }) {
         return weekKeys(from, to).map((k) => byWeek.get(k) || { week: k, revenue: 0, orders: 0, spend: 0 });
     }, [weekly, from, to]);
     const hasSpend = weeks.some((w) => w.spend > 0);
+    const hasImported = weeks.some((w) => w.importedRevenue > 0);
+    const showLegend = hasSpend || hasImported;
     const H = 240, PAD = { t: 12, r: 8, b: 28, l: 56 };
     const innerW = Math.max(0, width - PAD.l - PAD.r), innerH = H - PAD.t - PAD.b;
     const max = Math.max(1, ...weeks.map((w) => Math.max(w.revenue, hasSpend ? w.spend : 0)));
@@ -314,10 +377,11 @@ function WeeklyChart({ weekly, from, to, currency }) {
         <div className="sa-panel sa-sales-chart">
             <div className="sa-sales-chart__head">
                 <h3 className="sa-panel__title"><IconBarChart className="sa-icon" /> {hasSpend ? t("Revenue and ad spend per week") : t("Revenue per week")}</h3>
-                {hasSpend && (
+                {showLegend && (
                     <ul className="sa-sales-legend">
-                        <li><span className="sa-sales-legend__swatch sa-sales-legend__swatch--revenue" /> {t("Revenue")}</li>
-                        <li><span className="sa-sales-legend__swatch sa-sales-legend__swatch--spend" /> {t("Ad spend")}</li>
+                        <li><span className="sa-sales-legend__swatch sa-sales-legend__swatch--revenue" /> {hasImported ? t("Revenue, tracked") : t("Revenue")}</li>
+                        {hasImported && <li><span className="sa-sales-legend__swatch sa-sales-legend__swatch--imported" /> {t("Revenue from GA4")}</li>}
+                        {hasSpend && <li><span className="sa-sales-legend__swatch sa-sales-legend__swatch--spend" /> {t("Ad spend")}</li>}
                     </ul>
                 )}
             </div>
@@ -336,7 +400,11 @@ function WeeklyChart({ weekly, from, to, currency }) {
                             const x0 = PAD.l + i * slot + slot * 0.14;
                             return (
                                 <g key={w.week}>
-                                    <path d={barPath(x0, y(w.revenue), barW, PAD.t + innerH - y(w.revenue))} className="sa-sales-chart__bar--revenue" />
+                                    <path d={barPath(x0, y(w.revenue), barW, PAD.t + innerH - y(w.revenue))} className={w.importedRevenue > 0 ? "sa-sales-chart__bar--imported" : "sa-sales-chart__bar--revenue"} />
+                                    {/* the tracked part at the bottom; the GA4 part above it in the lighter shade */}
+                                    {w.importedRevenue > 0 && w.revenue > w.importedRevenue && (
+                                        <rect x={x0} y={y(w.revenue - w.importedRevenue)} width={barW} height={PAD.t + innerH - y(w.revenue - w.importedRevenue)} className="sa-sales-chart__bar--revenue" />
+                                    )}
                                     {hasSpend && <path d={barPath(x0 + barW + gap, y(w.spend), barW, PAD.t + innerH - y(w.spend))} className="sa-sales-chart__bar--spend" />}
                                     {i % labelEvery === 0 && (
                                         <text x={PAD.l + i * slot + slot / 2} y={H - 8} textAnchor="middle" className="sa-sales-chart__tick">{fmtWeek(w.week)}</text>
@@ -353,6 +421,7 @@ function WeeklyChart({ weekly, from, to, currency }) {
                     <div className="sa-sales-chart__tip" style={{ left: Math.min(Math.max(PAD.l + hover * slot + slot / 2, 90), width - 90) }}>
                         <strong>{t("Week of {date}", { date: fmtWeek(h.week) })}</strong>
                         <span><i className="sa-sales-legend__swatch sa-sales-legend__swatch--revenue" /> {t("Revenue")} {money(h.revenue, currency)} · {t("{count} orders", { count: formatCount(h.orders) })}</span>
+                        {h.importedRevenue > 0 && <span><i className="sa-sales-legend__swatch sa-sales-legend__swatch--imported" /> {t("of which from GA4: {amount} · {count} orders", { amount: money(h.importedRevenue, currency), count: formatCount(h.importedOrders) })}</span>}
                         {hasSpend && <span><i className="sa-sales-legend__swatch sa-sales-legend__swatch--spend" /> {t("Ad spend")} {money(h.spend, currency)} · ROAS {roasText(h.revenue, h.spend)}</span>}
                     </div>
                 )}
@@ -368,6 +437,59 @@ function WeeklyChart({ weekly, from, to, currency }) {
                     </tbody>
                 </table>
             </details>
+        </div>
+    );
+}
+
+/**
+ * Purchases from Google Analytics: import them (once; the nightly sync keeps
+ * them current), see what's in, and switch them off. They only fill gaps —
+ * an order we tracked ourselves wins (api/_ga4-orders.js).
+ */
+function Ga4Bar({ data, domain, include, setInclude, onImported }) {
+    const [busy, setBusy] = useState(false);
+    const [msg, setMsg] = useState(null);
+    if (!data.ga4?.connected && !data.ga4?.status) return null;
+    const st = data.ga4.status;
+    const run = async (range) => {
+        setBusy(true);
+        setMsg(null);
+        const qs = new URLSearchParams({ action: "import-ga4", domain, ...(range ? { range } : {}) });
+        const r = await fetch(`${ScannerHost}/api/analytics-sales?${qs}`, { method: "POST", headers: authHeaders() }).catch(() => null);
+        const body = await r?.json().catch(() => null);
+        setBusy(false);
+        if (!r?.ok) { setMsg({ error: true, text: body?.error || t("The import failed.") }); return; }
+        setMsg({ error: false, text: t("{count} orders imported from Google Analytics.", { count: formatCount(body.result.orders) }) });
+        onImported();
+    };
+    const date = (d) => (d ? new Date(d).toLocaleDateString(appLocale()) : "—");
+    return (
+        <div className="sa-panel sa-ga4-bar">
+            <div className="sa-ga4-bar__text">
+                <strong>{t("Purchases from Google Analytics")}</strong>
+                {st ? (
+                    <span>
+                        {t("{count} orders imported ({from} – {to}), updated nightly. They fill the gaps: an order tracked here always wins.", { count: formatCount(st.importedOrders), from: date(st.firstDay), to: date(st.lastDay) })}
+                        {include && data.imported?.orders > 0 && " " + t("In this period: {count} orders, {amount}.", { count: formatCount(data.imported.orders), amount: money(data.imported.revenue, data.currency) })}
+                    </span>
+                ) : (
+                    <span>{t("Google Analytics is connected. Import its purchases to fill the orders this site's tracking missed — two seasons back, with line items.")}</span>
+                )}
+                {msg && <span className={msg.error ? "sa-sales-bad" : ""}>{msg.text}</span>}
+            </div>
+            <div className="sa-ga4-bar__actions">
+                {st && (
+                    <label className="sa-ga4-bar__switch">
+                        <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} />
+                        {t("Include GA4 purchases")}
+                    </label>
+                )}
+                {data.ga4.connected && (
+                    <button type="button" className={"sa-btn sa-btn--sm" + (st ? " sa-btn--ghost" : "")} disabled={busy} onClick={() => run(st ? "full" : null)}>
+                        {busy ? t("Importing…") : st ? t("Re-import") : t("Import from GA4")}
+                    </button>
+                )}
+            </div>
         </div>
     );
 }
@@ -541,11 +663,20 @@ export default function AnalyticsSales() {
     const [excludeBots] = useExcludeBots();
     const revenueMode = useShowsRevenue(domain);
 
-    const qs = domain ? new URLSearchParams({ domain, from: fromIso, to: toIso }) : null;
+    // GA4 purchases on (default) or off — kept in the URL as ?ga4=off
+    const [include, setIncludeState] = useState(() => new URLSearchParams(window.location.search).get("ga4") !== "off");
+    const setInclude = (on) => {
+        setIncludeState(on);
+        const url = new URL(window.location.href);
+        if (on) url.searchParams.delete("ga4"); else url.searchParams.set("ga4", "off");
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    };
+    const [reload, setReload] = useState(0);
+    const qs = domain ? new URLSearchParams({ domain, from: fromIso, to: toIso, ...(include ? {} : { imported: "0" }) }) : null;
     const { loading, data, error } = useJson(
         qs ? `${ScannerHost}/api/analytics-sales?${qs}` : null,
         { ...authHeaders(), ExcludeBots: excludeBots ? "1" : "0" },
-        [domain, fromIso, toIso, excludeBots],
+        [domain, fromIso, toIso, excludeBots, include, reload],
     );
     const currency = data?.currency || "EUR";
     const adQs = domain && data ? new URLSearchParams({ domain, fromDate: fromIso, toDate: toIso, displayCurrency: currency }) : null;
@@ -588,6 +719,7 @@ export default function AnalyticsSales() {
             <StickyPageTitle
                 className="sa-sticky-header"
                 title="Sales"
+                toolbar={data ? <HealthButton checks={checks} ctx={{ domain, coverage: data.coverage, event: data.purchaseEvent || "purchase", currency }} /> : null}
                 numberofDays={setLastDays}
                 getLastDays={getLastDays}
                 fromDate={fromDate}
@@ -615,10 +747,13 @@ export default function AnalyticsSales() {
 
                     {data && (
                         <>
+                            <Ga4Bar data={data} domain={domain} include={include} setInclude={setInclude} onImported={() => setReload((n) => n + 1)} />
+
                             <div className="sa-sales-kpis" aria-busy={loading}>
                                 <Kpi icon={<IconCash />} label={t("Revenue")} metric={k.revenue} format={(v) => money(v, currency)} compare={data.compare}
-                                    sub={tot.refunds > 0 ? t("{count} refunds · {amount}", { count: formatCount(tot.refunds), amount: money(tot.refundValue, currency) }) : (tot.withoutValue > 0 ? t("{count} orders sent no value", { count: formatCount(tot.withoutValue) }) : null)} />
-                                <Kpi icon={<IconTarget />} label={t("Orders")} metric={k.orders} format={formatCount} compare={data.compare} />
+                                    sub={data.imported?.orders > 0 ? t("incl. {amount} from GA4", { amount: money(data.imported.revenue, currency) }) : tot.refunds > 0 ? t("{count} refunds · {amount}", { count: formatCount(tot.refunds), amount: money(tot.refundValue, currency) }) : (tot.withoutValue > 0 ? t("{count} orders sent no value", { count: formatCount(tot.withoutValue) }) : null)} />
+                                <Kpi icon={<IconTarget />} label={t("Orders")} metric={k.orders} format={formatCount} compare={data.compare}
+                                    sub={data.imported?.orders > 0 ? t("{count} tracked here · {imported} from GA4", { count: formatCount(k.orders.value - data.imported.orders), imported: formatCount(data.imported.orders) }) : null} />
                                 <Kpi icon={<IconBarChart />} label={t("Average order value")} metric={k.aov} format={(v) => money(v, currency)} compare={data.compare} />
                                 <Kpi icon={<IconTrendingUp />} label={t("Conversion rate")} metric={k.rate} format={rateText} compare={data.compare}
                                     sub={t("{orders} of {sessions} consented sessions", { orders: formatCount(tot.convertedSessions), sessions: formatCount(tot.consentedSessions) })} />
@@ -628,8 +763,6 @@ export default function AnalyticsSales() {
                                         ? t("All revenue ÷ {amount} ad spend, live from the ad accounts (the synced spend is incomplete)", { amount: money(liveSpend, currency) })
                                         : k.spend.value > 0 ? t("All revenue ÷ {amount} ad spend", { amount: money(k.spend.value, currency) }) : t("No ad spend synced for this period")} />
                             </div>
-
-                            <HealthCheck checks={checks} ctx={{ domain, coverage: data.coverage, event: data.purchaseEvent || "purchase", currency }} />
 
                             <WeeklyChart weekly={data.weekly} from={fromDate} to={toDate} currency={currency} />
 

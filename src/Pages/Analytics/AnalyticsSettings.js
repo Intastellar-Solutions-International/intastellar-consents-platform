@@ -682,14 +682,12 @@ function CrossSiteSection({ domain }) {
     return (
         <div>
             <p style={{ fontSize: 13, color: "rgba(180,180,180,0.65)", marginBottom: 16, lineHeight: 1.5 }}>
-                When the analytics script is embedded on a domain other than the one this site key
-                was registered for, signals are captured but tracking is paused. Approve a domain
-                to start tracking it alongside the primary domain.
+                {t("When the analytics script runs on a domain other than the one this site key was registered for, signals are captured but tracking is paused. Approve a domain to track it alongside the primary domain.")}
             </p>
 
             {pending.length === 0 && approved.length === 0 && (
                 <p style={{ fontSize: 13, color: "rgba(180,180,180,0.4)", fontStyle: "italic" }}>
-                    No signals from foreign domains yet.
+                    {t("No signals from other domains yet.")}
                 </p>
             )}
 
@@ -697,7 +695,7 @@ function CrossSiteSection({ domain }) {
                 <div style={{ marginBottom: 20 }}>
                     <div className="sa-foreign-head">
                         <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", color: "rgba(251,191,36,0.7)" }}>
-                            Pending approval · {pending.length.toLocaleString(appLocale())}
+                            {t("Pending approval")} · {pending.length.toLocaleString(appLocale())}
                         </div>
                         {pending.length > 1 && (confirmAll ? (
                             <div className="sa-foreign-row__actions">
@@ -719,18 +717,18 @@ function CrossSiteSection({ domain }) {
                         <div key={d.domain} className="sa-foreign-row sa-foreign-row--pending">
                             <div className="sa-foreign-row__domain">{d.domain}</div>
                             <div className="sa-foreign-row__meta">
-                                {d.hit_count.toLocaleString(appLocale())} signals · last seen {new Date(d.last_seen).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                                {t("{count} signals · last seen {date}", { count: d.hit_count.toLocaleString(appLocale()), date: new Date(d.last_seen).toLocaleDateString(appLocale(), { day: "numeric", month: "short" }) })}
                             </div>
                             <div className="sa-foreign-row__actions">
                                 <button className="sa-btn sa-btn--sm sa-btn--approve"
                                     disabled={saving === d.domain}
                                     onClick={() => approve(d.domain, true)}>
-                                    {saving === d.domain ? "…" : "Approve"}
+                                    {saving === d.domain ? "…" : t("Approve")}
                                 </button>
                                 <button className="sa-btn sa-btn--sm sa-btn--ghost"
                                     disabled={saving === d.domain}
                                     onClick={() => remove(d.domain)}>
-                                    Dismiss
+                                    {t("Dismiss")}
                                 </button>
                             </div>
                         </div>
@@ -741,25 +739,25 @@ function CrossSiteSection({ domain }) {
             {approved.length > 0 && (
                 <div>
                     <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", color: "rgba(52,211,153,0.7)", marginBottom: 8 }}>
-                        Cross-site tracking active
+                        {t("Cross-site tracking active")}
                     </div>
                     {approved.map(d => (
                         <div key={d.domain} className="sa-foreign-row sa-foreign-row--approved">
                             <div className="sa-foreign-row__dot" />
                             <div className="sa-foreign-row__domain">{d.domain}</div>
                             <div className="sa-foreign-row__meta">
-                                {d.hit_count.toLocaleString(appLocale())} events tracked
+                                {t("{count} events tracked", { count: d.hit_count.toLocaleString(appLocale()) })}
                             </div>
                             <div className="sa-foreign-row__actions">
                                 <button className="sa-btn sa-btn--sm sa-btn--ghost"
                                     disabled={saving === d.domain}
                                     onClick={() => approve(d.domain, false)}>
-                                    Revoke
+                                    {t("Revoke")}
                                 </button>
                                 <button className="sa-btn sa-btn--sm sa-btn--ghost"
                                     disabled={saving === d.domain}
                                     onClick={() => remove(d.domain)}>
-                                    Remove
+                                    {t("Remove")}
                                 </button>
                             </div>
                         </div>
