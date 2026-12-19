@@ -139,10 +139,12 @@ export async function ga4CompareReport(db, member, query, { excludeBots = true, 
     const { rows: conns } = await db.query(
         `SELECT * FROM ad_platform_connections
           WHERE organisation_id = $1 AND domain = $2 AND platform = 'google_analytics'
-            AND account_id IS NOT NULL AND access_token IS NOT NULL LIMIT 1`,
+            AND account_id IS NOT NULL LIMIT 1`,
         [member.organisationId, domain],
     ).catch(missingTable);
     if (!conns.length) return { status: 200, body: { connected: false } };
+    // A property was picked, but Google's grant is gone: ask to reconnect
+    if (!conns[0].access_token) return { status: 200, body: { connected: false, reconnect: true } };
     const { rows: sites } = await db.query(
         "SELECT id FROM analytics_sites WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND active = true LIMIT 1",
         [member.organisationId, domain],

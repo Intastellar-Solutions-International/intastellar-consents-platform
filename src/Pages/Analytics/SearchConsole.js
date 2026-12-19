@@ -11,23 +11,24 @@ import Authentication from "../../Authentication/Auth.js";
 import { ScannerHost } from "../../API/host.js";
 import { toIsoDate, KpiCard, formatPercent, useCompareRange, useShowsRevenue } from "./_shared.js";
 import { IconTrendingUp, IconGlobe, IconTarget } from "./Icons.js";
-import TrendLineChart from "./TrendLineChart.js";
 import StatusBadge from "./components/StatusBadge.js";
 import searchConsoleLogo from "../../Components/Header/icons/search-console.svg";
 import "./Analytics.css";
 import { appLocale } from "../../Functions/format.js";
 import { t } from "../../i18n/index.js";
 import { useSearchKeywords, KeywordsView, LandingPagesView } from "./SearchKeywords.js";
+import SearchConsoleOverview from "./SearchConsoleOverview.js";
+import { PageTabs } from "./GoogleCompare.js";
 
 const VERDICT_STATUS = { PASS: "good", FAIL: "bad", PARTIAL: "warn", NEUTRAL: "neutral" };
 const VERDICT_LABEL  = { PASS: "Indexed", FAIL: "Not indexed", PARTIAL: "Partial", NEUTRAL: "Neutral" };
 
 const SECTIONS = [
-    { key: "overview",    label: "Overview" },
-    { key: "keywords",    label: t("Conversions by keyword") },
+    { key: "overview",    label: t("Overview") },
+    { key: "keywords",    label: t("Keywords") },
     { key: "landing",     label: t("Landing pages") },
-    { key: "performance", label: "Queries & Pages" },
-    { key: "coverage",    label: "Indexing Coverage" },
+    { key: "performance", label: t("Queries & pages") },
+    { key: "coverage",    label: t("Indexing") },
 ];
 
 /*
@@ -335,31 +336,11 @@ export default function SearchConsole() {
     const gsc = useGscReport(domain, fromDate, toDate);
 
     // Search Console × analytics: only fetched on the two views that use it
-    const linked = useSearchKeywords(domain, fromDate, toDate, section === "keywords" || section === "landing");
+    const linked = useSearchKeywords(domain, fromDate, toDate, section === "overview" || section === "keywords" || section === "landing");
     const showRevenue = useShowsRevenue(domain);
 
     const [coverageVerdict, setCoverageVerdict] = useState("");
     const coverage = useGscCoverage(domain, coverageVerdict);
-
-    // Avg position must be weighted by each day's impressions, not a flat
-    // average across days — a day with 10 impressions at position 40 and a
-    // day with 10,000 impressions at position 4 should read close to 4, not
-    // 22. Matches the same weighting api/ad-daily-data.js / _ad-platform-
-    // fetch.js's doc comments call for when aggregating this metric.
-    const totals = useMemo(() => {
-        const rows = gsc.rows || [];
-        const clicks = rows.reduce((s, r) => s + (r.clicks || 0), 0);
-        const impressions = rows.reduce((s, r) => s + (r.impressions || 0), 0);
-        const positionWeightSum = rows.reduce((s, r) => s + ((r.avgPosition || 0) * (r.impressions || 0)), 0);
-        return {
-            clicks,
-            impressions,
-            ctr: impressions > 0 ? (clicks / impressions) * 100 : null,
-            avgPosition: impressions > 0 ? positionWeightSum / impressions : null,
-        };
-    }, [gsc.rows]);
-
-    const trendData = useMemo(() => (gsc.rows || []).map(r => ({ date: r.date, num: r.clicks })), [gsc.rows]);
 
     // Compare-to-previous-period header wiring (Phase 3, docs/design-audit-plan.md).
     const compare = useCompareRange();
@@ -382,6 +363,9 @@ export default function SearchConsole() {
                 setCompareRange={compare.setCompareRange}
                 setCompareWindowStart={compare.setCompareWindowStart}
                 setCompareWindowEnd={compare.setCompareWindowEnd}
+                toolbar={domain && (gsc.connected || gsc.loading)
+                    ? <PageTabs tabs={SECTIONS} active={section} label={t("Search Console view")} onSelect={(key) => history.push(analyticsSearchConsolePath(domain, key))} />
+                    : null}
             />
             <div className="dashboard-content">
                 <div className="sa-page">
@@ -405,41 +389,14 @@ export default function SearchConsole() {
                             )}
 
                             {(gsc.connected || gsc.loading) && (
-                                <div className="sa-conv-layout">
-                                    <nav className="sa-conv-submenu" aria-label="Search Console view">
-                                        <ul className="sa-conv-submenu__list">
-                                            {SECTIONS.map(s => (
-                                                <li key={s.key} className="sa-conv-submenu__item">
-                                                    <button
-                                                        type="button"
-                                                        className={"sa-conv-submenu__link" + (section === s.key ? " --active" : "")}
-                                                        onClick={() => history.push(analyticsSearchConsolePath(domain, s.key))}
-                                                    >
-                                                        {s.label}
-                                                    </button>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </nav>
-
-                                    <div className="sa-conv-submenu-content">
+                                <div className="sa-ga4-stack">
                                         {section === "overview" && (
-                                            <>
-                                                <div className="sa-kpi-row">
-                                                    <KpiCard icon={<IconTarget />} label="Clicks" value={totals.clicks.toLocaleString(appLocale())} />
-                                                    <KpiCard icon={<IconTrendingUp />} label="Impressions" value={totals.impressions.toLocaleString(appLocale())} />
-                                                    <KpiCard icon={<IconTarget />} label="Avg. CTR" value={totals.ctr != null ? formatPercent(totals.ctr) : "—"} />
-                                                    <KpiCard icon={<IconTrendingUp />} label="Avg. position" value={totals.avgPosition != null ? totals.avgPosition.toLocaleString(appLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"} />
-                                                </div>
-
-                                                <div className="sa-panel">
-                                                    <h3 className="sa-panel__title"><IconTrendingUp className="sa-icon" /> Clicks over time</h3>
-                                                    <TrendLineChart data={trendData} fromDate={fromDate} toDate={toDate} title="Clicks" height={220} />
-                                                </div>
-
-                                                <DimensionTable icon={<IconTarget className="sa-icon" />} title="Top queries" rows={gsc.topQueries} keyLabel="Query" />
-                                                <DimensionTable icon={<IconGlobe className="sa-icon" />} title="Top pages" rows={gsc.topPages} keyLabel="Page" />
-                                            </>
+                                            <SearchConsoleOverview
+                                                state={linked}
+                                                coverage={coverage.summary}
+                                                showRevenue={showRevenue}
+                                                onOpen={(key) => history.push(analyticsSearchConsolePath(domain, key))}
+                                            />
                                         )}
 
                                         {section === "keywords" && <KeywordsView state={linked} showRevenue={showRevenue} />}
@@ -447,6 +404,10 @@ export default function SearchConsole() {
 
                                         {section === "performance" && (
                                             <>
+                                                <div className="gc-grid-2">
+                                                    <DimensionTable icon={<IconTarget className="sa-icon" />} title="Top queries" rows={gsc.topQueries} keyLabel="Query" />
+                                                    <DimensionTable icon={<IconGlobe className="sa-icon" />} title="Top pages" rows={gsc.topPages} keyLabel="Page" />
+                                                </div>
                                                 <DimensionTable icon={<IconGlobe className="sa-icon" />} title="Top countries" rows={gsc.topCountries} keyLabel="Country" />
                                                 <DimensionTable icon={<IconTarget className="sa-icon" />} title="Top devices" rows={gsc.topDevices} keyLabel="Device" />
                                                 <QueryPageTable icon={<IconTarget className="sa-icon" />} title="Queries by page" rows={gsc.topQueriesByPage} />
@@ -473,7 +434,6 @@ export default function SearchConsole() {
                                                 )}
                                             </>
                                         )}
-                                    </div>
                                 </div>
                             )}
                         </div>
