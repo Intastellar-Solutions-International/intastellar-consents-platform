@@ -341,8 +341,8 @@ export default function AdConnectionManager({ domain, orgId, authToken, fromDate
                         const isReselecting = reselecting === platform.id;
 
                         return (
+                            <React.Fragment key={platform.id}>
                             <div
-                                key={platform.id}
                                 className={`ad-connection-card${isFullyConnected ? " ad-connection-card--connected" : needsAccountSelection ? " ad-connection-card--pending" : ""}`}
                             >
                                 <div className="ad-connection-card__icon" aria-hidden="true">
@@ -446,19 +446,20 @@ export default function AdConnectionManager({ domain, orgId, authToken, fromDate
                                     )}
                                 </div>
                             </div>
+                            {platform.id === "google_search_console" && gscPropsOpen && isFullyConnected && (
+                                <GscPropertiesPanel
+                                    domain={domain}
+                                    orgId={orgId}
+                                    authToken={authToken}
+                                    onClose={() => setGscPropsOpen(false)}
+                                    onSaved={() => { fetchConnections(); setStatus("Search Console properties saved. The dashboard reads them live until tonight's sync."); }}
+                                />
+                            )}
+                            </React.Fragment>
                         );
                     })}
                 </div>
             )}
-        {gscPropsOpen && connMap.google_search_console?.account_id && (
-            <GscPropertiesPanel
-                domain={domain}
-                orgId={orgId}
-                authToken={authToken}
-                onClose={() => setGscPropsOpen(false)}
-                onSaved={() => { fetchConnections(); setStatus("Search Console properties saved. The dashboard reads them live until tonight's sync."); }}
-            />
-        )}
         {manualInput && (() => {
             const isGA4 = manualInput.platformId === "google_analytics";
             return (

@@ -106,7 +106,25 @@ async function recordSync(db, conn, status, { error = null, days = null } = {}) 
     ).catch(e => console.warn("[cron-ad-sync] recordSync failed:", e.message));
 }
 
+// "Sync now" in the dashboard calls this from the browser: same-origin in
+// production, cross-origin from the dev server, so it needs to answer CORS.
+const ALLOWED_ORIGINS = [
+    "https://www.intastellarconsents.com",
+    "https://www.consentsmanagement.com",
+    "https://consentsplatform.com",
+    "http://localhost:8080",
+    "http://localhost:3000",
+];
+
 async function handler(req, res) {
+    const origin = req.headers.origin || "";
+    if (ALLOWED_ORIGINS.includes(origin)) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Vary", "Origin");
+    }
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Organisation, Content-Type");
+    if (req.method === "OPTIONS") return res.status(204).end();
     if (req.method !== "GET" && req.method !== "POST") {
         return res.status(405).json({ error: "Method not allowed" });
     }

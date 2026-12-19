@@ -1,4 +1,4 @@
-const { useState, useEffect } = React;
+const { useState, useEffect, useRef } = React;
 import { ScannerHost } from "../../../API/host";
 import { toUnicodeDomain } from "../../../Functions/cachedDomains.js";
 import { appLocale } from "../../../Functions/format.js";
@@ -36,6 +36,9 @@ export default function GscPropertiesPanel({ domain, orgId, authToken, onSaved, 
     const [selected, setSelected] = useState([]);
     const [error, setError] = useState(null);
     const [saving, setSaving] = useState(false);
+    const ref = useRef(null);
+    // Opened from a button in a long list: bring the panel into view
+    useEffect(() => { ref.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }, []);
     const headers = { Authorization: authToken, Organisation: String(orgId), "Content-Type": "application/json" };
     const url = `${ScannerHost}/api/gsc-properties?domain=${encodeURIComponent(domain)}`;
 
@@ -76,7 +79,7 @@ export default function GscPropertiesPanel({ domain, orgId, authToken, onSaved, 
     const changed = state && JSON.stringify([...selected].sort()) !== JSON.stringify([...(state.extras || [])].sort());
 
     return (
-        <section className="gsc-props" aria-labelledby="gsc-props-h">
+        <section ref={ref} className="gsc-props" aria-labelledby="gsc-props-h">
             <div className="gsc-props__head">
                 <h4 id="gsc-props-h" className="gsc-props__title">{t("Search Console properties for {domain}", { domain: label(domain) })}</h4>
                 <button type="button" className="ad-connection-card__btn" onClick={onClose}>{t("Close")}</button>
