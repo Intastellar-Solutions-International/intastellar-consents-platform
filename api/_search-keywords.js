@@ -209,7 +209,7 @@ export function joinSearchKeywords({ gscPages = [], gscQueryPages = [], landing 
     // Keywords that already convert but rank below the top 3: moving them up
     // is the cheapest growth Search Console + analytics together can point at.
     const opportunities = keywordRows
-        .filter((k) => k.estConversions >= 0.5 && k.position != null && k.position > 3 && k.position <= 20)
+        .filter((k) => k.estConversions >= 0.5 && k.position != null && k.position >= 4 && k.position <= 20)
         .sort((a, b) => b.impressions - a.impressions)
         .slice(0, 8);
 
