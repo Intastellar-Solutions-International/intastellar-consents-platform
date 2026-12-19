@@ -36,6 +36,7 @@
  */
 
 import zlib from "zlib";
+import { gscProperties, sumDaily } from "./_gsc-properties.js";
 
 // Hard limits on how far back each platform's API returns reliable data.
 // Used to clamp user-requested date ranges on manual syncs, and as the
@@ -1127,10 +1128,17 @@ async function fetchGoogleAnalyticsDaily(conn, fromDate, toDate) {
 // fetchPlatformDataDaily shape (see doc comment at the top of this file) —
 // callers that need it read `avgPosition` off each day's result directly;
 // ad_daily_data has its own `avg_position` column for the cached path.
+// Every property of the connection (main + extra_account_ids, see
+// _gsc-properties.js), days added up — properties never overlap.
 async function fetchSearchConsoleDaily(conn, fromDate, toDate) {
     if (!conn.account_id) throw new Error("No Search Console property linked.");
+    const maps = await Promise.all(gscProperties(conn).map((p) => fetchSearchConsoleDailyOne(conn, p, fromDate, toDate)));
+    return maps.length === 1 ? maps[0] : sumDaily(maps);
+}
+
+async function fetchSearchConsoleDailyOne(conn, siteUrl, fromDate, toDate) {
     const resp = await fetch(
-        `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(conn.account_id)}/searchAnalytics/query`,
+        `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
         {
             method: "POST",
             headers: { Authorization: `Bearer ${conn.access_token}`, "Content-Type": "application/json" },

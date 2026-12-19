@@ -2061,6 +2061,20 @@ const pl = {
     "Other Google traffic": "Inny ruch z Google",
     "Maps, Business Profile, Discover, and ad clicks without a click ID: Search Console doesn't count them": "Mapy, Profil Firmy, Discover i kliknięcia reklam bez identyfikatora kliknięcia: Search Console ich nie liczy",
     "Most visits from Google here aren't Search Console clicks": "Większość wizyt z Google tutaj to nie kliknięcia z Search Console",
+    "Connect Search Console first.": "Najpierw połącz Search Console.",
+    "Couldn't load your Search Console properties.": "Nie udało się wczytać Twoich usług Search Console.",
+    "Couldn't save the properties.": "Nie udało się zapisać usług.",
+    "Google's access has ended. Connect Search Console again first.": "Dostęp Google wygasł. Najpierw połącz ponownie Search Console.",
+    "Is this site also served on other domains? Add their properties: clicks, keywords and landing pages from all of them are added together on the Search Console pages.": "Czy ta witryna działa też w innych domenach? Dodaj ich usługi: kliknięcia, słowa kluczowe i strony docelowe ze wszystkich są sumowane na stronach Search Console.",
+    "Loading properties…": "Wczytywanie usług…",
+    "Main property": "Główna usługa",
+    "No traffic tracked on this domain": "Brak zarejestrowanego ruchu w tej domenie",
+    "Overlaps {property}": "Pokrywa się z {property}",
+    "Save properties": "Zapisz usługi",
+    "Search Console properties for {domain}": "Usługi Search Console dla {domain}",
+    "Suggested": "Sugerowana",
+    "{n} page views tracked here in 90 days": "{n} odsłon zarejestrowanych tutaj w 90 dni",
+    "No Search Console property covers {hosts}. If these are your domains, add and verify a domain property for each in Search Console, then pick it here.": "Żadna usługa Search Console nie obejmuje {hosts}. Jeśli to Twoje domeny, dodaj i zweryfikuj usługę domeny dla każdej z nich w Search Console, a potem wybierz ją tutaj.",
 };
 
 export default pl;

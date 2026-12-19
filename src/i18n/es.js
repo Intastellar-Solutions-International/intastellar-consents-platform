@@ -2061,6 +2061,20 @@ const es = {
     "Other Google traffic": "Otro tráfico de Google",
     "Maps, Business Profile, Discover, and ad clicks without a click ID: Search Console doesn't count them": "Maps, Perfil de Empresa, Discover y clics en anuncios sin ID de clic: Search Console no los cuenta",
     "Most visits from Google here aren't Search Console clicks": "La mayoría de las visitas desde Google aquí no son clics de Search Console",
+    "Connect Search Console first.": "Conecta primero Search Console.",
+    "Couldn't load your Search Console properties.": "No se pudieron cargar tus propiedades de Search Console.",
+    "Couldn't save the properties.": "No se pudieron guardar las propiedades.",
+    "Google's access has ended. Connect Search Console again first.": "El acceso de Google ha caducado. Vuelve a conectar Search Console primero.",
+    "Is this site also served on other domains? Add their properties: clicks, keywords and landing pages from all of them are added together on the Search Console pages.": "¿Este sitio también funciona en otros dominios? Añade sus propiedades: los clics, palabras clave y páginas de destino de todas se suman en las páginas de Search Console.",
+    "Loading properties…": "Cargando propiedades…",
+    "Main property": "Propiedad principal",
+    "No traffic tracked on this domain": "No se ha registrado tráfico en este dominio",
+    "Overlaps {property}": "Se solapa con {property}",
+    "Save properties": "Guardar propiedades",
+    "Search Console properties for {domain}": "Propiedades de Search Console para {domain}",
+    "Suggested": "Sugerida",
+    "{n} page views tracked here in 90 days": "{n} vistas de página registradas aquí en 90 días",
+    "No Search Console property covers {hosts}. If these are your domains, add and verify a domain property for each in Search Console, then pick it here.": "Ninguna propiedad de Search Console cubre {hosts}. Si son tus dominios, añade y verifica una propiedad de dominio para cada uno en Search Console y luego elígela aquí.",
 };
 
 export default es;

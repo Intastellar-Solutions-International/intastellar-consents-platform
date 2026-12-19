@@ -4,6 +4,7 @@ import { formatRelativeTime as relativeTime } from "../../../Functions/format.js
 import {
     GoogleLogo, GA4Logo, SearchConsoleLogo, MetaLogo, LinkedInLogo, MicrosoftLogo, OpenAILogo,
 } from "./PlatformLogos.js";
+import GscPropertiesPanel from "./GscPropertiesPanel.js";
 
 const AD_PLATFORMS = [
     { id: "google_ads",            label: "Google Ads",                  Logo: GoogleLogo,        isAnalytics: false },
@@ -43,6 +44,7 @@ export default function AdConnectionManager({ domain, orgId, authToken, fromDate
     const [apiKeyValue, setApiKeyValue] = useState("");
     const [savingApiKey, setSavingApiKey] = useState(false);
     const [statusMsg, setStatusMsg] = useState(null);
+    const [gscPropsOpen, setGscPropsOpen] = useState(false);
     const [statusIsError, setStatusIsError] = useState(false);
 
     const setStatus = useCallback((msg, isError = false) => {
@@ -357,6 +359,9 @@ export default function AdConnectionManager({ domain, orgId, authToken, fromDate
                                             <>
                                                 <span className="ad-connection-card__meta">
                                                     {conn.account_label || "Connected"}
+                                                    {platform.id === "google_search_console" && conn.extra_account_ids?.length
+                                                        ? ` + ${conn.extra_account_ids.length} more`
+                                                        : ""}
                                                     {platform.isAnalytics ? " · auto-populates dashboard" : ""}
                                                 </span>
                                                 <span className={`ad-connection-card__sync ad-connection-card__sync--${sync.tone}`}>
@@ -388,6 +393,15 @@ export default function AdConnectionManager({ domain, orgId, authToken, fromDate
                                             >
                                                 {syncingPlatform === platform.id ? "Syncing…" : "Sync now"}
                                             </button>
+                                            {platform.id === "google_search_console" && (
+                                                <button
+                                                    className="ad-connection-card__btn"
+                                                    onClick={() => setGscPropsOpen((o) => !o)}
+                                                    aria-expanded={gscPropsOpen}
+                                                >
+                                                    Properties
+                                                </button>
+                                            )}
                                             {!platform.isAnalytics && (
                                                 <button
                                                     className="ad-connection-card__btn ad-connection-card__btn--import"
@@ -436,6 +450,15 @@ export default function AdConnectionManager({ domain, orgId, authToken, fromDate
                     })}
                 </div>
             )}
+        {gscPropsOpen && connMap.google_search_console?.account_id && (
+            <GscPropertiesPanel
+                domain={domain}
+                orgId={orgId}
+                authToken={authToken}
+                onClose={() => setGscPropsOpen(false)}
+                onSaved={() => { fetchConnections(); setStatus("Search Console properties saved. The dashboard reads them live until tonight's sync."); }}
+            />
+        )}
         {manualInput && (() => {
             const isGA4 = manualInput.platformId === "google_analytics";
             return (

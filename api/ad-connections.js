@@ -1,6 +1,7 @@
 import { CONFIG_ERROR_PREFIXES } from "./ad-conversion-push.js";
 import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
+import { ensureExtraPropertiesColumn } from "./_gsc-properties.js";
 /**
  * GET    /api/ad-connections?domain=example.com  — list connections for org (optionally filtered by domain)
  * DELETE /api/ad-connections?platform=google_ads&domain=example.com — remove a connection
@@ -62,6 +63,8 @@ async function ensureTable(db) {
     // destination. Picked via the same live picker Google Ads uses (see
     // api/ad-conversion-actions.js / AnalyticsSettings.js).
     await db.query(`ALTER TABLE ad_platform_connections ADD COLUMN IF NOT EXISTS conversion_action TEXT`).catch(() => {});
+    // Extra Search Console properties (_gsc-properties.js, api/gsc-properties.js)
+    await ensureExtraPropertiesColumn(db).catch(() => {});
     // Last sync outcome — written by cron-ad-sync.js (which also adds these),
     // read here so the UI can show it; ensured on both sides so neither
     // depends on the other having run first.
@@ -98,7 +101,7 @@ async function handler(req, res) {
         // Query finalized connections
         const finalizedResult = domain
             ? await db.query(
-                `SELECT id, platform, domain, account_id, account_label, login_customer_id, account_currency, scopes,
+                `SELECT id, platform, domain, account_id, account_label, login_customer_id, account_currency, scopes, extra_account_ids,
                         conversion_action, created_at, updated_at,
                         last_sync_at, last_sync_status, last_sync_error, last_sync_days,
                         (access_token IS NOT NULL) AS has_token, NULL::uuid AS pending_id
@@ -106,7 +109,7 @@ async function handler(req, res) {
                 [orgId, domain]
             )
             : await db.query(
-                `SELECT id, platform, domain, account_id, account_label, login_customer_id, account_currency, scopes,
+                `SELECT id, platform, domain, account_id, account_label, login_customer_id, account_currency, scopes, extra_account_ids,
                         conversion_action, created_at, updated_at,
                         last_sync_at, last_sync_status, last_sync_error, last_sync_days,
                         (access_token IS NOT NULL) AS has_token, NULL::uuid AS pending_id

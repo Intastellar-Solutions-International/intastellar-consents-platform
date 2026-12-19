@@ -2061,6 +2061,20 @@ const sv = {
     "Other Google traffic": "Annan trafik från Google",
     "Maps, Business Profile, Discover, and ad clicks without a click ID: Search Console doesn't count them": "Maps, Företagsprofil, Discover och annonsklick utan klick-ID: Search Console räknar dem inte",
     "Most visits from Google here aren't Search Console clicks": "De flesta besök från Google här är inte Search Console-klick",
+    "Connect Search Console first.": "Anslut Search Console först.",
+    "Couldn't load your Search Console properties.": "Det gick inte att läsa in dina Search Console-egendomar.",
+    "Couldn't save the properties.": "Det gick inte att spara egendomarna.",
+    "Google's access has ended. Connect Search Console again first.": "Åtkomsten hos Google har upphört. Anslut Search Console igen först.",
+    "Is this site also served on other domains? Add their properties: clicks, keywords and landing pages from all of them are added together on the Search Console pages.": "Finns webbplatsen även på andra domäner? Lägg till deras egendomar: klick, sökord och landningssidor från alla summeras på Search Console-sidorna.",
+    "Loading properties…": "Läser in egendomar…",
+    "Main property": "Huvudegendom",
+    "No traffic tracked on this domain": "Ingen trafik registrerad på den här domänen",
+    "Overlaps {property}": "Överlappar {property}",
+    "Save properties": "Spara egendomar",
+    "Search Console properties for {domain}": "Search Console-egendomar för {domain}",
+    "Suggested": "Föreslagen",
+    "{n} page views tracked here in 90 days": "{n} sidvisningar registrerade här på 90 dagar",
+    "No Search Console property covers {hosts}. If these are your domains, add and verify a domain property for each in Search Console, then pick it here.": "Ingen Search Console-egendom täcker {hosts}. Om det är dina domäner lägger du till och verifierar en domänegendom för var och en i Search Console och väljer den sedan här.",
 };
 
 export default sv;

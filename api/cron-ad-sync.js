@@ -30,6 +30,7 @@ import { getEcbRates, fx } from "./_fx.js";
 import { getPool } from "./_db.js";
 import { importGa4Orders, importStatus } from "./_ga4-orders.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
+import { ensureExtraPropertiesColumn } from "./_gsc-properties.js";
 
 // How far back the nightly run looks for missing days. A day the sync missed
 // (an expired token, an API outage) used to stay missing for good once it was
@@ -76,6 +77,7 @@ async function ensureDailyTable(db) {
     // unlike CTR, this isn't derivable from clicks/impressions, so it needs
     // its own column. NULL for every other platform.
     await db.query(`ALTER TABLE ad_daily_data ADD COLUMN IF NOT EXISTS avg_position NUMERIC(6,2)`).catch(() => {});
+    await ensureExtraPropertiesColumn(db).catch(() => {});
     // spend_eur: native spend converted to EUR at the time of sync, using ECB
     // rates fetched that day. Used by ad-spend-report.js to convert to any
     // display currency without re-hitting ECB on every page load.
@@ -139,7 +141,7 @@ async function handler(req, res) {
     // Fetch connections (all for cron, scoped for manual trigger)
     const { rows: connections } = await db.query(`
         SELECT id, organisation_id, domain, platform, account_id, account_label,
-               login_customer_id, account_currency,
+               login_customer_id, account_currency, extra_account_ids,
                access_token, refresh_token, token_expires_at
         FROM ad_platform_connections
         WHERE account_id IS NOT NULL AND access_token IS NOT NULL

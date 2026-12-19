@@ -2061,6 +2061,20 @@ const it = {
     "Other Google traffic": "Altro traffico da Google",
     "Maps, Business Profile, Discover, and ad clicks without a click ID: Search Console doesn't count them": "Maps, Profilo dell'attività, Discover e clic sugli annunci senza ID clic: Search Console non li conta",
     "Most visits from Google here aren't Search Console clicks": "La maggior parte delle visite da Google qui non sono clic di Search Console",
+    "Connect Search Console first.": "Collega prima Search Console.",
+    "Couldn't load your Search Console properties.": "Impossibile caricare le tue proprietà Search Console.",
+    "Couldn't save the properties.": "Impossibile salvare le proprietà.",
+    "Google's access has ended. Connect Search Console again first.": "L'accesso a Google è scaduto. Ricollega prima Search Console.",
+    "Is this site also served on other domains? Add their properties: clicks, keywords and landing pages from all of them are added together on the Search Console pages.": "Questo sito è servito anche su altri domini? Aggiungi le loro proprietà: clic, parole chiave e pagine di destinazione di tutte vengono sommati nelle pagine di Search Console.",
+    "Loading properties…": "Caricamento delle proprietà…",
+    "Main property": "Proprietà principale",
+    "No traffic tracked on this domain": "Nessun traffico tracciato su questo dominio",
+    "Overlaps {property}": "Si sovrappone a {property}",
+    "Save properties": "Salva proprietà",
+    "Search Console properties for {domain}": "Proprietà Search Console per {domain}",
+    "Suggested": "Suggerita",
+    "{n} page views tracked here in 90 days": "{n} visualizzazioni di pagina tracciate qui in 90 giorni",
+    "No Search Console property covers {hosts}. If these are your domains, add and verify a domain property for each in Search Console, then pick it here.": "Nessuna proprietà Search Console copre {hosts}. Se sono domini tuoi, aggiungi e verifica una proprietà di dominio per ciascuno in Search Console, poi sceglila qui.",
 };
 
 export default it;

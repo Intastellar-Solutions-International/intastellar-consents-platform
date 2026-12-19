@@ -2061,6 +2061,20 @@ const nl = {
     "Other Google traffic": "Overig verkeer van Google",
     "Maps, Business Profile, Discover, and ad clicks without a click ID: Search Console doesn't count them": "Maps, Bedrijfsprofiel, Discover en advertentieklikken zonder klik-ID: Search Console telt ze niet",
     "Most visits from Google here aren't Search Console clicks": "De meeste bezoeken van Google hier zijn geen Search Console-klikken",
+    "Connect Search Console first.": "Koppel eerst Search Console.",
+    "Couldn't load your Search Console properties.": "Kan je Search Console-properties niet laden.",
+    "Couldn't save the properties.": "Kan de properties niet opslaan.",
+    "Google's access has ended. Connect Search Console again first.": "De toegang bij Google is verlopen. Koppel Search Console eerst opnieuw.",
+    "Is this site also served on other domains? Add their properties: clicks, keywords and landing pages from all of them are added together on the Search Console pages.": "Draait deze site ook op andere domeinen? Voeg hun properties toe: klikken, zoekwoorden en landingspagina's van allemaal worden opgeteld op de Search Console-pagina's.",
+    "Loading properties…": "Properties laden…",
+    "Main property": "Hoofdproperty",
+    "No traffic tracked on this domain": "Geen verkeer gemeten op dit domein",
+    "Overlaps {property}": "Overlapt met {property}",
+    "Save properties": "Properties opslaan",
+    "Search Console properties for {domain}": "Search Console-properties voor {domain}",
+    "Suggested": "Aanbevolen",
+    "{n} page views tracked here in 90 days": "{n} paginaweergaven hier gemeten in 90 dagen",
+    "No Search Console property covers {hosts}. If these are your domains, add and verify a domain property for each in Search Console, then pick it here.": "Geen Search Console-property dekt {hosts}. Zijn dit jouw domeinen, voeg dan voor elk een domeinproperty toe in Search Console, verifieer die en kies hem hier.",
 };
 
 export default nl;

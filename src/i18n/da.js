@@ -2061,6 +2061,20 @@ const da = {
     "Other Google traffic": "Anden trafik fra Google",
     "Maps, Business Profile, Discover, and ad clicks without a click ID: Search Console doesn't count them": "Maps, Virksomhedsprofil, Discover og annonceklik uden klik-ID: Search Console tæller dem ikke",
     "Most visits from Google here aren't Search Console clicks": "De fleste besøg fra Google her er ikke Search Console-klik",
+    "Connect Search Console first.": "Forbind Search Console først.",
+    "Couldn't load your Search Console properties.": "Kunne ikke indlæse dine Search Console-properties.",
+    "Couldn't save the properties.": "Kunne ikke gemme properties.",
+    "Google's access has ended. Connect Search Console again first.": "Adgangen hos Google er udløbet. Forbind Search Console igen først.",
+    "Is this site also served on other domains? Add their properties: clicks, keywords and landing pages from all of them are added together on the Search Console pages.": "Kører sitet også på andre domæner? Tilføj deres properties: klik, søgeord og landingssider fra dem alle lægges sammen på Search Console-siderne.",
+    "Loading properties…": "Indlæser properties…",
+    "Main property": "Primær property",
+    "No traffic tracked on this domain": "Ingen trafik registreret på dette domæne",
+    "Overlaps {property}": "Overlapper {property}",
+    "Save properties": "Gem properties",
+    "Search Console properties for {domain}": "Search Console-properties for {domain}",
+    "Suggested": "Foreslået",
+    "{n} page views tracked here in 90 days": "{n} sidevisninger registreret her på 90 dage",
+    "No Search Console property covers {hosts}. If these are your domains, add and verify a domain property for each in Search Console, then pick it here.": "Ingen Search Console-property dækker {hosts}. Hvis det er dine domæner, så tilføj og bekræft en domæne-property for hvert i Search Console, og vælg den her.",
 };
 
 export default da;

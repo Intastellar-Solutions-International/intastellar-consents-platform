@@ -54,7 +54,8 @@ export function propertyCoversHost(property, host) {
 }
 
 /**
- * @param property      the Search Console property (connection account_id)
+ * @param property      the Search Console property (connection account_id), or
+ *                      all of the connection's properties as an array
  * @param gscPages      [{ page, clicks, impressions, position }]         Search Console, dimension page
  * @param gscQueryPages [{ query, page, clicks, impressions, position }]  Search Console, dimensions query+page
  * @param landing       [{ host, path, googleEntries, searchEntries, sessions, googleSessions,
@@ -64,6 +65,8 @@ export function propertyCoversHost(property, host) {
  * @returns { totals, keywords, pages, opportunities }
  */
 export function joinSearchKeywords({ gscPages = [], gscQueryPages = [], landing = [], property = null }) {
+    const props = [].concat(property || []);
+    const covers = (host) => props.some((p) => propertyCoversHost(p, host));
     // Search Console per page
     const pages = new Map();
     const pageOf = (key, url) => {
@@ -143,7 +146,7 @@ export function joinSearchKeywords({ gscPages = [], gscQueryPages = [], landing 
             hidden.sessions += p.googleSessions * rest;
             hidden.conversions += p.googleConversions * rest;
             hidden.revenueCents += revenue * rest;
-        } else if (!propertyCoversHost(property, p.host)) {
+        } else if (!covers(p.host)) {
             // Another domain of the site (a language domain, a booking portal):
             // its keywords live in a different Search Console property.
             otherDomains.sessions += p.googleSessions;
@@ -180,7 +183,7 @@ export function joinSearchKeywords({ gscPages = [], gscQueryPages = [], landing 
             host: p.host,
             path: p.path,
             url: p.url,
-            inProperty: propertyCoversHost(property, p.host),
+            inProperty: covers(p.host),
             clicks: p.gsc ? p.gsc.clicks : null,
             impressions: p.gsc ? p.gsc.impressions : null,
             ctr: p.gsc && p.gsc.impressions > 0 ? p.gsc.clicks / p.gsc.impressions : null,

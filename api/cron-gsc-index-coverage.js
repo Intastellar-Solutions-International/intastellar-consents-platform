@@ -26,6 +26,7 @@
 import { tryRefreshToken, inspectGscUrl } from "./_ad-platform-fetch.js";
 import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
+import { ensureExtraPropertiesColumn, gscProperties, propertyForUrl } from "./_gsc-properties.js";
 
 const BATCH_SIZE = Math.min(parseInt(process.env.GSC_INDEX_BATCH_SIZE || "50", 10) || 50, 500);
 
@@ -116,6 +117,7 @@ async function handler(req, res) {
 
     const db = getPool();
     await ensureTable(db);
+    await ensureExtraPropertiesColumn(db).catch(() => {});
 
     const manualOrgId  = jwt ? parseInt(req.headers.organisation || "", 10) : null;
     const manualDomain = jwt ? (req.query.domain || "").trim().toLowerCase() : null;
@@ -124,7 +126,7 @@ async function handler(req, res) {
         : "";
 
     const { rows: connections } = await db.query(`
-        SELECT organisation_id, domain, platform, account_id, access_token, refresh_token, token_expires_at
+        SELECT organisation_id, domain, platform, account_id, extra_account_ids, access_token, refresh_token, token_expires_at
         FROM ad_platform_connections
         WHERE platform = 'google_search_console' AND account_id IS NOT NULL AND access_token IS NOT NULL
         ${whereExtra}
@@ -143,9 +145,13 @@ async function handler(req, res) {
             console.warn(`${tag} token refresh failed:`, e.message);
         }
 
+        // Every property of the connection (_gsc-properties.js): each one's
+        // sitemaps, and each URL inspected under the property that covers it.
+        const properties = gscProperties(conn);
         let discovered = [];
         try {
-            discovered = await discoverSiteUrls(conn.access_token, conn.account_id);
+            const perProperty = await Promise.all(properties.map((p) => discoverSiteUrls(conn.access_token, p)));
+            discovered = [...new Set(perProperty.flat())];
         } catch (e) {
             console.warn(`${tag} sitemap discovery failed:`, e.message);
         }
@@ -170,12 +176,14 @@ async function handler(req, res) {
              WHERE organisation_id = $1 AND domain = $2
              ORDER BY checked_at ASC NULLS FIRST
              LIMIT $3`,
-            [conn.organisation_id, conn.domain, BATCH_SIZE]
+            // The URL Inspection quota is per property: one batch each
+            [conn.organisation_id, conn.domain, BATCH_SIZE * properties.length]
         ).catch(() => ({ rows: [] }));
 
         let inspected = 0;
         for (const { url } of batch) {
-            const result = await inspectGscUrl(conn.access_token, conn.account_id, url);
+            const siteUrl = propertyForUrl(properties, url);
+            const result = siteUrl ? await inspectGscUrl(conn.access_token, siteUrl, url) : null;
             await db.query(
                 `UPDATE gsc_index_status SET
                     verdict = $3, coverage_state = $4, indexing_state = $5, robots_txt_state = $6,

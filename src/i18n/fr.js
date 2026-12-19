@@ -2061,6 +2061,20 @@ const fr = {
     "Other Google traffic": "Autre trafic Google",
     "Maps, Business Profile, Discover, and ad clicks without a click ID: Search Console doesn't count them": "Maps, Fiche d'établissement, Discover et clics publicitaires sans identifiant de clic : Search Console ne les compte pas",
     "Most visits from Google here aren't Search Console clicks": "La plupart des visites depuis Google ici ne sont pas des clics Search Console",
+    "Connect Search Console first.": "Connectez d'abord Search Console.",
+    "Couldn't load your Search Console properties.": "Impossible de charger vos propriétés Search Console.",
+    "Couldn't save the properties.": "Impossible d'enregistrer les propriétés.",
+    "Google's access has ended. Connect Search Console again first.": "L'accès Google a expiré. Reconnectez d'abord Search Console.",
+    "Is this site also served on other domains? Add their properties: clicks, keywords and landing pages from all of them are added together on the Search Console pages.": "Ce site est-il aussi servi sur d'autres domaines ? Ajoutez leurs propriétés : les clics, mots-clés et pages d'atterrissage de toutes sont additionnés dans les pages Search Console.",
+    "Loading properties…": "Chargement des propriétés…",
+    "Main property": "Propriété principale",
+    "No traffic tracked on this domain": "Aucun trafic mesuré sur ce domaine",
+    "Overlaps {property}": "Chevauche {property}",
+    "Save properties": "Enregistrer les propriétés",
+    "Search Console properties for {domain}": "Propriétés Search Console pour {domain}",
+    "Suggested": "Suggérée",
+    "{n} page views tracked here in 90 days": "{n} pages vues mesurées ici en 90 jours",
+    "No Search Console property covers {hosts}. If these are your domains, add and verify a domain property for each in Search Console, then pick it here.": "Aucune propriété Search Console ne couvre {hosts}. S'il s'agit de vos domaines, ajoutez et validez une propriété de domaine pour chacun dans Search Console, puis choisissez-la ici.",
 };
 
 export default fr;

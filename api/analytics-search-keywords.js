@@ -5,6 +5,7 @@ import { channelSql } from "./analytics-report.js";
 import { getApprovedDomains, getInternalTags } from "./_self-referral.js";
 import { tryRefreshToken } from "./_ad-platform-fetch.js";
 import { joinSearchKeywords, fetchGscRows } from "./_search-keywords.js";
+import { gscProperties } from "./_gsc-properties.js";
 
 /**
  * /api/analytics-search-keywords — Search Console linked with first-party
@@ -146,7 +147,12 @@ export async function organicLandings(db, siteId, domain, from, toExcl, { exclud
 
 /** Search Console clicks and impressions next to our visits from Google, for every day of the range. */
 export function dailyClicksVsVisits(gscDaily, visits, from, to) {
-    const gsc = new Map((gscDaily || []).map((r) => [r.date, r]));
+    // Rows of several properties: one per property and day, added up
+    const gsc = new Map();
+    for (const r of gscDaily || []) {
+        const cur = gsc.get(r.date) || { clicks: 0, impressions: 0 };
+        gsc.set(r.date, { clicks: cur.clicks + num(r.clicks), impressions: cur.impressions + num(r.impressions) });
+    }
     const out = [];
     for (let d = new Date(`${from}T00:00:00Z`); d <= new Date(`${to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
         const day = d.toISOString().slice(0, 10);
@@ -178,12 +184,17 @@ export async function searchKeywordsReport(db, member, query, { excludeBots = tr
     if (!sites.length) return { status: 200, body: { connected: true, noSite: true } };
 
     const conn = await tryRefreshToken(db, conns[0]).catch(() => conns[0]);
+    // Every property of the connection (_gsc-properties.js). They never
+    // overlap, so page rows simply add up and days are summed.
+    const properties = gscProperties(conn);
+    const allProps = (dims, max) => Promise.all(properties.map((p) => fetchGscRows(conn.access_token, p, from, to, dims, max, fetchImpl)))
+        .then((sets) => sets.flat());
     let gscPages, gscQueryPages, gscDaily, ours;
     try {
         [gscPages, gscQueryPages, gscDaily, ours] = await Promise.all([
-            fetchGscRows(conn.access_token, conn.account_id, from, to, ["page"], MAX_PAGE_ROWS, fetchImpl),
-            fetchGscRows(conn.access_token, conn.account_id, from, to, ["query", "page"], MAX_QUERY_PAGE_ROWS, fetchImpl),
-            fetchGscRows(conn.access_token, conn.account_id, from, to, ["date"], 1000, fetchImpl),
+            allProps(["page"], MAX_PAGE_ROWS),
+            allProps(["query", "page"], MAX_QUERY_PAGE_ROWS),
+            allProps(["date"], 1000),
             organicLandings(db, sites[0].id, domain, from, toExcl, { excludeBots }),
         ]);
     } catch (err) {
@@ -191,11 +202,11 @@ export async function searchKeywordsReport(db, member, query, { excludeBots = tr
         throw err;
     }
 
-    const joined = joinSearchKeywords({ gscPages, gscQueryPages, landing: ours.landing, property: conn.account_id });
+    const joined = joinSearchKeywords({ gscPages, gscQueryPages, landing: ours.landing, property: properties });
     return {
         status: 200,
         body: {
-            connected: true, property: conn.account_id, from, to,
+            connected: true, property: conn.account_id, properties, from, to,
             currency: ours.currency, mixedCurrencies: ours.mixedCurrencies,
             siteRate: ours.siteRate,
             daily: dailyClicksVsVisits(gscDaily, ours.dailyVisits, from, to),

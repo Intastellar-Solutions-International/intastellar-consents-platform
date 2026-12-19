@@ -80,5 +80,6 @@ import "./evidence.test.mjs";
 import "./shield.test.mjs";
 import "./search-keywords.test.mjs";
 import "./ga4-compare.test.mjs";
+import "./gsc-properties.test.mjs";
 
 await run();

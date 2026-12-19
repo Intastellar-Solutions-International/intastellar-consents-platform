@@ -2061,6 +2061,20 @@ const de = {
     "Other Google traffic": "Anderer Traffic von Google",
     "Maps, Business Profile, Discover, and ad clicks without a click ID: Search Console doesn't count them": "Maps, Unternehmensprofil, Discover und Anzeigenklicks ohne Klick-ID: Die Search Console zählt sie nicht",
     "Most visits from Google here aren't Search Console clicks": "Die meisten Besuche von Google sind hier keine Search-Console-Klicks",
+    "Connect Search Console first.": "Verbinden Sie zuerst die Search Console.",
+    "Couldn't load your Search Console properties.": "Ihre Search-Console-Properties konnten nicht geladen werden.",
+    "Couldn't save the properties.": "Die Properties konnten nicht gespeichert werden.",
+    "Google's access has ended. Connect Search Console again first.": "Der Zugriff bei Google ist abgelaufen. Verbinden Sie die Search Console zuerst erneut.",
+    "Is this site also served on other domains? Add their properties: clicks, keywords and landing pages from all of them are added together on the Search Console pages.": "Ist diese Website auch unter anderen Domains erreichbar? Fügen Sie deren Properties hinzu: Klicks, Keywords und Landingpages aller Properties werden auf den Search-Console-Seiten zusammengerechnet.",
+    "Loading properties…": "Properties werden geladen…",
+    "Main property": "Haupt-Property",
+    "No traffic tracked on this domain": "Kein Traffic auf dieser Domain erfasst",
+    "Overlaps {property}": "Überschneidet sich mit {property}",
+    "Save properties": "Properties speichern",
+    "Search Console properties for {domain}": "Search-Console-Properties für {domain}",
+    "Suggested": "Empfohlen",
+    "{n} page views tracked here in 90 days": "{n} Seitenaufrufe hier in 90 Tagen erfasst",
+    "No Search Console property covers {hosts}. If these are your domains, add and verify a domain property for each in Search Console, then pick it here.": "Keine Search-Console-Property deckt {hosts} ab. Wenn das Ihre Domains sind, legen Sie in der Search Console jeweils eine Domain-Property an, bestätigen Sie sie und wählen Sie sie dann hier aus.",
 };
 
 export default de;

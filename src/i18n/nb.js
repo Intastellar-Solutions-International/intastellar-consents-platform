@@ -2061,6 +2061,20 @@ const nb = {
     "Other Google traffic": "Annen trafikk fra Google",
     "Maps, Business Profile, Discover, and ad clicks without a click ID: Search Console doesn't count them": "Maps, Bedriftsprofil, Discover og annonseklikk uten klikk-ID: Search Console teller dem ikke",
     "Most visits from Google here aren't Search Console clicks": "De fleste besøk fra Google her er ikke Search Console-klikk",
+    "Connect Search Console first.": "Koble til Search Console først.",
+    "Couldn't load your Search Console properties.": "Kunne ikke laste inn Search Console-egenskapene dine.",
+    "Couldn't save the properties.": "Kunne ikke lagre egenskapene.",
+    "Google's access has ended. Connect Search Console again first.": "Tilgangen hos Google er avsluttet. Koble til Search Console på nytt først.",
+    "Is this site also served on other domains? Add their properties: clicks, keywords and landing pages from all of them are added together on the Search Console pages.": "Finnes nettstedet også på andre domener? Legg til egenskapene deres: klikk, søkeord og landingssider fra alle legges sammen på Search Console-sidene.",
+    "Loading properties…": "Laster inn egenskaper…",
+    "Main property": "Hovedegenskap",
+    "No traffic tracked on this domain": "Ingen trafikk registrert på dette domenet",
+    "Overlaps {property}": "Overlapper {property}",
+    "Save properties": "Lagre egenskaper",
+    "Search Console properties for {domain}": "Search Console-egenskaper for {domain}",
+    "Suggested": "Foreslått",
+    "{n} page views tracked here in 90 days": "{n} sidevisninger registrert her på 90 dager",
+    "No Search Console property covers {hosts}. If these are your domains, add and verify a domain property for each in Search Console, then pick it here.": "Ingen Search Console-egenskap dekker {hosts}. Hvis dette er dine domener, legger du til og bekrefter en domeneegenskap for hvert i Search Console og velger den her.",
 };
 
 export default nb;

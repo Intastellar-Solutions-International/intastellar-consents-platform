@@ -15,6 +15,7 @@
 import { tryRefreshToken, fetchPlatformDataDaily, inspectGscUrl } from "./_ad-platform-fetch.js";
 import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
+import { gscProperties, sumByKeys, propertyForUrl } from "./_gsc-properties.js";
 const ALLOWED_ORIGINS = [
     "https://www.intastellarconsents.com",
     "https://www.consentsmanagement.com",
@@ -284,10 +285,13 @@ async function fetchGSCDimension(accessToken, siteUrl, fromDate, toDate, dimensi
 // the full-site coverage cron (api/cron-gsc-index-coverage.js) has had a
 // chance to accumulate anything. That cron covers every URL on the site via
 // sitemap enumeration, not just the top 10 by clicks — see its doc comment.
-async function fetchGSCIndexingStatus(accessToken, siteUrl, pages) {
+async function fetchGSCIndexingStatus(accessToken, properties, pages) {
     const results = await Promise.all((pages || []).slice(0, 10).map(async page => {
         const url = page.keys?.[0] || page.key;
         if (!url) return null;
+        // A URL is inspected under the property that covers it
+        const siteUrl = propertyForUrl(properties, url);
+        if (!siteUrl) return null;
         const inspected = await inspectGscUrl(accessToken, siteUrl, url);
         if (!inspected) return null;
         return { url, ...inspected };
@@ -420,16 +424,21 @@ async function handler(req, res) {
     let topQueriesByPage = null;
     let indexingStatus = null;
     if (gscConn) {
+        // Every property of the connection (_gsc-properties.js): each one's top
+        // rows, added up per key (one query can rank on several domains), top 20.
+        const properties = gscProperties(gscConn);
+        const dim = async (dimensions) => {
+            const sets = await Promise.all(properties.map((p) =>
+                fetchGSCDimension(gscConn.access_token, p, fromDate, toDate, dimensions).catch(() => [])));
+            if (sets.length === 1) return sets[0];
+            return sumByKeys(sets).sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).slice(0, 20);
+        };
         [topQueries, topPages, countryBreakdown, deviceBreakdown, topQueriesByPage] = await Promise.all([
-            fetchGSCDimension(gscConn.access_token, gscConn.account_id, fromDate, toDate, ["query"]).catch(() => []),
-            fetchGSCDimension(gscConn.access_token, gscConn.account_id, fromDate, toDate, ["page"]).catch(() => []),
-            fetchGSCDimension(gscConn.access_token, gscConn.account_id, fromDate, toDate, ["country"]).catch(() => []),
-            fetchGSCDimension(gscConn.access_token, gscConn.account_id, fromDate, toDate, ["device"]).catch(() => []),
-            fetchGSCDimension(gscConn.access_token, gscConn.account_id, fromDate, toDate, ["query", "page"]).catch(() => []),
+            dim(["query"]), dim(["page"]), dim(["country"]), dim(["device"]), dim(["query", "page"]),
         ]);
         // Indexing status for the top pages — run after topPages resolves
         // (needs its URLs as input), not folded into the Promise.all above.
-        indexingStatus = await fetchGSCIndexingStatus(gscConn.access_token, gscConn.account_id, topPages).catch(() => []);
+        indexingStatus = await fetchGSCIndexingStatus(gscConn.access_token, properties, topPages).catch(() => []);
     }
 
     return res.status(200).json({
