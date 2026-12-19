@@ -1389,7 +1389,7 @@ try{if(window.intaDimensions)setDim(window.intaDimensions);}catch(e){}
 
 function sendMinimal(c){
   // No sid: a minimal pageview must not create or read the session cookie.
-  var pl={s:SITE,cl:'minimal',u:location.pathname,r:document.referrer||'',h:getHost(),dt:devType(),cs:hasStat(c)?1:0,cf:hasFun(c)?1:0,ca:hasAdv(c)?1:0,emb:EMB?1:0};
+  var pl={s:SITE,cl:'minimal',u:location.pathname,r:_spaRef||document.referrer||'',h:getHost(),dt:devType(),cs:hasStat(c)?1:0,cf:hasFun(c)?1:0,ca:hasAdv(c)?1:0,emb:EMB?1:0};
   var be=bannerExp();if(be){pl.be=be.e;pl.bv=be.v;}
   send(JSON.stringify(pl));
 }
