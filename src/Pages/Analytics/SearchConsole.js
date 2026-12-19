@@ -9,19 +9,23 @@ import {
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import Authentication from "../../Authentication/Auth.js";
 import { ScannerHost } from "../../API/host.js";
-import { toIsoDate, KpiCard, formatPercent, useCompareRange } from "./_shared.js";
+import { toIsoDate, KpiCard, formatPercent, useCompareRange, useShowsRevenue } from "./_shared.js";
 import { IconTrendingUp, IconGlobe, IconTarget } from "./Icons.js";
 import TrendLineChart from "./TrendLineChart.js";
 import StatusBadge from "./components/StatusBadge.js";
 import searchConsoleLogo from "../../Components/Header/icons/search-console.svg";
 import "./Analytics.css";
 import { appLocale } from "../../Functions/format.js";
+import { t } from "../../i18n/index.js";
+import { useSearchKeywords, KeywordsView, LandingPagesView } from "./SearchKeywords.js";
 
 const VERDICT_STATUS = { PASS: "good", FAIL: "bad", PARTIAL: "warn", NEUTRAL: "neutral" };
 const VERDICT_LABEL  = { PASS: "Indexed", FAIL: "Not indexed", PARTIAL: "Partial", NEUTRAL: "Neutral" };
 
 const SECTIONS = [
     { key: "overview",    label: "Overview" },
+    { key: "keywords",    label: t("Conversions by keyword") },
+    { key: "landing",     label: t("Landing pages") },
     { key: "performance", label: "Queries & Pages" },
     { key: "coverage",    label: "Indexing Coverage" },
 ];
@@ -330,6 +334,10 @@ export default function SearchConsole() {
 
     const gsc = useGscReport(domain, fromDate, toDate);
 
+    // Search Console × analytics: only fetched on the two views that use it
+    const linked = useSearchKeywords(domain, fromDate, toDate, section === "keywords" || section === "landing");
+    const showRevenue = useShowsRevenue(domain);
+
     const [coverageVerdict, setCoverageVerdict] = useState("");
     const coverage = useGscCoverage(domain, coverageVerdict);
 
@@ -433,6 +441,9 @@ export default function SearchConsole() {
                                                 <DimensionTable icon={<IconGlobe className="sa-icon" />} title="Top pages" rows={gsc.topPages} keyLabel="Page" />
                                             </>
                                         )}
+
+                                        {section === "keywords" && <KeywordsView state={linked} showRevenue={showRevenue} />}
+                                        {section === "landing" && <LandingPagesView state={linked} showRevenue={showRevenue} />}
 
                                         {section === "performance" && (
                                             <>

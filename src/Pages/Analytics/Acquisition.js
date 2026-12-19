@@ -1,5 +1,7 @@
 const { useMemo, useState, useEffect, useRef } = React;
+const Link = window.ReactRouterDOM.Link;
 import { ScannerHost } from "../../API/host.js";
+import { analyticsSearchConsolePath } from "../../Functions/domainPathSegments.js";
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { useAnalyticsPage, MiniBar, KpiCard, useAnalyticsReport, toIsoDate, pctChange, formatPercent, formatDuration, SegmentFilter, authHeaders, useCompareRange, usePrevRange } from "./_shared.js";
 import { IconMegaphone, IconTrendingUp, IconGlobe } from "./Icons.js";
@@ -246,7 +248,14 @@ export default function AnalyticsAcquisition() {
                                         <tbody>
                                             {(data.channels || []).map(c => (
                                                 <tr key={c.channel}>
-                                                    <td>{CHANNEL_LABELS[c.channel] || c.channel}</td>
+                                                    <td>
+                                                        {CHANNEL_LABELS[c.channel] || c.channel}
+                                                        {c.channel === "organic" && domain ? (
+                                                            <Link className="sa-muted" style={{ marginLeft: 8, fontSize: "0.75rem" }} to={analyticsSearchConsolePath(domain, "keywords")}>
+                                                                {t("Keywords →")}
+                                                            </Link>
+                                                        ) : null}
+                                                    </td>
                                                     <td className="sa-table__num">{c.events.toLocaleString(appLocale())}</td>
                                                     <td className="sa-table__num">{c.sessions.toLocaleString(appLocale())}</td>
                                                     {data.modelled ? <td className="sa-table__num sa-table__modelled">{c.modelledSessions != null ? `≈ ${c.modelledSessions.toLocaleString(appLocale())}` : "—"}</td> : null}

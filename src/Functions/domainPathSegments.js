@@ -236,7 +236,7 @@ export function analyticsGoogleAnalyticsPath(domainUnicode) {
     return `/analytics/${seg}/google-analytics`;
 }
 
-/** section: omit (or "overview") for the base tab, or "performance" | "coverage" for a specific one — see SearchConsole.js's SECTIONS. */
+/** section: omit (or "overview") for the base tab, or "keywords" | "landing" | "performance" | "coverage" for a specific one — see SearchConsole.js's SECTIONS. */
 export function analyticsSearchConsolePath(domainUnicode, section) {
     const seg = encodeDomainPathSegment(domainUnicode);
     const suffix = section && section !== "overview" ? `/${section}` : "";
