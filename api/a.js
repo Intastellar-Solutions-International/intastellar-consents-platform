@@ -686,6 +686,11 @@ function ok(v){return v===true||v==='checked';}
 function hasStat(c){return !!(c&&(ok(c.staticsticCookies)||ok(c.statisticCookies)));}
 function hasFun(c) {return !!(c&&ok(c.functionalCookies));}
 function hasAdv(c) {return !!(c&&ok(c.advertisementCookies));}
+// US "Do not sell or share" opt-out recorded by the banner (manual link or GPC).
+function saleOptOut(c){return !!(c&&c.salesOfDataAllowed===false);}
+// Global Privacy Control. The server also reads the Sec-GPC header; this covers
+// requests that reach a.js through a proxy that drops it.
+function gpcOn(){try{return navigator.globalPrivacyControl===true;}catch(e){return false;}}
 
 // Registrable parent domain for the current host, so the session cookie can
 // be scoped with Domain=<root> and shared across subdomains (e.g. a booking
@@ -1609,6 +1614,8 @@ function track(name,opts){
     cs:full?1:0,
     cf:hasFun(c)?1:0,
     ca:hasAdv(c)?1:0,
+    so:saleOptOut(c)?1:undefined,
+    gp:gpcOn()?1:undefined,
     emb:EMB?1:0,
     g:full?(_iaGranular==null?undefined:(_iaGranular?1:0)):undefined,
     gc:full?(_iaCid.g||undefined):undefined,
@@ -2369,7 +2376,7 @@ export default async function handler(req, res) {
             us, um, uc, uk, dt, sw, sh, vw, vh, lang, tz, sd, at: rawAttentionMs, ph, ck,
             dur, cs, cf, ca, emb, g: isGranular, n: eventName, v: eventValue, cur: eventCurrency,
             txn: eventTransactionId, pr: rawProducts, ed: rawExtraData, src: eventSource, tid: abTestId, vid: abVariantId, nv,
-            gc: gclid, mc: msclkid, fc: fbclid,
+            gc: gclid, mc: msclkid, fc: fbclid, so: rawSaleOptOut, gp: rawGpc,
             bt: rawBrowserTopics, cd: rawDims, be: rawBannerExp, bv: rawBannerVariant } = body;
 
     // See is_embedded column comment in ensureTables() — true when the embed
@@ -2649,7 +2656,17 @@ export default async function handler(req, res) {
         // kind='click' CTA event (a "Book a demo" button click, not the booking
         // itself) would get queued and pushed to the ad platform as if they were
         // real conversions.
-        const hasAdvConsent = ca === 1 || ca === true;
+        //
+        // US visitors who opted out of "sale/sharing" are never pushed, even with
+        // Advertisement consent: either the banner recorded the opt-out
+        // (salesOfDataAllowed=false → `so`), or the browser sends Global Privacy
+        // Control (Sec-GPC header, or `gp` from navigator.globalPrivacyControl).
+        // Sending their conversion to Google/Meta/Microsoft is exactly the
+        // "sharing" they opted out of, so we skip it instead of flagging it
+        // (Meta LDU / Google restricted processing).
+        const gpcSignal = req.headers["sec-gpc"] === "1" || rawGpc === 1 || rawGpc === true;
+        const usSaleOptOut = rawSaleOptOut === 1 || rawSaleOptOut === true || (gpcSignal && country === "US");
+        const hasAdvConsent = (ca === 1 || ca === true) && !usSaleOptOut;
         const evId = evRows[0]?.id ?? null;
         const hasClickId = !!(cleanGclid || cleanMsclkid || cleanFbclid);
         let isConversionWorthy = false;
