@@ -79,5 +79,6 @@ import "./legal-basis.test.mjs";
 import "./evidence.test.mjs";
 import "./shield.test.mjs";
 import "./search-keywords.test.mjs";
+import "./ga4-compare.test.mjs";
 
 await run();

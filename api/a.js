@@ -346,6 +346,11 @@ async function ensureTables(db) {
         ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS attention_ms     JSONB;
         ALTER TABLE analytics_events ALTER COLUMN session_id DROP NOT NULL;
         ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS is_new_visitor BOOLEAN;
+        -- Google Analytics 4 on this page view, from the exit beacon of a visitor
+        -- who accepted every category: false = GA4 loaded, true = the page has a
+        -- GA4 tag but it never loaded (ad blocker / tracking protection),
+        -- NULL = not checked (no GA4 tag, partial consent, a page left in <3 s).
+        ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS ga_blocked BOOLEAN;
         ALTER TABLE analytics_clicks ADD COLUMN IF NOT EXISTS target_text      VARCHAR(80);
         -- Client-generated per-pageload id. The embed sends a full event twice
         -- (once on load, once on exit with duration/scroll_depth filled in) —
@@ -1394,6 +1399,24 @@ function sendMinimal(c){
   send(JSON.stringify(pl));
 }
 
+// Did Google Analytics 4 load on this page? 1 = yes, 0 = the page has a GA4
+// tag (gtag config, gtag.js or GTM) that never ran: an ad blocker or tracking
+// protection. Only asked for visitors who accepted every category, so a
+// banner that holds GA back can't look like a blocker, and only after 3 s.
+// Reads globals only: no request is made to Google.
+function gaState(c){
+  try{
+    if(!hasStat(c)||!hasAdv(c)||Date.now()-t0<3000)return undefined;
+    var gtm=window.google_tag_manager,loaded=!!window.gaGlobal;
+    if(!loaded&&gtm){for(var k in gtm){if(k.indexOf('G-')===0){loaded=true;break;}}}
+    if(loaded)return 1;
+    var cfg=false,dl=window.dataLayer;
+    if(dl&&dl.length){for(var i=0;i<dl.length&&!cfg;i++){var a=dl[i];if(a&&a[0]==='config'&&typeof a[1]==='string'&&a[1].indexOf('G-')===0)cfg=true;}}
+    if(!cfg){var ss=document.getElementsByTagName('script');for(var j=0;j<ss.length;j++){var src=ss[j].src||'';if(src.indexOf('googletagmanager.com/gtag/js')>-1||(src.indexOf('googletagmanager.com/gtm.js')>-1&&!gtm)){cfg=true;break;}}}
+    return cfg?0:undefined;
+  }catch(e){return undefined;}
+}
+
 function sendFull(c,final){
   fullFired=true;
   persistClickIds();
@@ -1420,6 +1443,7 @@ function sendFull(c,final){
     emb:EMB?1:0,
     g:_iaGranular==null?undefined:(_iaGranular?1:0),
     final:final?1:0,
+    ga:final?gaState(c):undefined,
     nv:newVisitorFlag(),
     gc:_iaCid.g||undefined,mc:_iaCid.ms||undefined,fc:_iaCid.fb||undefined
   };
@@ -2376,7 +2400,7 @@ export default async function handler(req, res) {
             us, um, uc, uk, dt, sw, sh, vw, vh, lang, tz, sd, at: rawAttentionMs, ph, ck,
             dur, cs, cf, ca, emb, g: isGranular, n: eventName, v: eventValue, cur: eventCurrency,
             txn: eventTransactionId, pr: rawProducts, ed: rawExtraData, src: eventSource, tid: abTestId, vid: abVariantId, nv,
-            gc: gclid, mc: msclkid, fc: fbclid, so: rawSaleOptOut, gp: rawGpc,
+            gc: gclid, mc: msclkid, fc: fbclid, so: rawSaleOptOut, gp: rawGpc, ga: rawGa,
             bt: rawBrowserTopics, cd: rawDims, be: rawBannerExp, bv: rawBannerVariant } = body;
 
     // See is_embedded column comment in ensureTables() — true when the embed
@@ -2871,8 +2895,8 @@ export default async function handler(req, res) {
               browser_family, os_family, language, timezone,
               duration_sec, scroll_depth, attention_ms, pageview_id, is_new_visitor,
               gclid, msclkid, fbclid,
-              browser_topics, asn, as_org, is_hosting_ip, is_embedded, consent_granular, custom_dims, banner_exp, banner_variant, city, lat, lon)
-             VALUES ($1,$2,$3,'full',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46)
+              browser_topics, asn, as_org, is_hosting_ip, is_embedded, consent_granular, custom_dims, banner_exp, banner_variant, city, lat, lon, ga_blocked)
+             VALUES ($1,$2,$3,'full',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47)
              ON CONFLICT (pageview_id) DO UPDATE SET
                duration_sec     = EXCLUDED.duration_sec,
                scroll_depth     = COALESCE(EXCLUDED.scroll_depth,     analytics_events.scroll_depth),
@@ -2883,7 +2907,8 @@ export default async function handler(req, res) {
                custom_dims      = CASE WHEN EXCLUDED.custom_dims IS NULL THEN analytics_events.custom_dims
                                        ELSE COALESCE(analytics_events.custom_dims, '{}'::jsonb) || EXCLUDED.custom_dims END,
                banner_exp       = COALESCE(EXCLUDED.banner_exp,       analytics_events.banner_exp),
-               banner_variant   = COALESCE(EXCLUDED.banner_variant,   analytics_events.banner_variant)`,
+               banner_variant   = COALESCE(EXCLUDED.banner_variant,   analytics_events.banner_variant),
+               ga_blocked       = COALESCE(EXCLUDED.ga_blocked,       analytics_events.ga_blocked)`,
             [
                 siteId, orgId, String(sid).slice(0, 64),           // $1 $2 $3
                 cs === 1 || cs === true,                            // $4 consent_stat
@@ -2917,6 +2942,7 @@ export default async function handler(req, res) {
                 bannerExpId, bannerVariant,                                // $42 $43 banner A/B test
                 city,                                                      // $44 city (consented only)
                 point.lat, point.lon,                                      // $45 $46 city position, 0.1°
+                rawGa === 0 ? true : rawGa === 1 ? false : null,           // $47 ga_blocked
             ]
         ).catch(() => { pageviewInsertFailed = true; });
     }

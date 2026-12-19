@@ -40,7 +40,7 @@ export async function organicLandings(db, siteId, domain, from, toExcl, { exclud
     const { CHANNEL_SQL } = channelSql(domain, await getApprovedDomains(db, siteId).catch(() => []), await getInternalTags(db, siteId));
     const PV = `AND is_embedded = false${excludeBots ? " AND NOT (is_hosting_ip IS TRUE AND consent_level <> 'full')" : ""}`;
     const base = [siteId, from, toExcl];
-    const [entriesRes, sessionsRes, currencyRes] = await Promise.all([
+    const [entriesRes, sessionsRes, currencyRes, dailyRes, siteRes] = await Promise.all([
         // Every organic page view is an arrival from a search engine (later
         // page views in a visit carry the site itself as referrer).
         db.query(`
@@ -90,6 +90,24 @@ export async function organicLandings(db, siteId, domain, from, toExcl, { exclud
                AND ace.value_cents IS NOT NULL AND ace.currency IS NOT NULL
                AND ${tierCaseSql("ace", "d")} = 'sale'
              GROUP BY 1 ORDER BY 2 DESC`, base).catch(missingTable),
+        // Visits from Google per day, for the clicks-vs-visits chart
+        db.query(`
+            SELECT TO_CHAR(DATE_TRUNC('day', received_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day, COUNT(*) AS n
+              FROM analytics_events
+             WHERE site_id = $1 AND received_at >= $2 AND received_at < $3 ${PV}
+               AND ${CHANNEL_SQL.organic} AND ${GOOGLE_REF}
+             GROUP BY 1`, base),
+        // The whole site's consenting sessions and how many converted: organic's yardstick
+        db.query(`
+            SELECT COUNT(DISTINCT e.session_id) AS sessions,
+                   COUNT(DISTINCT e.session_id) FILTER (WHERE e.session_id IN (
+                       SELECT ace.session_id FROM analytics_custom_events ace
+                         LEFT JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name
+                        WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3
+                          AND ace.session_id IS NOT NULL AND ${isHeadlineConversionSql("ace", "d")})) AS converted
+              FROM analytics_events e
+             WHERE e.site_id = $1 AND e.received_at >= $2 AND e.received_at < $3
+               AND e.consent_level = 'full' AND e.session_id IS NOT NULL ${PV}`, base).catch(missingTable),
     ]);
 
     const rows = new Map();
@@ -116,7 +134,25 @@ export async function organicLandings(db, siteId, domain, from, toExcl, { exclud
     }
     // Revenue in one currency only: summing EUR and DKK would mean nothing
     const currencies = currencyRes.rows.map((r) => r.currency);
-    return { landing: [...rows.values()], currency: currencies.length === 1 ? currencies[0] : null, mixedCurrencies: currencies.length > 1 };
+    const site = siteRes.rows[0] || {};
+    return {
+        landing: [...rows.values()],
+        currency: currencies.length === 1 ? currencies[0] : null,
+        mixedCurrencies: currencies.length > 1,
+        dailyVisits: Object.fromEntries(dailyRes.rows.map((r) => [r.day, num(r.n)])),
+        siteRate: num(site.sessions) > 0 ? (num(site.converted) / num(site.sessions)) * 100 : null,
+    };
+}
+
+/** Search Console clicks and impressions next to our visits from Google, for every day of the range. */
+export function dailyClicksVsVisits(gscDaily, visits, from, to) {
+    const gsc = new Map((gscDaily || []).map((r) => [r.date, r]));
+    const out = [];
+    for (let d = new Date(`${from}T00:00:00Z`); d <= new Date(`${to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
+        const day = d.toISOString().slice(0, 10);
+        out.push({ date: day, clicks: gsc.get(day)?.clicks || 0, impressions: gsc.get(day)?.impressions || 0, visits: num(visits?.[day]) });
+    }
+    return out;
 }
 
 export async function searchKeywordsReport(db, member, query, { excludeBots = true, fetchImpl } = {}) {
@@ -142,11 +178,12 @@ export async function searchKeywordsReport(db, member, query, { excludeBots = tr
     if (!sites.length) return { status: 200, body: { connected: true, noSite: true } };
 
     const conn = await tryRefreshToken(db, conns[0]).catch(() => conns[0]);
-    let gscPages, gscQueryPages, ours;
+    let gscPages, gscQueryPages, gscDaily, ours;
     try {
-        [gscPages, gscQueryPages, ours] = await Promise.all([
+        [gscPages, gscQueryPages, gscDaily, ours] = await Promise.all([
             fetchGscRows(conn.access_token, conn.account_id, from, to, ["page"], MAX_PAGE_ROWS, fetchImpl),
             fetchGscRows(conn.access_token, conn.account_id, from, to, ["query", "page"], MAX_QUERY_PAGE_ROWS, fetchImpl),
+            fetchGscRows(conn.access_token, conn.account_id, from, to, ["date"], 1000, fetchImpl),
             organicLandings(db, sites[0].id, domain, from, toExcl, { excludeBots }),
         ]);
     } catch (err) {
@@ -157,7 +194,13 @@ export async function searchKeywordsReport(db, member, query, { excludeBots = tr
     const joined = joinSearchKeywords({ gscPages, gscQueryPages, landing: ours.landing, property: conn.account_id });
     return {
         status: 200,
-        body: { connected: true, property: conn.account_id, from, to, currency: ours.currency, mixedCurrencies: ours.mixedCurrencies, ...joined },
+        body: {
+            connected: true, property: conn.account_id, from, to,
+            currency: ours.currency, mixedCurrencies: ours.mixedCurrencies,
+            siteRate: ours.siteRate,
+            daily: dailyClicksVsVisits(gscDaily, ours.dailyVisits, from, to),
+            ...joined,
+        },
     };
 }
 
