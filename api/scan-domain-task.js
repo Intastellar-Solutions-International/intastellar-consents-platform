@@ -102,6 +102,9 @@ export default async function handler(req, res) {
     const region = scanRegion();
 
     let rowId = null;
+    // Also used by the fallback insert after the scan, when no row could be
+    // prepared (a block-scoped const here made that fallback throw)
+    let organisationId = null;
 
     if (pendingId !== null) {
         // Called from pre-consent-scan-public — reuse the pending row it already created
@@ -138,7 +141,7 @@ export default async function handler(req, res) {
               LIMIT 1`,
             [domain]
         );
-        const organisationId = orgRows[0]?.organisation_id ?? null;
+        organisationId = orgRows[0]?.organisation_id ?? null;
 
         const startTs = new Date().toISOString().slice(0, 19).replace("T", " ");
         try {

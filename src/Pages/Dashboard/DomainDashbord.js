@@ -217,8 +217,6 @@ export default function DomainDashbord(props) {
                                         "count": timeToDecisionSlice.count.toLocaleString(appLocale()),
                                         "countOver10s": timeToDecisionSlice.countOver10s.toLocaleString(appLocale()),
                                         "countUnder1s": timeToDecisionSlice.countUnder1s.toLocaleString(appLocale()),
-                                        "percentageOver10s": timeToDecisionSlice.percentageOver10s.toLocaleString(appLocale()) == 0 ? "N/A" : timeToDecisionSlice.percentageOver10s.toLocaleString(appLocale()) + "%",
-                                        "percentageUnder1s": timeToDecisionSlice.percentageUnder1s.toLocaleString(appLocale()) == 0 ? "N/A" : timeToDecisionSlice.percentageUnder1s.toLocaleString(appLocale()) + "%",
                                         "deviceType": timeToDecisionSlice.deviceType,
                                     }
                                 } />
@@ -236,8 +234,6 @@ export default function DomainDashbord(props) {
                                         "count": timeToDecisionSlice.count.toLocaleString(appLocale()),
                                         "countOver10s": timeToDecisionSlice.countOver10s.toLocaleString(appLocale()),
                                         "countUnder1s": timeToDecisionSlice.countUnder1s.toLocaleString(appLocale()),
-                                        "percentageOver10s": timeToDecisionSlice.percentageOver10s.toLocaleString(appLocale()) == 0 ? "N/A" : timeToDecisionSlice.percentageOver10s.toLocaleString(appLocale()) + "%",
-                                        "percentageUnder1s": timeToDecisionSlice.percentageUnder1s.toLocaleString(appLocale()) == 0 ? "N/A" : timeToDecisionSlice.percentageUnder1s.toLocaleString(appLocale()) + "%",
                                         "deviceType": timeToDecisionSlice.deviceType,
                                     }
                                 } />
@@ -255,8 +251,6 @@ export default function DomainDashbord(props) {
                                         "count": timeToDecisionSlice.count.toLocaleString(appLocale()),
                                         "countOver10s": timeToDecisionSlice.countOver10s.toLocaleString(appLocale()),
                                         "countUnder1s": timeToDecisionSlice.countUnder1s.toLocaleString(appLocale()),
-                                        "percentageOver10s": timeToDecisionSlice.percentageOver10s.toLocaleString(appLocale()) == 0 ? "N/A" : timeToDecisionSlice.percentageOver10s.toLocaleString(appLocale()) + "%",
-                                        "percentageUnder1s": timeToDecisionSlice.percentageUnder1s.toLocaleString(appLocale()) == 0 ? "N/A" : timeToDecisionSlice.percentageUnder1s.toLocaleString(appLocale()) + "%",
                                         "deviceType": timeToDecisionSlice.deviceType,
                                     }
                                 } />

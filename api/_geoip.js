@@ -18,10 +18,15 @@ import { Reader } from "maxmind";
 const BLOB_PATHNAME = "geoip/GeoLite2-ASN.mmdb";
 
 let readerPromise = null;
+// After a failed load, wait before trying again: retrying on every request
+// kept a Blob "429 Too Many Requests" going through whole traffic bursts.
+const RETRY_MS = 60_000;
+let retryAt = 0;
 
 // Cached per warm lambda instance — the mmdb file (a few MB) is fetched and
 // parsed at most once per instance rather than on every request.
-function loadReader() {
+function loadReader(now = Date.now()) {
+    if (!readerPromise && now < retryAt) return Promise.resolve(null);
     if (!readerPromise) {
         readerPromise = (async () => {
             try {
@@ -35,7 +40,8 @@ function loadReader() {
                 // lookup since this feature shipped returned null with zero
                 // error signal anywhere.
                 console.error("[_geoip] loadReader failed — ASN/hosting-provider lookups will return null until this is fixed:", err?.message || err);
-                readerPromise = null; // let a later invocation retry (e.g. blob not uploaded yet)
+                readerPromise = null; // let a later invocation retry (e.g. blob not uploaded yet)…
+                retryAt = Date.now() + RETRY_MS; // …but not before a minute has passed
                 return null;
             }
         })();
