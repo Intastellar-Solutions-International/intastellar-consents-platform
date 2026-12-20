@@ -35,10 +35,16 @@ test("NON_CONVERSION_AUTO_EVENTS is not shipped inside the client-side EMBED_SCR
     );
 });
 
-test("NON_CONVERSION_AUTO_EVENTS is declared in real server-side module scope", () => {
-    assert.match(beforeEmbedScript, /const NON_CONVERSION_AUTO_EVENTS\s*=\s*new Set\(/);
+// The constant was later replaced by classifyTier() (api/_conversions.js):
+// the gate now pushes only tier lead / sale / checkout events. These check
+// that shape, and that no stale reference to the old constant is left behind
+// (it would throw a ReferenceError on every ad-attributed conversion again).
+test("no server-side code still refers to the removed NON_CONVERSION_AUTO_EVENTS", () => {
+    assert.doesNotMatch(beforeEmbedScript + afterEmbedScript, /NON_CONVERSION_AUTO_EVENTS\.(has|add)\(/);
 });
 
-test("the push-queueing gate's usage of NON_CONVERSION_AUTO_EVENTS resolves against that declaration", () => {
-    assert.match(afterEmbedScript, /NON_CONVERSION_AUTO_EVENTS\.has\(/);
+test("the push-queueing gate decides by classifyTier: lead, sale or checkout only", () => {
+    assert.match(afterEmbedScript, /const tier = classifyTier\(String\(eventName\), defKind\);/);
+    assert.match(afterEmbedScript, /isConversionWorthy = tier === "lead" \|\| tier === "sale" \|\| tier === "checkout";/);
+    assert.match(beforeEmbedScript, /import \{[^}]*classifyTier[^}]*\} from "\.\/_conversions\.js";/);
 });

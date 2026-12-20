@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 import { getPool } from "./_db.js";
 import { NOT_FIRST_VISIT, ensureScanColumns } from "./_scan-schema.js";
 /**
@@ -34,12 +35,10 @@ const CONCURRENCY    = parseInt(process.env.SCAN_CONCURRENCY    || "10", 10);
 export default async function handler(req, res) {
     // Vercel sends "Authorization: Bearer <CRON_SECRET>" for scheduled invocations.
     // Manual test calls must include the same header.
-    const secret = process.env.CRON_SECRET;
-    if (!secret) {
-        console.warn("[cron-scan-domains] CRON_SECRET is not set — endpoint is unprotected");
-    } else if (req.headers.authorization !== `Bearer ${secret}`) {
+    if (!isCronCall(req)) {
         return res.status(401).json({ error: "Unauthorized" });
     }
+    const secret = process.env.CRON_SECRET; // passed on to the scan tasks below
 
     if (req.method !== "GET" && req.method !== "POST") {
         return res.status(405).json({ error: "Method not allowed" });

@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 import { getPool } from "./_db.js";
 /**
  * GET /api/cron-enrich-discoveries
@@ -107,8 +108,7 @@ function buildIABMap(gvl) {
 }
 
 export default async function handler(req, res) {
-    const secret = process.env.CRON_SECRET;
-    if (secret && req.headers.authorization !== `Bearer ${secret}`) {
+    if (!isCronCall(req)) {
         return res.status(401).json({ error: "Unauthorized" });
     }
     if (req.method !== "GET") {

@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 import { SCAN_TYPE, ensureScanColumns } from "./_scan-schema.js";
 import { getPool } from "./_db.js";
 import { anonymizeExpiredRequests } from "./_dsr.js";
@@ -12,7 +13,7 @@ import { checkCustomDomains } from "./_dsr-domains.js";
  * personal details from data subject requests closed over 3 years ago.
  */
 export default async function handler(req, res) {
-    if (req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
+    if (!isCronCall(req)) {
         return res.status(401).json({ error: "Unauthorized" });
     }
 

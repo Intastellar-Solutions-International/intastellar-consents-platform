@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 /**
  * Cron: 05:00 daily (see vercel.json).
  *
@@ -11,6 +12,7 @@
 import { getPool } from "./_db.js";
 import { delPrivate } from "./_blob-stores.js";
 export default async function handler(req, res) {
+    if (!isCronCall(req)) return res.status(401).json({ error: "Unauthorized" });
     const db = getPool();
 
     // ── 1. Reap abandoned recordings ──────────────────────────────────────────

@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 /**
  * Cron: /api/cron-shield-alerts (hourly, vercel.json)
  *
@@ -90,6 +91,7 @@ function spikeEmail(site, s) {
 }
 
 export default async function handler(req, res) {
+    if (!isCronCall(req)) return res.status(401).json({ error: "Unauthorized" });
     if (req.method !== "GET" && req.method !== "POST") return res.status(405).end();
     const db = getPool();
     await ensureShieldTables(db);

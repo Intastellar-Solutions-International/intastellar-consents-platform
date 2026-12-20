@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 import { sendMobilePush } from "./_mobile-push.js";
 import { emailLayout, emailEsc, emailP, INTASTELLAR_LOGO_ATTACHMENT } from "./_email-layout.js";
 import { getPool } from "./_db.js";
@@ -135,6 +136,7 @@ export function isBreached(metric, operator, value, threshold) {
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 export default async function handler(req, res) {
+    if (!isCronCall(req)) return res.status(401).json({ error: "Unauthorized" });
     if (req.method !== "GET" && req.method !== "POST") return res.status(405).end();
 
     const db = getPool();

@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 import { put } from "@vercel/blob";
 import zlib from "zlib";
 import tarStream from "tar-stream";
@@ -43,10 +44,7 @@ function extractMmdb(tarBuf) {
 }
 
 export default async function handler(req, res) {
-    const secret = process.env.CRON_SECRET;
-    if (!secret) {
-        console.warn("[cron-refresh-geoip-db] CRON_SECRET is not set — endpoint is unprotected");
-    } else if (req.headers.authorization !== `Bearer ${secret}`) {
+    if (!isCronCall(req)) {
         return res.status(401).json({ error: "Unauthorized" });
     }
 

@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 /**
  * POST /api/scan-domain-task
  *
@@ -82,8 +83,7 @@ async function recordDiscoveries(db, scannedSite, cookies) {
 }
 
 export default async function handler(req, res) {
-    const secret = process.env.CRON_SECRET;
-    if (secret && req.headers.authorization !== `Bearer ${secret}`) {
+    if (!isCronCall(req)) {
         return res.status(401).json({ error: "Unauthorized" });
     }
 

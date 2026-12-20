@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 import { getPool } from "./_db.js";
 /**
  * GET /api/cron-ab-test-lifecycle  (invoked by Vercel Cron, daily at 06:00 UTC)
@@ -28,7 +29,7 @@ async function ensureTables(db) {
 }
 
 export default async function handler(req, res) {
-    if (req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
+    if (!isCronCall(req)) {
         return res.status(401).json({ error: "Unauthorized" });
     }
 

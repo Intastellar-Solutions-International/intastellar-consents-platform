@@ -1,3 +1,4 @@
+import { isCronCall } from "./_cron-auth.js";
 import { getPool } from "./_db.js";
 import { calculateFigures, ensureStatsTables, saveSnapshot } from "./_platform-stats.js";
 
@@ -8,7 +9,7 @@ import { calculateFigures, ensureStatsTables, saveSnapshot } from "./_platform-s
  * that only happens when an admin publishes from the Platform page.
  */
 export default async function handler(req, res) {
-    if (req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
+    if (!isCronCall(req)) {
         return res.status(401).json({ error: "Unauthorized" });
     }
 
