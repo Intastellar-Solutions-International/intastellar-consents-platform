@@ -2253,6 +2253,13 @@ const sv = {
     "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} annonsbesök saknar kampanjnamn: besökarna godkände inte statistikcookies, eller så saknar annonserna kampanjtagg.",
     "{n} conversions": "{n} konverteringar",
     "{n} visits": "{n} besök",
+    "Card {n}": "Kort {n}",
+    "Chart tab {n}": "Diagramflik {n}",
+    "Choose the cards on the Overview. The first 4 you pick become the chart tabs.": "Välj korten på Översikt. De första 4 du väljer blir diagrammets flikar.",
+    "Results": "Resultat",
+    "Visitors & consent": "Besökare & samtycke",
+    "chart tab": "diagramflik",
+    "{n} of {total} cards": "{n} av {total} kort",
 };
 
 export default sv;

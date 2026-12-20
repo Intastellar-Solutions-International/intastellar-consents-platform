@@ -2253,6 +2253,13 @@ const it = {
     "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} visite da annunci non hanno un nome di campagna: i visitatori non hanno accettato i cookie statistici, oppure gli annunci non hanno un tag di campagna.",
     "{n} conversions": "{n} conversioni",
     "{n} visits": "{n} visite",
+    "Card {n}": "Scheda {n}",
+    "Chart tab {n}": "Scheda del grafico {n}",
+    "Choose the cards on the Overview. The first 4 you pick become the chart tabs.": "Scegli le schede della Panoramica. Le prime 4 che scegli diventano le schede del grafico.",
+    "Results": "Risultati",
+    "Visitors & consent": "Visitatori e consenso",
+    "chart tab": "scheda del grafico",
+    "{n} of {total} cards": "{n} di {total} schede",
 };
 
 export default it;

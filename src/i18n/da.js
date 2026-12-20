@@ -2253,6 +2253,13 @@ const da = {
     "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} annoncebesøg har intet kampagnenavn: de besøgende accepterede ikke statistikcookies, eller annoncerne har intet kampagnetag.",
     "{n} conversions": "{n} konverteringer",
     "{n} visits": "{n} besøg",
+    "Card {n}": "Kort {n}",
+    "Chart tab {n}": "Diagramfane {n}",
+    "Choose the cards on the Overview. The first 4 you pick become the chart tabs.": "Vælg kortene på Oversigt. De første 4, du vælger, bliver diagrammets faner.",
+    "Results": "Resultater",
+    "Visitors & consent": "Besøgende & samtykke",
+    "chart tab": "diagramfane",
+    "{n} of {total} cards": "{n} af {total} kort",
 };
 
 export default da;

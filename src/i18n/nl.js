@@ -2253,6 +2253,13 @@ const nl = {
     "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} advertentiebezoeken hebben geen campagnenaam: de bezoekers accepteerden geen statistiekcookies, of de advertenties hebben geen campagnetag.",
     "{n} conversions": "{n} conversies",
     "{n} visits": "{n} bezoeken",
+    "Card {n}": "Kaart {n}",
+    "Chart tab {n}": "Grafiektab {n}",
+    "Choose the cards on the Overview. The first 4 you pick become the chart tabs.": "Kies de kaarten op het Overzicht. De eerste 4 die je kiest, worden de grafiektabs.",
+    "Results": "Resultaten",
+    "Visitors & consent": "Bezoekers & toestemming",
+    "chart tab": "grafiektab",
+    "{n} of {total} cards": "{n} van {total} kaarten",
 };
 
 export default nl;

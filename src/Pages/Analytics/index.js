@@ -1,4 +1,4 @@
-const { useState, useEffect, useMemo, useCallback } = React;
+const { useState, useEffect, useMemo, useCallback, useRef } = React;
 const Link = window.ReactRouterDOM.Link;
 import {
     analyticsAudiencePath, analyticsAcquisitionPath, analyticsSettingsPath, analyticsLivePath,
@@ -375,40 +375,83 @@ const ALL_CARD_DEFS = [
     { id: "conversionRate",  label: "Conversion rate",  desc: "Sessions with at least one conversion" },
 ];
 
-function CustomizePanel({ currentCards, defaultCards, onSave, onClose, revenue }) {
+const CARD_GROUPS = [
+    { key: "visitors", label: () => t("Visitors & consent"), ids: ["users", "sessions", "bounce", "events", "countries", "consent"] },
+    { key: "results", label: () => t("Results"), ids: ["conversions", "conversionRate", "leads", "revenue"] },
+];
+const HERO_CARDS = 4;
+
+export function CustomizePanel({ currentCards, defaultCards, onSave, onClose, revenue }) {
     const [draft, setDraft] = useState(currentCards || defaultCards);
+    const panelRef = useRef(null);
+    const defs = Object.fromEntries(ALL_CARD_DEFS.filter(c => revenue || c.id !== "revenue").map(c => [c.id, c]));
+    const shown = draft.filter(id => defs[id]);
 
     const toggle = (id) => setDraft(d =>
         d.includes(id) ? d.filter(x => x !== id) : [...d, id]
     );
 
+    useEffect(() => {
+        panelRef.current?.focus();
+        const onKey = (e) => { if (e.key === "Escape") onClose(); };
+        document.addEventListener("keydown", onKey);
+        return () => document.removeEventListener("keydown", onKey);
+    }, [onClose]);
+
     return (
         <div className="sa-customize-backdrop" onClick={onClose}>
-            <div className="sa-customize-panel" onClick={e => e.stopPropagation()}>
+            <div className="sa-customize-panel" role="dialog" aria-modal="true" aria-labelledby="sa-customize-title"
+                tabIndex={-1} ref={panelRef} onClick={e => e.stopPropagation()}>
                 <div className="sa-customize-panel__head">
-                    <span className="sa-customize-panel__title">{t("Customize cards")}</span>
-                    <button className="sa-customize-panel__close" onClick={onClose} aria-label={t("Close")}>✕</button>
+                    <div>
+                        <h2 id="sa-customize-title" className="sa-customize-panel__title">{t("Customize cards")}</h2>
+                        <p className="sa-customize-panel__sub">{t("Choose the cards on the Overview. The first 4 you pick become the chart tabs.")}</p>
+                    </div>
+                    <button type="button" className="sa-customize-panel__close" onClick={onClose} aria-label={t("Close")}>✕</button>
                 </div>
-                <p className="sa-customize-panel__sub">{t("Choose which KPI cards appear on the dashboard.")}</p>
-                <div className="sa-customize-panel__list">
-                    {ALL_CARD_DEFS.filter(c => revenue || c.id !== "revenue").map(c => (
-                        <label key={c.id} className={"sa-customize-panel__item" + (draft.includes(c.id) ? " sa-customize-panel__item--on" : "")}>
-                            <input
-                                type="checkbox"
-                                className="sa-customize-panel__check"
-                                checked={draft.includes(c.id)}
-                                onChange={() => toggle(c.id)}
-                            />
-                            <span className="sa-customize-panel__item-label">{t(c.label)}</span>
-                            <span className="sa-customize-panel__item-desc">{t(c.desc)}</span>
-                        </label>
-                    ))}
+                <div className="sa-customize-panel__body">
+                    {CARD_GROUPS.map(g => {
+                        const ids = g.ids.filter(id => defs[id]);
+                        if (!ids.length) return null;
+                        return (
+                            <fieldset key={g.key} className="sa-customize-panel__group">
+                                <legend className="sa-customize-panel__group-label">{g.label()}</legend>
+                                <div className="sa-customize-panel__grid">
+                                    {ids.map(id => {
+                                        const c = defs[id];
+                                        const pos = shown.indexOf(id);
+                                        const on = pos >= 0;
+                                        return (
+                                            <label key={id} className={"sa-customize-panel__item" + (on ? " is-on" : "")}>
+                                                <input type="checkbox" className="sa-customize-panel__check" checked={on} onChange={() => toggle(id)} />
+                                                <span className="sa-customize-panel__box" aria-hidden="true" />
+                                                <span className="sa-customize-panel__text">
+                                                    <span className="sa-customize-panel__item-label">{t(c.label)}</span>
+                                                    <span className="sa-customize-panel__item-desc">{t(c.desc)}</span>
+                                                </span>
+                                                {on && (
+                                                    <span className={"sa-customize-panel__pos" + (pos < HERO_CARDS ? " is-hero" : "")}
+                                                        title={pos < HERO_CARDS ? t("Chart tab {n}", { n: pos + 1 }) : t("Card {n}", { n: pos + 1 })}>
+                                                        {pos + 1}
+                                                    </span>
+                                                )}
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+                            </fieldset>
+                        );
+                    })}
                 </div>
                 <div className="sa-customize-panel__actions">
-                    <button className="sa-customize-panel__reset" onClick={() => { onSave(null); onClose(); }}>
+                    <span className="sa-customize-panel__count">
+                        {t("{n} of {total} cards", { n: shown.length, total: Object.keys(defs).length })}
+                        <span className="sa-customize-panel__legend"><span className="sa-customize-panel__pos is-hero">1</span>{t("chart tab")}</span>
+                    </span>
+                    <button type="button" className="sa-customize-panel__reset" onClick={() => { onSave(null); onClose(); }}>
                         {t("Reset to default")}
                     </button>
-                    <button className="sa-customize-panel__apply" onClick={() => { onSave(draft); onClose(); }}>
+                    <button type="button" className="sa-customize-panel__apply" disabled={!shown.length} onClick={() => { onSave(shown); onClose(); }}>
                         {t("Apply")}
                     </button>
                 </div>
@@ -1099,7 +1142,7 @@ export default function SiteAnalytics() {
                             {showCustomize && (
                                 <CustomizePanel
                                     currentCards={customCards}
-                                    defaultCards={["users", "events", "sessions", "consent", "countries"]}
+                                    defaultCards={kpiOrder}
                                     onSave={saveCustomCards}
                                     onClose={() => setShowCustomize(false)}
                                     revenue={!!showsRevenue(siteConfig)}

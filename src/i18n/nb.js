@@ -2253,6 +2253,13 @@ const nb = {
     "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} annonsebesøk mangler kampanjenavn: de besøkende godtok ikke statistikkinformasjonskapsler, eller annonsene mangler kampanjetagg.",
     "{n} conversions": "{n} konverteringer",
     "{n} visits": "{n} besøk",
+    "Card {n}": "Kort {n}",
+    "Chart tab {n}": "Diagramfane {n}",
+    "Choose the cards on the Overview. The first 4 you pick become the chart tabs.": "Velg kortene på Oversikt. De første 4 du velger, blir diagrammets faner.",
+    "Results": "Resultater",
+    "Visitors & consent": "Besøkende & samtykke",
+    "chart tab": "diagramfane",
+    "{n} of {total} cards": "{n} av {total} kort",
 };
 
 export default nb;

@@ -2253,6 +2253,13 @@ const pl = {
     "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} wizyt z reklam nie ma nazwy kampanii: odwiedzający nie zaakceptowali statystycznych plików cookie albo reklamy nie mają tagu kampanii.",
     "{n} conversions": "{n} konwersji",
     "{n} visits": "{n} wizyt",
+    "Card {n}": "Karta {n}",
+    "Chart tab {n}": "Karta wykresu {n}",
+    "Choose the cards on the Overview. The first 4 you pick become the chart tabs.": "Wybierz karty w Przeglądzie. Pierwsze 4 wybrane staną się kartami wykresu.",
+    "Results": "Wyniki",
+    "Visitors & consent": "Odwiedzający i zgody",
+    "chart tab": "karta wykresu",
+    "{n} of {total} cards": "{n} z {total} kart",
 };
 
 export default pl;
