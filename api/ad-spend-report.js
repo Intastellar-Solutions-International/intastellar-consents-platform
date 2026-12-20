@@ -24,6 +24,7 @@
 import { getEcbRates, fx, FALLBACK_RATES } from "./_fx.js";
 import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
+import { landingsVsClicks, syncHealth } from "./_ad-compare.js";
 let _migrationsRun = false;
 async function ensureColumns(db) {
     if (_migrationsRun) return;
@@ -381,6 +382,37 @@ async function _handler(req, res, orgId) {
         cac: totalQualityLeads > 0 ? r.amount / totalQualityLeads : null,
     }));
 
+    // One domain: sync health per connected ad account, and how many paid
+    // clicks arrived as visits (landings with the platform's click or tag).
+    let sync = null, adLandings = null;
+    if (!isCombined) {
+        const toExcl = new Date(Date.parse(`${toDate}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+        const [syncRes, landRes] = await Promise.all([
+            db.query(
+                `SELECT c.platform, c.last_sync_at, c.last_sync_status, c.last_sync_error,
+                        (SELECT MAX(d.date) FROM ad_daily_data d
+                          WHERE d.organisation_id = c.organisation_id AND LOWER(d.domain) = LOWER(c.domain) AND d.platform = c.platform) AS last_day
+                   FROM ad_platform_connections c
+                  WHERE c.organisation_id = $1 AND LOWER(c.domain) = LOWER($2) AND c.account_id IS NOT NULL
+                    AND c.platform NOT IN ('google_analytics', 'google_search_console')
+                  ORDER BY c.platform`,
+                [orgId, domain],
+            ).catch(() => ({ rows: [] })),
+            db.query(
+                `SELECT e.ad_platform, COUNT(*) AS landings, MIN(e.received_at) AS since
+                   FROM analytics_events e
+                   JOIN analytics_sites s ON s.id = e.site_id
+                  WHERE s.organisation_id = $1 AND LOWER(s.domain) = LOWER($2) AND s.active = true
+                    AND e.received_at >= $3 AND e.received_at < $4 AND e.ad_platform IS NOT NULL
+                    AND e.is_embedded = false AND NOT (e.is_hosting_ip IS TRUE AND e.consent_level <> 'full')
+                  GROUP BY 1`,
+                [orgId, domain, fromDate, toExcl],
+            ).catch(() => ({ rows: [] })),
+        ]);
+        sync = syncHealth(syncRes.rows, toDate);
+        adLandings = landingsVsClicks(landRes.rows, daily);
+    }
+
     return res.status(200).json({
         scope: isCombined ? "combined" : domain,
         noConnections: false,
@@ -391,6 +423,8 @@ async function _handler(req, res, orgId) {
         platforms,
         byDomain,
         daily,
+        sync,
+        adLandings,
         conversions: { totalQualityLeads, source: conversionsSource },
         blendedCac,
     });

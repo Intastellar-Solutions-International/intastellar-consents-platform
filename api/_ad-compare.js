@@ -14,6 +14,8 @@
 export const PLATFORMS = ["google_ads", "meta_ads", "microsoft_ads"];
 export const WINDOWS = { visit: 0, "7d": 7, "28d": 28 };
 
+/** Fewer ad landings than this: no ad-cookie rate. */
+export const MIN_LANDINGS = 20;
 /** Fewer of your conversions than this: no verdict. */
 export const MIN_CONVERSIONS = 6;
 /** Platform ÷ yours up to this ratio still "holds up". */
@@ -40,15 +42,29 @@ export function verdict(claimed, ours, { min = MIN_CONVERSIONS } = {}) {
  *   conversions  the platform's click-through conversions (incl. its modelling)
  *   viewThrough  its view-through conversions
  *   matched      conversions your analytics sent back and the platform accepted
- * → { claimed, matched, declined, viewThrough }: declined = the click-through
- *   conversions the platform counts beyond what you sent back — mostly
- *   visitors who declined ad cookies, which it models (Consent Mode).
+ *   acceptShare  share of this platform's ad visitors who accepted ad cookies (or null)
+ * → { claimed, matched, declined, untracked, viewThrough }:
+ *   declined   the conversions of visitors who declined ad cookies, which the
+ *              platform models: estimated as matched × (1 − a) / a — the same
+ *              conversion rate on the visitors you can't see. null without a.
+ *   untracked  the rest of the click-through count: conversions your analytics
+ *              doesn't track (another site, another conversion action) — or,
+ *              without a, declined ones too.
  */
-export function splitClaim({ conversions, viewThrough, matched }) {
+export function splitClaim({ conversions, viewThrough, matched, acceptShare = null }) {
     const conv = Math.max(0, num(conversions));
     const vt = Math.max(0, num(viewThrough));
     const m = Math.min(Math.max(0, num(matched)), conv);
-    return { claimed: round1(conv + vt), matched: m, declined: round1(conv - m), viewThrough: round1(vt) };
+    const unmatched = conv - m;
+    const a = acceptShare == null ? null : Math.min(1, Math.max(0, Number(acceptShare)));
+    const declined = a == null || a === 0 ? null : Math.min(unmatched, (m * (1 - a)) / a);
+    return {
+        claimed: round1(conv + vt),
+        matched: m,
+        declined: declined == null ? null : round1(declined),
+        untracked: round1(unmatched - (declined || 0)),
+        viewThrough: round1(vt),
+    };
 }
 
 /** Is a conversion inside the window after its click? deltaSec: conversion − click; sameVisit: same session. */
@@ -105,7 +121,7 @@ export function weeklyRatios(platformDaily, oursByDay, from, to) {
             if (sums[b]) sums[b].ours += num(v);
         }
         sums.forEach((s, i) => {
-            weeks[i].platforms[p] = { claimed: round1(s.claimed), ours: s.ours, ratio: s.ours > 0 ? round1(s.claimed / s.ours) : null };
+            weeks[i].platforms[p] = { claimed: round1(s.claimed), ours: s.ours, ratio: s.ours > 0 && s.claimed > 0 ? round1(s.claimed / s.ours) : null };
         });
     }
     return weeks;
@@ -134,9 +150,11 @@ export function compareAds({ platformRows, conversions, consent = {}, window = "
         const conv = camps.reduce((s, c) => s + num(c.conversions), 0);
         const vt = camps.reduce((s, c) => s + num(c.viewThrough), 0);
         const ours = by((c) => c.platform === p);
-        const matched = by((c) => c.platform === p && c.pushStatus === "sent");
-        const split = splitClaim({ conversions: conv, viewThrough: vt, matched });
+        const sent = by((c) => c.platform === p && c.pushStatus === "sent");
         const cons = consent[p];
+        const acceptShare = cons && num(cons.landings) >= MIN_LANDINGS ? num(cons.accepted) / num(cons.landings) : null;
+        const split = splitClaim({ conversions: conv, viewThrough: vt, matched: sent, acceptShare });
+        const v = verdict(split.claimed, ours);
         platforms.push({
             platform: p,
             supported: row.supported !== false,
@@ -144,11 +162,16 @@ export function compareAds({ platformRows, conversions, consent = {}, window = "
             spend,
             ...split,
             ours,
+            sent,
+            // Conversions went back, yet the platform counts none: its
+            // conversion action probably isn't counted (Google: not primary)
+            sentButNone: split.claimed === 0 && sent >= 3,
             unmatchedCampaign: by((c) => c.platform === p && !c.campaignId),
-            ...verdict(split.claimed, ours),
+            verdict: v.verdict,
+            ratio: split.claimed > 0 ? v.ratio : null,
             cpaPlatform: costPer(spend, split.claimed),
             cpaOurs: costPer(spend, ours),
-            adConsent: cons && num(cons.landings) > 0 ? { share: num(cons.accepted) / num(cons.landings), landings: num(cons.landings) } : null,
+            adConsent: acceptShare != null ? { share: acceptShare, landings: num(cons.landings) } : null,
         });
         for (const c of camps) {
             const claimed = round1(num(c.conversions) + num(c.viewThrough));
@@ -156,9 +179,11 @@ export function compareAds({ platformRows, conversions, consent = {}, window = "
             if (!num(c.spend) && !claimed && !o) continue;
             campaigns.push({
                 platform: p, id: String(c.id), name: c.name, spend: num(c.spend),
+                clicks: num(c.clicks), impressions: num(c.impressions),
                 claimed, viewThrough: round1(num(c.viewThrough)), ours: o,
                 cpaPlatform: costPer(c.spend, claimed), cpaOurs: costPer(c.spend, o),
-                ...verdict(claimed, o),
+                verdict: verdict(claimed, o).verdict,
+                ratio: claimed > 0 && o > 0 ? claimed / o : null,
             });
         }
     }
@@ -198,9 +223,12 @@ export function compareAds({ platformRows, conversions, consent = {}, window = "
             claimed,
             matched: sum("matched"),
             declined: round1(sum("declined")),
+            untracked: round1(sum("untracked")),
+            // Every platform with a gap has its ad-cookie rate: declined is an estimate, not unknown
+            splitKnown: platforms.every((p) => p.declined != null || num(p.claimed) - num(p.viewThrough) - num(p.matched) <= 0),
             viewThrough: round1(sum("viewThrough")),
             ours,
-            ratio: ours > 0 ? claimed / ours : null,
+            ratio: ours >= MIN_CONVERSIONS && claimed > 0 ? claimed / ours : null,
             cpaPlatform: costPer(spend, claimed),
             cpaOurs: costPer(spend, ours),
             adConsent: landings > 0 ? { share: accepted / landings, landings } : null,
@@ -210,4 +238,44 @@ export function compareAds({ platformRows, conversions, consent = {}, window = "
         campaigns,
         sentBack,
     };
+}
+
+/**
+ * Paid clicks that arrived: landings from each ad platform (every landing
+ * page view with the platform's click or campaign tag, declined visitors
+ * included) against the platform's clicks on the same days — counted only
+ * from the first day landings were recorded, so a partly measured period
+ * isn't compared with all of its clicks.
+ *   landRows   [{ ad_platform, landings, since }]
+ *   dailyRows  [{ date, byPlatform: { platform: { clicks } } }]
+ * → { platform: { landings, clicks, share, since } }
+ */
+export function landingsVsClicks(landRows, dailyRows) {
+    const out = {};
+    for (const r of landRows || []) {
+        const since = new Date(r.since).toISOString().slice(0, 10);
+        const clicks = (dailyRows || [])
+            .filter((d) => d.date >= since)
+            .reduce((s, d) => s + num(d.byPlatform?.[r.ad_platform]?.clicks), 0);
+        const landings = num(r.landings);
+        out[r.ad_platform] = { landings, clicks, share: clicks > 0 ? Math.min(1, landings / clicks) : null, since };
+    }
+    return out;
+}
+
+/** Sync health per connected platform: stale when the latest day with data is over 2 days before `to` (or today). */
+export function syncHealth(rows, to, today = new Date().toISOString().slice(0, 10)) {
+    const end = to < today ? to : today;
+    const staleBefore = new Date(Date.parse(`${end}T00:00:00Z`) - 2 * 86400000).toISOString().slice(0, 10);
+    return (rows || []).map((r) => {
+        const lastDay = r.last_day ? new Date(r.last_day).toISOString().slice(0, 10) : null;
+        return {
+            platform: r.platform,
+            lastSyncAt: r.last_sync_at ? new Date(r.last_sync_at).toISOString() : null,
+            status: r.last_sync_status || null,
+            error: r.last_sync_error ? String(r.last_sync_error).slice(0, 200) : null,
+            lastDay,
+            stale: !lastDay || lastDay < staleBefore,
+        };
+    });
 }
