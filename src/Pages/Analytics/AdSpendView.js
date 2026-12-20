@@ -4,7 +4,7 @@ import { t } from "../../i18n/index.js";
 import { formatCurrency } from "./_shared.js";
 import { appLocale } from "../../Functions/format.js";
 import { fmtInt, fmtShare } from "./GoogleCompare.js";
-import { PlatformLabel, platformName, platformTone } from "./AdPlatformMark.js";
+import { PlatformLabel, platformName, platformTone, Hint, HINTS } from "./AdPlatformMark.js";
 import "./AdPlatforms.css";
 
 /*
@@ -115,7 +115,7 @@ function Tiles({ data, prevData, compare, total, currency }) {
     return (
         <div className="gc-tiles">
             <div className="gc-tile">
-                <div className="gc-tile__label">{t("Clicks → your visits")}</div>
+                <div className="gc-tile__label">{t("Clicks → your visits")}<Hint text={HINTS.visits()} /></div>
                 <div className="gc-tile__google"><span className="gc-tile__value">{fmtInt(clicks)}</span><span className="gc-tile__note">{t("clicks")}</span></div>
                 <div className="gc-tile__ours">
                     {landClicks > 0
@@ -133,7 +133,7 @@ function Tiles({ data, prevData, compare, total, currency }) {
                 </div>
             </div>
             <div className="gc-tile">
-                <div className="gc-tile__label">{t("Your cost per conversion")}</div>
+                <div className="gc-tile__label">{t("Your cost per conversion")}<Hint text={HINTS.yours()} /></div>
                 <div className="gc-tile__google"><span className="gc-tile__value gc-ours-num">{money(ours > 0 ? total / ours : null, currency)}</span></div>
                 <div className="gc-tile__note">{compare ? t("{n} conversions from ad clicks", { n: fmtInt(ours) }) : t("Loading…")}</div>
             </div>
@@ -261,7 +261,7 @@ function Campaigns({ compare, prevCampaigns, currency, onVerdicts }) {
                             <th scope="col" className="sa-table__num">{t("Spend")}</th>
                             <th scope="col" className="sa-table__num">{t("Clicks")}</th>
                             <th scope="col" className="sa-table__num">{t("Per click")}</th>
-                            <th scope="col" className="sa-table__num">{t("Your conv.")}</th>
+                            <th scope="col" className="sa-table__num">{t("Your conv.")}<Hint text={HINTS.yours()} /></th>
                             <th scope="col" className="sa-table__num">{t("Per conversion")}</th>
                             <th scope="col">{t("Platform's claim")}</th>
                         </tr></thead>

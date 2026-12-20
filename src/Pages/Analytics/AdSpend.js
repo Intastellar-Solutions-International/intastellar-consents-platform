@@ -21,8 +21,12 @@ import { appLocale } from "../../Functions/format.js";
 import { t } from "../../i18n/index.js";
 import { PageTabs } from "./GoogleCompare.js";
 import { PanelSkeleton } from "./components/Skeleton.js";
-import { AD_VIEWS, AdCompareView, WindowSwitch, useAdCompare } from "./AdPlatforms.js";
+import { AD_VIEWS, AdCompareView, useAdCompare } from "./AdPlatforms.js";
 import { SpendView } from "./AdSpendView.js";
+import { PlatformFilter, filterSpend } from "./AdPlatformMark.js";
+
+const ORDER = ["google_ads", "meta_ads", "microsoft_ads", "linkedin_ads", "openai_ads"];
+const PLATFORM_ORDER = (p) => (ORDER.indexOf(p) + 1) || 99;
 
 // Duplicated per-file, same convention as AdConnectionManager.js/MarketingReconciliationPanel.js
 // (no shared platform-constants module exists in this codebase).
@@ -363,10 +367,16 @@ export default function AdSpend() {
         const q = qs.toString();
         history.push(`${location.pathname}${q ? `?${q}` : ""}`);
     };
-    const [attrWindow, setAttrWindow] = useState(() => {
-        try { return localStorage.getItem("ia_ad_window") || "7d"; } catch { return "7d"; }
-    });
-    const changeWindow = (w) => { try { localStorage.setItem("ia_ad_window", w); } catch {} setAttrWindow(w); };
+    // Platform filter (one domain): ?platforms= lists the shown ones; absent = all
+    const platformsParam = params.get("platforms") || "";
+    const setShownPlatforms = (list, all) => {
+        const qs = new URLSearchParams(location.search);
+        if (!list.length || list.length === all.length) qs.delete("platforms"); else qs.set("platforms", list.join(","));
+        const q = qs.toString();
+        history.replace(`${location.pathname}${q ? `?${q}` : ""}`);
+    };
+    // Ours are counted within 7 days of an ad click, the platforms' own way
+    const attrWindow = "7d";
 
     const [getLastDays, setLastDays] = useState(30);
     const [fromDate, setFromDate] = useState(() => {
@@ -396,7 +406,25 @@ export default function AdSpend() {
         useCampaignReport(null, fromIso, toIso, displayCurrency, tick);
     // One domain: every tab uses the comparison (Spend for conversions per
     // campaign); Spend also compares each campaign's spend with the previous period.
-    const adCompare = useAdCompare(domainLabel, fromIso, toIso, attrWindow, displayCurrency, tick);
+    // Every platform connected to this domain, whatever the filter
+    const allPlatforms = useMemo(() => {
+        if (!domainLabel) return [];
+        const set = new Set([
+            ...(data?.sync || []).map((s) => s.platform),
+            ...(data?.platforms || []).map((p) => p.platform),
+        ]);
+        return [...set].sort((a, b) => PLATFORM_ORDER(a) - PLATFORM_ORDER(b));
+    }, [domainLabel, data]);
+    const shownPlatforms = useMemo(() => {
+        const wanted = platformsParam.split(",").filter((p) => allPlatforms.includes(p));
+        return wanted.length ? wanted : allPlatforms;
+    }, [platformsParam, allPlatforms]);
+    const filtering = domainLabel && shownPlatforms.length < allPlatforms.length;
+    const togglePlatform = (p) => {
+        const next = shownPlatforms.includes(p) ? shownPlatforms.filter((x) => x !== p) : allPlatforms.filter((x) => x === p || shownPlatforms.includes(x));
+        if (next.length) setShownPlatforms(next, allPlatforms);
+    };
+    const adCompare = useAdCompare(domainLabel, fromIso, toIso, attrWindow, displayCurrency, tick, filtering ? shownPlatforms.join(",") : "");
     const { data: prevCampaigns } = useCampaignReport(view === "spend" ? domainLabel : null, prevRange.fromIso, prevRange.toIso, displayCurrency, tick);
 
     // Every amount is in displayCurrency (the API converts), so totals and
@@ -461,8 +489,9 @@ export default function AdSpend() {
                 toolbar={data && !data.noConnections ? (
                     <div className="ap-toolbar">
                         {domainLabel && <PageTabs tabs={AD_VIEWS} active={view} onSelect={openView} label={t("Ad platform views")} />}
-                        {domainLabel && view !== "spend" && <WindowSwitch value={attrWindow} onChange={changeWindow} />}
-                        <label className="ap-currency">{t("Show amounts in")}
+                        {domainLabel && <PlatformFilter platforms={allPlatforms} shown={shownPlatforms} onToggle={togglePlatform} />}
+                        <label className="ap-currency" title={t("Show amounts in")}>
+                            <span className="ap-sr">{t("Show amounts in")}</span>
                             <select value={displayCurrency} onChange={(e) => changeCurrency(e.target.value)}>
                                 {DISPLAY_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                             </select>
@@ -501,8 +530,8 @@ export default function AdSpend() {
 
                     {showData && view === "spend" && domainLabel && (
                         <SpendView
-                            data={data}
-                            prevData={prevData}
+                            data={filtering ? filterSpend(data, shownPlatforms) : data}
+                            prevData={filtering ? filterSpend(prevData, shownPlatforms) : prevData}
                             compare={adCompare.data?.connected ? adCompare.data : null}
                             prevCampaigns={prevCampaigns}
                             currency={displayCurrency}

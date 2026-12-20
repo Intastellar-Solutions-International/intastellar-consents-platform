@@ -2099,7 +2099,6 @@ const sv = {
     "Cost per conversion by campaign: the platform's figure across, yours up. Campaigns on the line cost what the platform says.": "Kostnad per konvertering per kampanj: plattformens siffra vågrätt, din lodrätt. Kampanjer på linjen kostar vad plattformen säger.",
     "Cost per conversion, as the platform reports it": "Kostnad per konvertering enligt plattformen",
     "Couldn't load the ad platform comparison.": "Det gick inte att läsa in jämförelsen med annonsplattformarna.",
-    "Count yours within": "Räkna dina inom",
     "Counted the platforms' way: within 7 days of an ad click.": "Räknat som plattformarna: inom 7 dagar efter ett annonsklick.",
     "Counted the platforms' way: within 7 days of an ad click. Same visit only, you'd see {visit}; the other {later} came back later.": "Räknat som plattformarna: inom 7 dagar efter ett annonsklick. Bara inom samma besök skulle du se {visit}; de andra {later} kom tillbaka senare.",
     "Counted within 28 days of an ad click.": "Räknat inom 28 dagar efter ett annonsklick.",
@@ -2230,6 +2229,17 @@ const sv = {
     "No spend synced yet": "Inga kostnader synkroniserade ännu",
     "Reconnect →": "Anslut igen →",
     "Sign-in has expired.": "Inloggningen har gått ut.",
+    "At least one platform stays shown": "Minst en plattform visas alltid",
+    "Hide {platform}": "Dölj {platform}",
+    "Platforms": "Plattformar",
+    "Show {platform}": "Visa {platform}",
+    "What does this mean?": "Vad betyder det?",
+    "Yours: conversions Intastellar Analytics recorded on this website from visitors who came through this platform's ads, within 7 days of the ad click. Intastellar Analytics can only link a conversion to an ad click when the visitor allowed ad cookies, so the real number can be higher.": "Dina: konverteringar som Intastellar Analytics registrerade på den här webbplatsen från besökare som kom via plattformens annonser, inom 7 dagar efter annonsklicket. Intastellar Analytics kan bara koppla en konvertering till ett annonsklick när besökaren tillät annonscookies, så det verkliga antalet kan vara högre.",
+    "Claimed: the conversions the ad platform (for example Google Ads) reports in its own account, counted its own way. That can include a longer time window, people who only saw an ad, and the platform's own estimates.": "Uppgivet: de konverteringar som annonsplattformen (till exempel Google Ads) rapporterar i sitt eget konto, räknade på sitt eget sätt. Det kan inkludera ett längre tidsfönster, personer som bara såg en annons och plattformens egna uppskattningar.",
+    "How the platform's claim breaks down. Matched: Intastellar Analytics recorded these too. Declined: an estimate for visitors who said no to ad cookies and so can't be linked to a click, based on how many visitors accept them. Not tracked: the rest, which Intastellar Analytics never saw, such as purchases made on another website. View-through: counted by the platform after someone only saw an ad, without clicking.": "Så fördelar sig plattformens siffra. Matchade: Intastellar Analytics registrerade även dessa. Nekade: en uppskattning för besökare som sa nej till annonscookies och därför inte kan kopplas till ett klick, baserad på hur många besökare som godkänner dem. Ej spårade: resten, som Intastellar Analytics aldrig såg, till exempel köp på en annan webbplats. View-through: räknat av plattformen efter att någon bara såg en annons, utan att klicka.",
+    "Platform: ad spend divided by the conversions the platform claims. Yours: ad spend divided by the conversions Intastellar Analytics recorded from the platform's ad clicks.": "Plattform: annonskostnad delad med de konverteringar plattformen uppger. Dina: annonskostnad delad med de konverteringar Intastellar Analytics registrerade från plattformens annonsklick.",
+    "Claimed ÷ yours compares the platform's count with Intastellar Analytics'. 2× means the platform reports twice as many conversions as Intastellar Analytics recorded from its ad clicks. Up to 1.6× counts as holding up.": "Uppgivet ÷ dina jämför plattformens siffra med Intastellar Analytics. 2× betyder att plattformen rapporterar dubbelt så många konverteringar som Intastellar Analytics registrerade från dess annonsklick. Upp till 1,6× räknas som att det håller.",
+    "Your visits: ad clicks that turned into a page view recorded by Intastellar Analytics on this website. Clicks where the page never finished loading, or where the tracking script was blocked, don't show up.": "Dina besök: annonsklick som blev en sidvisning registrerad av Intastellar Analytics på den här webbplatsen. Klick där sidan aldrig laddades klart, eller där spårningsskriptet blockerades, syns inte.",
 };
 
 export default sv;

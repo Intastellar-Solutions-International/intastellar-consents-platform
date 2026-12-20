@@ -196,6 +196,31 @@ test("ad compare: a platform counting none of what was sent back is flagged", ()
     assert.equal(r.totals.splitKnown, true);
 });
 
+test("ad compare: the platform filter leaves the others out of every total", async () => {
+    const db = {
+        async query(sql) {
+            if (/FROM ad_platform_connections/.test(sql)) return { rows: [{ platform: "google_ads", account_id: "1", access_token: "t" }, { platform: "meta_ads", account_id: "2", access_token: "t" }] };
+            if (/FROM analytics_sites/.test(sql)) return { rows: [{ id: "s1" }] };
+            if (/FROM analytics_custom_events/.test(sql)) return { rows: [{ id: 2, received_at: "2026-12-05T09:00:00Z", session_id: "b", consent_adv: true, fbclid: "F1" }] };
+            if (/AS id, MIN\(received_at\)/.test(sql)) return { rows: /fbclid/.test(sql) ? [{ id: "F1", at: "2026-12-04T09:00:00Z", session_id: "z" }] : [] };
+            return { rows: [] };
+        },
+    };
+    let metaFetched = false;
+    const out = await adCompareReport(db, { organisationId: 7 }, { domain: "acme.test", from: "2026-12-01", to: "2026-12-14", platforms: "google_ads,bogus;drop" }, {
+        fetchers: {
+            google_ads: async () => [{ id: "g", name: "S", spend: 100, conversions: 3, currency: "EUR" }],
+            meta_ads: async () => { metaFetched = true; return [{ id: "m", name: "W", spend: 80, conversions: 5, currency: "EUR" }]; },
+        },
+        daily: {}, clickCampaigns: async () => ({}),
+    });
+    assert.equal(metaFetched, false);
+    assert.deepEqual(out.body.platforms.map((p) => p.platform), ["google_ads"]);
+    assert.equal(out.body.totals.spend, 100);
+    assert.equal(out.body.totals.ours, 0, "the Meta conversion is left out");
+    assert.deepEqual(out.body.platformsConnected, ["google_ads", "meta_ads"]);
+});
+
 test("ad compare: no ad platform connected", async () => {
     const db = { query: async () => ({ rows: [] }) };
     const out = await adCompareReport(db, { organisationId: 7 }, { domain: "acme.test" });

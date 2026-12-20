@@ -2099,7 +2099,6 @@ const nl = {
     "Cost per conversion by campaign: the platform's figure across, yours up. Campaigns on the line cost what the platform says.": "Kosten per conversie per campagne: het cijfer van het platform horizontaal, het jouwe verticaal. Campagnes op de lijn kosten wat het platform zegt.",
     "Cost per conversion, as the platform reports it": "Kosten per conversie volgens het platform",
     "Couldn't load the ad platform comparison.": "Kan de vergelijking met de advertentieplatforms niet laden.",
-    "Count yours within": "Tel de jouwe binnen",
     "Counted the platforms' way: within 7 days of an ad click.": "Geteld zoals de platforms: binnen 7 dagen na een advertentieklik.",
     "Counted the platforms' way: within 7 days of an ad click. Same visit only, you'd see {visit}; the other {later} came back later.": "Geteld zoals de platforms: binnen 7 dagen na een advertentieklik. Alleen hetzelfde bezoek zou {visit} geven; de andere {later} kwamen later terug.",
     "Counted within 28 days of an ad click.": "Geteld binnen 28 dagen na een advertentieklik.",
@@ -2230,6 +2229,17 @@ const nl = {
     "No spend synced yet": "Nog geen uitgaven gesynchroniseerd",
     "Reconnect →": "Opnieuw koppelen →",
     "Sign-in has expired.": "De aanmelding is verlopen.",
+    "At least one platform stays shown": "Er blijft minstens één platform zichtbaar",
+    "Hide {platform}": "{platform} verbergen",
+    "Platforms": "Platforms",
+    "Show {platform}": "{platform} tonen",
+    "What does this mean?": "Wat betekent dit?",
+    "Yours: conversions Intastellar Analytics recorded on this website from visitors who came through this platform's ads, within 7 days of the ad click. Intastellar Analytics can only link a conversion to an ad click when the visitor allowed ad cookies, so the real number can be higher.": "De jouwe: conversies die Intastellar Analytics op deze website vastlegde van bezoekers die via de advertenties van dit platform kwamen, binnen 7 dagen na de advertentieklik. Intastellar Analytics kan een conversie alleen aan een advertentieklik koppelen als de bezoeker advertentiecookies toestond, dus het echte aantal kan hoger zijn.",
+    "Claimed: the conversions the ad platform (for example Google Ads) reports in its own account, counted its own way. That can include a longer time window, people who only saw an ad, and the platform's own estimates.": "Geclaimd: de conversies die het advertentieplatform (bijvoorbeeld Google Ads) in zijn eigen account meldt, op zijn eigen manier geteld. Dat kan een langer tijdvenster omvatten, mensen die een advertentie alleen zagen, en eigen schattingen van het platform.",
+    "How the platform's claim breaks down. Matched: Intastellar Analytics recorded these too. Declined: an estimate for visitors who said no to ad cookies and so can't be linked to a click, based on how many visitors accept them. Not tracked: the rest, which Intastellar Analytics never saw, such as purchases made on another website. View-through: counted by the platform after someone only saw an ad, without clicking.": "Zo is de claim van het platform opgebouwd. Gematcht: deze legde Intastellar Analytics ook vast. Geweigerd: een schatting voor bezoekers die advertentiecookies weigerden en daardoor niet aan een klik te koppelen zijn, op basis van hoeveel bezoekers ze accepteren. Niet gemeten: de rest, die Intastellar Analytics nooit zag, zoals aankopen op een andere website. View-through: door het platform geteld nadat iemand een advertentie alleen zag, zonder te klikken.",
+    "Platform: ad spend divided by the conversions the platform claims. Yours: ad spend divided by the conversions Intastellar Analytics recorded from the platform's ad clicks.": "Platform: advertentie-uitgaven gedeeld door de conversies die het platform claimt. De jouwe: advertentie-uitgaven gedeeld door de conversies die Intastellar Analytics uit de advertentieklikken van het platform vastlegde.",
+    "Claimed ÷ yours compares the platform's count with Intastellar Analytics'. 2× means the platform reports twice as many conversions as Intastellar Analytics recorded from its ad clicks. Up to 1.6× counts as holding up.": "Geclaimd ÷ de jouwe vergelijkt de telling van het platform met die van Intastellar Analytics. 2× betekent dat het platform twee keer zoveel conversies meldt als Intastellar Analytics uit zijn advertentieklikken vastlegde. Tot 1,6× geldt als kloppend.",
+    "Your visits: ad clicks that turned into a page view recorded by Intastellar Analytics on this website. Clicks where the page never finished loading, or where the tracking script was blocked, don't show up.": "Je bezoeken: advertentieklikken die een paginaweergave werden, vastgelegd door Intastellar Analytics op deze website. Klikken waarbij de pagina nooit helemaal laadde, of het trackingscript werd geblokkeerd, verschijnen niet.",
 };
 
 export default nl;

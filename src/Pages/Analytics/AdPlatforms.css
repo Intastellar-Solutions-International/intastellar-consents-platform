@@ -2,10 +2,8 @@
    GoogleCompare.css: the platform's numbers indigo (--c-data-2), yours green. */
 
 .ap-stack { display: flex; flex-direction: column; gap: var(--space-5); }
-.ap-toolbar { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; min-width: 0; }
+.ap-toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; min-width: 0; }
 
-.ap-window { display: flex; align-items: center; gap: var(--space-2); }
-.ap-window__label { font-size: 13px; color: var(--color-text-muted); white-space: nowrap; }
 .ap-seg { display: inline-flex; background: var(--color-bg-sunken); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 2px; }
 .ap-seg button {
     font: inherit; font-size: 14px; color: var(--color-text-secondary); background: none; border: 0;
@@ -122,3 +120,26 @@
 @media (max-width: 1100px) {
     .ap-camp, .ap-sent, .ap-spend-hero { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Platform filter: logo toggles; off = faded and grey */
+.ap-pfilter button { display: inline-flex; align-items: center; justify-content: center; min-width: 0; padding-inline: 8px; }
+.ap-pfilter button[aria-pressed="false"] .ap-plabel__logo { filter: grayscale(1); opacity: 0.4; }
+.ap-pfilter button:disabled { cursor: default; }
+.ap-pfilter button[aria-pressed="true"] { background: var(--color-bg-raised); box-shadow: none; }
+.ap-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Term hints (AdPlatformMark.js Hint) */
+.ap-hint { position: relative; display: inline-flex; vertical-align: middle; margin-left: 4px; }
+.ap-hint__btn { all: unset; cursor: help; font-size: 13px; line-height: 1; color: var(--color-text-muted); padding: 2px; border-radius: 50%; }
+.ap-hint__btn:hover, .ap-hint.is-open .ap-hint__btn { color: var(--color-text-primary); }
+.ap-hint__btn:focus-visible { outline: 2px solid var(--color-accent-strong); outline-offset: 1px; }
+.ap-hint__tip {
+    display: none; position: absolute; z-index: 30; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+    width: max-content; max-width: 300px; padding: var(--space-2) var(--space-3);
+    background: var(--color-bg-raised); border: 1px solid var(--color-border); border-radius: var(--radius-md);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+    font-size: 13px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; text-transform: none; letter-spacing: normal;
+    color: var(--color-text-primary);
+}
+.ap-hint:hover .ap-hint__tip, .ap-hint:focus-within .ap-hint__tip, .ap-hint.is-open .ap-hint__tip { display: block; }
+.sa-table__num .ap-hint__tip { left: auto; right: -8px; transform: none; }

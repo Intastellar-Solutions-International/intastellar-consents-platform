@@ -2099,7 +2099,6 @@ const pl = {
     "Cost per conversion by campaign: the platform's figure across, yours up. Campaigns on the line cost what the platform says.": "Koszt konwersji według kampanii: wartość platformy w poziomie, Twoja w pionie. Kampanie na linii kosztują tyle, ile podaje platforma.",
     "Cost per conversion, as the platform reports it": "Koszt konwersji według platformy",
     "Couldn't load the ad platform comparison.": "Nie udało się wczytać porównania z platformami reklamowymi.",
-    "Count yours within": "Licz Twoje w ciągu",
     "Counted the platforms' way: within 7 days of an ad click.": "Liczone jak platformy: w ciągu 7 dni od kliknięcia reklamy.",
     "Counted the platforms' way: within 7 days of an ad click. Same visit only, you'd see {visit}; the other {later} came back later.": "Liczone jak platformy: w ciągu 7 dni od kliknięcia reklamy. Tylko w tej samej wizycie byłoby {visit}; pozostałe {later} wróciły później.",
     "Counted within 28 days of an ad click.": "Liczone w ciągu 28 dni od kliknięcia reklamy.",
@@ -2230,6 +2229,17 @@ const pl = {
     "No spend synced yet": "Nie zsynchronizowano jeszcze wydatków",
     "Reconnect →": "Połącz ponownie →",
     "Sign-in has expired.": "Logowanie wygasło.",
+    "At least one platform stays shown": "Co najmniej jedna platforma pozostaje widoczna",
+    "Hide {platform}": "Ukryj {platform}",
+    "Platforms": "Platformy",
+    "Show {platform}": "Pokaż {platform}",
+    "What does this mean?": "Co to oznacza?",
+    "Yours: conversions Intastellar Analytics recorded on this website from visitors who came through this platform's ads, within 7 days of the ad click. Intastellar Analytics can only link a conversion to an ad click when the visitor allowed ad cookies, so the real number can be higher.": "Twoje: konwersje, które Intastellar Analytics zarejestrowało w tej witrynie od odwiedzających z reklam tej platformy, w ciągu 7 dni od kliknięcia reklamy. Intastellar Analytics może powiązać konwersję z kliknięciem reklamy tylko wtedy, gdy odwiedzający zgodził się na reklamowe pliki cookie, więc rzeczywista liczba może być wyższa.",
+    "Claimed: the conversions the ad platform (for example Google Ads) reports in its own account, counted its own way. That can include a longer time window, people who only saw an ad, and the platform's own estimates.": "Deklarowane: konwersje, które platforma reklamowa (na przykład Google Ads) podaje na swoim koncie, liczone na swój sposób. Mogą obejmować dłuższe okno czasowe, osoby, które tylko zobaczyły reklamę, oraz własne szacunki platformy.",
+    "How the platform's claim breaks down. Matched: Intastellar Analytics recorded these too. Declined: an estimate for visitors who said no to ad cookies and so can't be linked to a click, based on how many visitors accept them. Not tracked: the rest, which Intastellar Analytics never saw, such as purchases made on another website. View-through: counted by the platform after someone only saw an ad, without clicking.": "Jak rozkłada się liczba podana przez platformę. Dopasowane: Intastellar Analytics też je zarejestrowało. Odrzucone: szacunek dla odwiedzających, którzy nie zgodzili się na reklamowe pliki cookie i dlatego nie można ich powiązać z kliknięciem, oparty na tym, ilu odwiedzających się zgadza. Nieśledzone: reszta, której Intastellar Analytics nigdy nie widziało, np. zakupy w innej witrynie. View-through: liczone przez platformę po tym, jak ktoś tylko zobaczył reklamę, bez kliknięcia.",
+    "Platform: ad spend divided by the conversions the platform claims. Yours: ad spend divided by the conversions Intastellar Analytics recorded from the platform's ad clicks.": "Platforma: wydatki na reklamy podzielone przez konwersje deklarowane przez platformę. Twoje: wydatki na reklamy podzielone przez konwersje, które Intastellar Analytics zarejestrowało z kliknięć reklam platformy.",
+    "Claimed ÷ yours compares the platform's count with Intastellar Analytics'. 2× means the platform reports twice as many conversions as Intastellar Analytics recorded from its ad clicks. Up to 1.6× counts as holding up.": "Deklarowane ÷ Twoje porównuje liczbę platformy z liczbą Intastellar Analytics. 2× oznacza, że platforma podaje dwa razy więcej konwersji, niż Intastellar Analytics zarejestrowało z jej kliknięć reklam. Do 1,6× uznaje się, że się zgadza.",
+    "Your visits: ad clicks that turned into a page view recorded by Intastellar Analytics on this website. Clicks where the page never finished loading, or where the tracking script was blocked, don't show up.": "Twoje wizyty: kliknięcia reklam, które stały się odsłoną strony zarejestrowaną przez Intastellar Analytics w tej witrynie. Kliknięcia, przy których strona nie załadowała się do końca lub skrypt śledzący został zablokowany, się nie pojawiają.",
 };
 
 export default pl;

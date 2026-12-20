@@ -6,7 +6,7 @@ import { authHeaders, formatCurrency } from "./_shared.js";
 import { appLocale } from "../../Functions/format.js";
 import { StackBar, fmtInt, fmtShare } from "./GoogleCompare.js";
 import "./AdPlatforms.css";
-import { PlatformLabel, platformName, platformTone } from "./AdPlatformMark.js";
+import { PlatformLabel, platformName, platformTone, Hint, HINTS } from "./AdPlatformMark.js";
 
 /*
  * Ad platforms: what they claim vs. what you tracked
@@ -23,24 +23,21 @@ export const AD_VIEWS = [
     { key: "sent",      label: t("Conversions sent back") },
     { key: "spend",     label: t("Spend") },
 ];
-export const AD_WINDOWS = [
-    { key: "visit", label: t("Same visit") },
-    { key: "7d",    label: t("7 days") },
-    { key: "28d",   label: t("28 days") },
-];
 const EMPTY = { color: "var(--color-text-muted)", fontSize: "13px" };
 
 const fmtRatio = (r) => (r == null || !Number.isFinite(r) ? "—" : `${r.toLocaleString(appLocale(), { maximumFractionDigits: 1, minimumFractionDigits: 1 })}×`);
 const fmtNum = (v) => (v == null ? "—" : Number(v).toLocaleString(appLocale(), { maximumFractionDigits: 1 }));
 const money = (v, cur) => (v == null ? "—" : formatCurrency(v, cur));
 
-export function useAdCompare(domain, fromIso, toIso, window, currency, tick = 0) {
+export function useAdCompare(domain, fromIso, toIso, window, currency, tick = 0, platforms = "") {
     const [state, setState] = useState({ loading: false, data: null, error: null });
     useEffect(() => {
         if (!domain) { setState({ loading: false, data: null, error: null }); return undefined; }
         let cancelled = false;
         setState((s) => ({ ...s, loading: true, error: null }));
-        const qs = new URLSearchParams({ domain, from: fromIso, to: toIso, window, displayCurrency: currency }).toString();
+        const q = { domain, from: fromIso, to: toIso, window, displayCurrency: currency };
+        if (platforms) q.platforms = platforms;
+        const qs = new URLSearchParams(q).toString();
         fetch(`${ScannerHost}/api/analytics-ad-compare?${qs}`, { headers: authHeaders() })
             .then((r) => r.json().then((body) => ({ ok: r.ok, body })))
             .then(({ ok, body }) => {
@@ -50,22 +47,8 @@ export function useAdCompare(domain, fromIso, toIso, window, currency, tick = 0)
             })
             .catch(() => { if (!cancelled) setState({ loading: false, data: null, error: t("Couldn't load the ad platform comparison.") }); });
         return () => { cancelled = true; };
-    }, [domain, fromIso, toIso, window, currency, tick]);
+    }, [domain, fromIso, toIso, window, currency, tick, platforms]);
     return state;
-}
-
-/** "Count yours within: Same visit · 7 days · 28 days", for the header toolbar. */
-export function WindowSwitch({ value, onChange }) {
-    return (
-        <div className="ap-window">
-            <span id="ap-window-l" className="ap-window__label">{t("Count yours within")}</span>
-            <div className="ap-seg" role="group" aria-labelledby="ap-window-l">
-                {AD_WINDOWS.map((w) => (
-                    <button key={w.key} type="button" aria-pressed={value === w.key} onClick={() => onChange(w.key)}>{w.label}</button>
-                ))}
-            </div>
-        </div>
-    );
 }
 
 const VERDICT = {
@@ -110,7 +93,7 @@ function ClaimHero({ d }) {
                     <h2 id="ap-claim-h" className="gc-hero__kicker">{t("Platforms claim")}</h2>
                     <div className="ap-hero__line">
                         <span className="gc-hero__big">{fmtInt(totals.claimed)}</span>
-                        <span className="ap-hero__ours">{t("conversions")} · <span className="gc-ours-num">{t("{n} yours", { n: fmtInt(totals.ours) })}</span></span>
+                        <span className="ap-hero__ours">{t("conversions")} · <span className="gc-ours-num">{t("{n} yours", { n: fmtInt(totals.ours) })}</span><Hint text={HINTS.yours()} /></span>
                     </div>
                     <p className="gc-hero__text">{windowText}</p>
                 </div>
@@ -139,7 +122,7 @@ function Tiles({ d }) {
                 <div className="gc-tile__note">{(() => { const n = platforms.filter((p) => p.supported).length; return n === 1 ? t("1 platform") : t("{n} platforms", { n: fmtInt(n) }); })()} · {d.campaigns.length === 1 ? t("1 campaign") : t("{n} campaigns", { n: fmtInt(d.campaigns.length) })}</div>
             </div>
             <div className="gc-tile">
-                <div className="gc-tile__label">{t("Cost per conversion")}</div>
+                <div className="gc-tile__label">{t("Cost per conversion")}<Hint text={HINTS.cost()} /></div>
                 <div className="gc-tile__google"><span className="gc-tile__value">{money(totals.cpaPlatform, currency)}</span><span className="gc-tile__note">{t("platforms")}</span></div>
                 <div className="gc-tile__ours">{t("{amount} yours", { amount: money(totals.cpaOurs, currency) })} <span className="gc-tile__muted">{t("· what a tracked conversion cost")}</span></div>
             </div>
@@ -226,7 +209,7 @@ function CampaignRows({ campaigns, currency, limit }) {
             <thead><tr>
                 <th scope="col">{t("Campaign")}</th>
                 <th scope="col" className="sa-table__num">{t("Spend")}</th>
-                <th scope="col" className="sa-table__num">{t("Cost per conv. platform → yours")}</th>
+                <th scope="col" className="sa-table__num">{t("Cost per conv. platform → yours")}<Hint text={HINTS.cost()} /></th>
                 <th scope="col">{t("Verdict")}</th>
             </tr></thead>
             <tbody>
@@ -277,10 +260,10 @@ function PlatformTable({ d }) {
                     <thead><tr>
                         <th scope="col">{t("Platform")}</th>
                         <th scope="col" className="sa-table__num">{t("Spend")}</th>
-                        <th scope="col" className="sa-table__num">{t("Claimed")}</th>
-                        <th scope="col" className="sa-table__num">{t("Yours")}</th>
-                        <th scope="col" className="sa-table__num">{t("Overstates by")}</th>
-                        <th scope="col">{t("Matched · declined · not tracked · view-through")}</th>
+                        <th scope="col" className="sa-table__num">{t("Claimed")}<Hint text={HINTS.claimed()} /></th>
+                        <th scope="col" className="sa-table__num">{t("Yours")}<Hint text={HINTS.yours()} /></th>
+                        <th scope="col" className="sa-table__num">{t("Overstates by")}<Hint text={HINTS.ratio()} /></th>
+                        <th scope="col">{t("Matched · declined · not tracked · view-through")}<Hint text={HINTS.split()} /></th>
                         <th scope="col" className="sa-table__num">{t("Ad cookies accepted")}</th>
                         <th scope="col" className="sa-table__num">{t("Cost per conv.")}</th>
                     </tr></thead>
@@ -483,7 +466,7 @@ function SentBackDetails({ d, domain }) {
                 <table className="sa-table">
                     <thead><tr>
                         <th scope="col">{t("Platform")}</th>
-                        <th scope="col" className="sa-table__num">{t("Yours")}</th>
+                        <th scope="col" className="sa-table__num">{t("Yours")}<Hint text={HINTS.yours()} /></th>
                         <th scope="col" className="sa-table__num">{t("Sent and accepted")}</th>
                         <th scope="col" className="sa-table__num">{t("Platform claims")}</th>
                     </tr></thead>
@@ -519,7 +502,7 @@ export function AdCompareView({ d, view, openView, domain }) {
                     <h3 id="ap-ratio-h" className="sa-panel__title">{t("How much each platform overstates, week by week")}</h3>
                     {weeklyShown ? <WeeklyRatios weekly={d.weekly} /> : <p className="gc-note">{t("The platforms didn't send a daily breakdown.")}</p>}
                     <div className="gc-chart__keys">
-                        <span className="gc-note">{t("Claimed ÷ yours, by click week")}</span>
+                        <span className="gc-note">{t("Claimed ÷ yours, by click week")}<Hint text={HINTS.ratio()} /></span>
                         {weeklyShown && [...new Set(d.weekly.flatMap((w) => Object.keys(w.platforms)))].map((p) => <PlatformLabel key={p} platform={p} swatch />)}
                     </div>
                 </section>
