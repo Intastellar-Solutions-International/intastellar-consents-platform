@@ -2244,6 +2244,15 @@ const sv = {
     "{n} counted": "{n} räknade",
     "{n} counted on the page they arrived on, the rest estimated": "{n} räknade på sidan de kom till, resten uppskattat",
     "{n} of them converted on the page they arrived on, so Intastellar Analytics counted them without identifying anyone.": "{n} av dem konverterade på sidan de kom till, så Intastellar Analytics räknade dem utan att identifiera någon.",
+    "1 ad visit has no campaign name: the visitor didn't accept statistics cookies, or the ad has no campaign tag.": "1 annonsbesök saknar kampanjnamn: besökaren godkände inte statistikcookies, eller så saknar annonsen kampanjtagg.",
+    "1 conversion": "1 konvertering",
+    "1 visit": "1 besök",
+    "Ad campaigns right now": "Annonskampanjer just nu",
+    "Ad platforms →": "Annonsplattformar →",
+    "No visitors from ads in the last 30 minutes": "Inga besökare från annonser de senaste 30 minuterna",
+    "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} annonsbesök saknar kampanjnamn: besökarna godkände inte statistikcookies, eller så saknar annonserna kampanjtagg.",
+    "{n} conversions": "{n} konverteringar",
+    "{n} visits": "{n} besök",
 };
 
 export default sv;

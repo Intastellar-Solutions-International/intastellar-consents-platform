@@ -5,6 +5,71 @@ import LiveVisitorDrawer, { countryName } from "./LiveVisitorDrawer.js";
 import { useAnalyticsPageChrome, useSiteConfig, useLiveData, formatCurrency, timeAgo, LiveActivityBars, LiveBotNote } from "./_shared.js";
 import "./Analytics.css";
 import { appLocale } from "../../Functions/format.js";
+import { t } from "../../i18n/index.js";
+import { analyticsPath } from "../../Functions/domainPathSegments.js";
+import { PlatformLabel } from "./AdPlatformMark.js";
+import "./AdPlatforms.css";
+const Link = window.ReactRouterDOM.Link;
+
+/** Ad visits arriving and the conversions from them, in the live window. */
+export function LiveCampaigns({ ad, domain }) {
+    const platforms = ad?.platforms || [];
+    const campaigns = ad?.campaigns || [];
+    const untagged = platforms.reduce((s, p) => s + p.untagged, 0);
+    const n = (v) => v.toLocaleString(appLocale());
+    return (
+        <div className="sa-live sa-liveview__card">
+            <div className="sa-live__body sa-liveview__card-body">
+                <p className="sa-live__section-title">
+                    {t("Ad campaigns right now")}
+                    <Link className="sa-live__conv-total" to={`${analyticsPath(domain)}/ad-spend`}>{t("Ad platforms →")}</Link>
+                </p>
+                {platforms.length === 0 ? (
+                    <p className="sa-live__conv-empty">{t("No visitors from ads in the last 30 minutes")}</p>
+                ) : (
+                    <>
+                        <div className="sa-live__conv-list">
+                            {platforms.map((p) => (
+                                <div key={p.platform} className="sa-live__conv-row">
+                                    <span className="sa-live__conv-label"><PlatformLabel platform={p.platform} /></span>
+                                    <div className="sa-live__conv-right">
+                                        <span className="sa-live__conv-value">{p.visits === 1 ? t("1 visit") : t("{n} visits", { n: n(p.visits) })}</span>
+                                        <span className="sa-live__conv-count">{p.conversions === 1 ? t("1 conversion") : t("{n} conversions", { n: n(p.conversions) })}</span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                        {campaigns.length > 0 && (
+                            <table className="sa-table" style={{ marginTop: "var(--space-3)" }}>
+                                <thead><tr>
+                                    <th scope="col">{t("Campaign")}</th>
+                                    <th scope="col" className="sa-table__num">{t("Visits")}</th>
+                                    <th scope="col" className="sa-table__num">{t("Conversions")}</th>
+                                </tr></thead>
+                                <tbody>
+                                    {campaigns.map((c) => (
+                                        <tr key={`${c.platform}|${c.campaign}`}>
+                                            <td className="sa-table__path" title={c.campaign}><PlatformLabel platform={c.platform}>{c.campaign}</PlatformLabel></td>
+                                            <td className="sa-table__num">{n(c.visits)}</td>
+                                            <td className="sa-table__num">{n(c.conversions)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        )}
+                        {untagged > 0 && (
+                            <p className="sa-live__conv-empty" style={{ marginTop: "var(--space-2)" }}>
+                                {untagged === 1
+                                    ? t("1 ad visit has no campaign name: the visitor didn't accept statistics cookies, or the ad has no campaign tag.")
+                                    : t("{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.", { n: n(untagged) })}
+                            </p>
+                        )}
+                    </>
+                )}
+            </div>
+        </div>
+    );
+}
 
 /**
  * Dedicated Live View page — docs/design-audit-plan.md Phase 4. The
@@ -148,7 +213,10 @@ export default function LiveView() {
                                                 }
                                                 const detail = [
                                                     v.isNew === false ? "Returning" : v.isNew ? "New visitor" : null,
-                                                    v.source?.channel && (v.source.referrer && v.source.channel !== "Direct" ? `${v.source.channel} · ${v.source.referrer}` : v.source.channel),
+                                                    v.source?.clickIds?.length
+                                                        ? [v.source.clickIds[0], v.source.utmCampaign].filter(Boolean).join(" · ")
+                                                        : v.source?.channel && (v.source.referrer && v.source.channel !== "Direct" ? `${v.source.channel} · ${v.source.referrer}` : v.source.channel),
+                                                    !v.source?.clickIds?.length && v.source?.channel === "Paid" && v.source.utmCampaign,
                                                     v.browser,
                                                     `${v.pages} page${v.pages !== 1 ? "s" : ""}`,
                                                 ].filter(Boolean).join(" · ");
@@ -198,6 +266,8 @@ export default function LiveView() {
                                         )}
                                     </div>
                                 </div>
+
+                                <LiveCampaigns ad={data.adCampaigns} domain={domain} />
 
                                 {data.topHosts && data.topHosts.length > 1 && (
                                     <div className="sa-live sa-liveview__card">

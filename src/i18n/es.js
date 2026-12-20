@@ -2244,6 +2244,15 @@ const es = {
     "{n} counted": "{n} contadas",
     "{n} counted on the page they arrived on, the rest estimated": "{n} contadas en la página de llegada, el resto estimado",
     "{n} of them converted on the page they arrived on, so Intastellar Analytics counted them without identifying anyone.": "{n} de ellas se produjeron en la página de llegada, así que Intastellar Analytics las contó sin identificar a nadie.",
+    "1 ad visit has no campaign name: the visitor didn't accept statistics cookies, or the ad has no campaign tag.": "1 visita desde anuncios no tiene nombre de campaña: el visitante no aceptó las cookies estadísticas, o el anuncio no tiene etiqueta de campaña.",
+    "1 conversion": "1 conversión",
+    "1 visit": "1 visita",
+    "Ad campaigns right now": "Campañas publicitarias ahora mismo",
+    "Ad platforms →": "Plataformas publicitarias →",
+    "No visitors from ads in the last 30 minutes": "Ningún visitante desde anuncios en los últimos 30 minutos",
+    "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} visitas desde anuncios no tienen nombre de campaña: los visitantes no aceptaron las cookies estadísticas, o los anuncios no tienen etiqueta de campaña.",
+    "{n} conversions": "{n} conversiones",
+    "{n} visits": "{n} visitas",
 };
 
 export default es;

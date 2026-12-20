@@ -2244,6 +2244,15 @@ const da = {
     "{n} counted": "{n} talt",
     "{n} counted on the page they arrived on, the rest estimated": "{n} talt på den side, de landede på, resten anslået",
     "{n} of them converted on the page they arrived on, so Intastellar Analytics counted them without identifying anyone.": "{n} af dem konverterede på den side, de landede på, så Intastellar Analytics talte dem uden at identificere nogen.",
+    "1 ad visit has no campaign name: the visitor didn't accept statistics cookies, or the ad has no campaign tag.": "1 annoncebesøg har intet kampagnenavn: den besøgende accepterede ikke statistikcookies, eller annoncen har intet kampagnetag.",
+    "1 conversion": "1 konvertering",
+    "1 visit": "1 besøg",
+    "Ad campaigns right now": "Annoncekampagner lige nu",
+    "Ad platforms →": "Annonceplatforme →",
+    "No visitors from ads in the last 30 minutes": "Ingen besøgende fra annoncer de seneste 30 minutter",
+    "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} annoncebesøg har intet kampagnenavn: de besøgende accepterede ikke statistikcookies, eller annoncerne har intet kampagnetag.",
+    "{n} conversions": "{n} konverteringer",
+    "{n} visits": "{n} besøg",
 };
 
 export default da;

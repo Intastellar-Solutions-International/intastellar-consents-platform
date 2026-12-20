@@ -2244,6 +2244,15 @@ const nb = {
     "{n} counted": "{n} telt",
     "{n} counted on the page they arrived on, the rest estimated": "{n} telt på siden de kom til, resten anslått",
     "{n} of them converted on the page they arrived on, so Intastellar Analytics counted them without identifying anyone.": "{n} av dem konverterte på siden de kom til, så Intastellar Analytics telte dem uten å identifisere noen.",
+    "1 ad visit has no campaign name: the visitor didn't accept statistics cookies, or the ad has no campaign tag.": "1 annonsebesøk mangler kampanjenavn: den besøkende godtok ikke statistikkinformasjonskapsler, eller annonsen mangler kampanjetagg.",
+    "1 conversion": "1 konvertering",
+    "1 visit": "1 besøk",
+    "Ad campaigns right now": "Annonsekampanjer akkurat nå",
+    "Ad platforms →": "Annonseplattformer →",
+    "No visitors from ads in the last 30 minutes": "Ingen besøkende fra annonser de siste 30 minuttene",
+    "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} annonsebesøk mangler kampanjenavn: de besøkende godtok ikke statistikkinformasjonskapsler, eller annonsene mangler kampanjetagg.",
+    "{n} conversions": "{n} konverteringer",
+    "{n} visits": "{n} besøk",
 };
 
 export default nb;

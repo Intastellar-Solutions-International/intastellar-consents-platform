@@ -2244,6 +2244,15 @@ const nl = {
     "{n} counted": "{n} geteld",
     "{n} counted on the page they arrived on, the rest estimated": "{n} geteld op de pagina waarop ze binnenkwamen, de rest geschat",
     "{n} of them converted on the page they arrived on, so Intastellar Analytics counted them without identifying anyone.": "{n} daarvan converteerden op de pagina waarop ze binnenkwamen, dus Intastellar Analytics telde ze zonder iemand te identificeren.",
+    "1 ad visit has no campaign name: the visitor didn't accept statistics cookies, or the ad has no campaign tag.": "1 advertentiebezoek heeft geen campagnenaam: de bezoeker accepteerde geen statistiekcookies, of de advertentie heeft geen campagnetag.",
+    "1 conversion": "1 conversie",
+    "1 visit": "1 bezoek",
+    "Ad campaigns right now": "Advertentiecampagnes op dit moment",
+    "Ad platforms →": "Advertentieplatforms →",
+    "No visitors from ads in the last 30 minutes": "Geen bezoekers via advertenties in de afgelopen 30 minuten",
+    "{n} ad visits have no campaign name: the visitors didn't accept statistics cookies, or the ads have no campaign tag.": "{n} advertentiebezoeken hebben geen campagnenaam: de bezoekers accepteerden geen statistiekcookies, of de advertenties hebben geen campagnetag.",
+    "{n} conversions": "{n} conversies",
+    "{n} visits": "{n} bezoeken",
 };
 
 export default nl;
