@@ -1423,7 +1423,9 @@ function adPlat(search){
     if(p.get('gclid')||p.get('gbraid')||p.get('wbraid'))return 'google_ads';
     if(p.get('msclkid'))return 'microsoft_ads';
     var src=(p.get('utm_source')||'').toLowerCase(),med=(p.get('utm_medium')||'').toLowerCase();
-    if(/^(fb|facebook|ig|instagram|meta|an|audience_network)/.test(src)&&/(paid|cpc|ppc|cpm|ads?$|^ad)/.test(med))return 'meta_ads';
+    // Paid by its medium, or by Meta's own placement tag ({{placement}}:
+    // facebook_mobile_feed, instagram_reels, an_classic…), which only ads carry
+    if(/^(fb|facebook|ig|instagram|meta|an|audience_network)/.test(src)&&(/(paid|cpc|ppc|cpm|ads?$|^ad)/.test(med)||/^(facebook|instagram|messenger|an|audience_network|threads)_/.test(med)))return 'meta_ads';
   }catch(e){}
   return undefined;
 }

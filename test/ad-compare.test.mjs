@@ -361,3 +361,32 @@ test("live view: ad visitors are active visitors by the ad their visit started f
         [{ platform: "meta_ads", visits: "2" }, { platform: "google_ads", visits: "-1" }],
     ), [{ platform: "google_ads", campaign: "24162287646", visits: 1 }, { platform: "meta_ads", campaign: null, visits: 2 }]);
 });
+
+test("Meta ads: a placement tag in utm_medium counts as paid, in the tracker and the Live View", async () => {
+    const vm = await import("node:vm");
+    const { EMBED_SCRIPT } = await import("../api/a.js");
+    const { isMetaAd } = await import("../api/analytics-live.js");
+    const pick = (name) => {
+        const i = EMBED_SCRIPT.indexOf("function " + name + "(");
+        for (let k = EMBED_SCRIPT.indexOf("{", i), d = 0; k < EMBED_SCRIPT.length; k++) {
+            if (EMBED_SCRIPT[k] === "{") d++; else if (EMBED_SCRIPT[k] === "}" && --d === 0) return EMBED_SCRIPT.slice(i, k + 1);
+        }
+    };
+    const ctx = vm.createContext({ document: { referrer: "https://m.facebook.com/" }, location: { search: "" }, URL, URLSearchParams, rootDomain: () => "acme.test" });
+    vm.runInContext(pick("fromOwnSite") + pick("adPlat"), ctx);
+    const tracker = (q) => vm.runInContext(`adPlat(${JSON.stringify(q)})`, ctx) ?? null;
+    const cases = [
+        ["?utm_source=fb&utm_medium=paid", "meta_ads"],
+        ["?utm_source=fb&utm_medium=facebook_mobile_feed&fbclid=x", "meta_ads"],
+        ["?utm_source=ig&utm_medium=instagram_reels", "meta_ads"],
+        ["?utm_source=an&utm_medium=an_classic", "meta_ads"],
+        ["?fbclid=x", null],                                 // a shared post
+        ["?utm_source=facebook&utm_medium=social", null],    // organic
+        ["?utm_source=newsletter&utm_medium=facebook_feed", null],
+    ];
+    for (const [q, want] of cases) {
+        assert.equal(tracker(q), want, `tracker ${q}`);
+        const p = new URLSearchParams(q);
+        assert.equal(isMetaAd(p.get("utm_source"), p.get("utm_medium"), p.has("fbclid")) ? "meta_ads" : null, want, `live ${q}`);
+    }
+});

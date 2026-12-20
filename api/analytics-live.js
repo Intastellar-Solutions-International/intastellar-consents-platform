@@ -67,6 +67,18 @@ export function liveCampaigns(visitRows, convRows) {
 }
 
 /**
+ * A Meta ad by its tags: a paid medium, or Meta's placement tag
+ * ({{placement}}: facebook_mobile_feed, instagram_reels…), which only ads
+ * carry. A bare fbclid isn't enough: Facebook adds one to shared posts too.
+ * Same rule as adPlat() in the tracker (api/a.js).
+ */
+export function isMetaAd(source, medium, hasFbclid = false) {
+    const src = String(source || "").toLowerCase(), med = String(medium || "").toLowerCase();
+    const paid = /(paid|cpc|ppc|cpm|ads?$|^ad)/.test(med) || /^(facebook|instagram|messenger|an|audience_network|threads)_/.test(med);
+    return paid && (hasFbclid || /^(fb|facebook|ig|instagram|meta|an|audience_network)/.test(src));
+}
+
+/**
  * The platform an active visitor's session started from: the landing's
  * platform name, else its click ID (a bare fbclid only with paid tags, as
  * Facebook adds one to shared posts too).
@@ -75,7 +87,7 @@ export function entryPlatform(r) {
     if (r.entry_ad_platform) return r.entry_ad_platform;
     if (r.has_gclid) return "google_ads";
     if (r.has_msclkid) return "microsoft_ads";
-    if (r.has_fbclid && /cpc|ppc|paid|cpm|ads?$/i.test(r.entry_utm_medium || "")) return "meta_ads";
+    if (isMetaAd(r.entry_utm_source, r.entry_utm_medium, r.has_fbclid)) return "meta_ads";
     return null;
 }
 
