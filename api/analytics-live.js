@@ -1,6 +1,7 @@
 import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
 import { regionName } from "./_locations.js";
+import { isHeadlineConversionSql } from "./_conversions.js";
 /**
  * GET /api/analytics-live?domain=<domain>
  *
@@ -31,6 +32,39 @@ const ALLOWED_ORIGINS = [
 // a session can in principle span days — cap lookups so a stale tab can't
 // make these queries scan arbitrarily far back.
 const SESSION_LOOKBACK = "24 hours";
+
+/**
+ * Ad campaigns in the live window, from two queries' rows:
+ *   visitRows  landing page views per (ad_platform, campaign): every visitor
+ *              carries the platform name; the campaign tag is only stored for
+ *              visitors who accepted statistics, so the rest is counted per
+ *              platform without a campaign
+ *   convRows   headline conversions per (platform, campaign)
+ * → { platforms: [{ platform, visits, untagged, conversions }],
+ *     campaigns: [{ platform, campaign, visits, conversions }] }
+ */
+export function liveCampaigns(visitRows, convRows) {
+    const plats = new Map();
+    const camps = new Map();
+    const plat = (p) => plats.get(p) || plats.set(p, { platform: p, visits: 0, untagged: 0, conversions: 0 }).get(p);
+    const camp = (p, c) => { const k = `${p}|${c}`; return camps.get(k) || camps.set(k, { platform: p, campaign: c, visits: 0, conversions: 0 }).get(k); };
+    for (const r of visitRows || []) {
+        const n = Number(r.visits) || 0;
+        plat(r.platform).visits += n;
+        if (r.campaign) camp(r.platform, r.campaign).visits += n;
+        else plat(r.platform).untagged += n;
+    }
+    for (const r of convRows || []) {
+        const n = Number(r.conversions) || 0;
+        plat(r.platform).conversions += n;
+        if (r.campaign) camp(r.platform, r.campaign).conversions += n;
+    }
+    const byActivity = (a, b) => b.visits + b.conversions - (a.visits + a.conversions);
+    return {
+        platforms: [...plats.values()].sort(byActivity),
+        campaigns: [...camps.values()].sort(byActivity).slice(0, 10),
+    };
+}
 
 // Auto-collected technical events that would drown out the visitor journey.
 const TECHNICAL_EVENTS = ["network_connection", "page_perf", "page_load", "scroll_depth"];
@@ -244,7 +278,7 @@ async function handler(req, res) {
         }
     }
 
-    const [totalsRes, minutesRes, pagesRes, hostsRes, recentRes, conversionsRes, countriesRes, activeVisitorsRes, regionsRes] = await Promise.all([
+    const [totalsRes, minutesRes, pagesRes, hostsRes, recentRes, conversionsRes, countriesRes, activeVisitorsRes, regionsRes, adVisitsRes, adConvRes] = await Promise.all([
 
         // Totals across both pageviews and custom events
         db.query(`
@@ -445,7 +479,40 @@ async function handler(req, res) {
             [siteId]
         ).catch(() => ({ rows: [] })),
 
-    ]).catch(() => Array(8).fill({ rows: [] }));
+        // Ad visits arriving: landing page views carry the platform name for
+        // every visitor; the campaign tag only with statistics consent.
+        db.query(`
+            SELECT ad_platform AS platform,
+                   CASE WHEN consent_level = 'full' THEN NULLIF(utm_campaign, '') END AS campaign,
+                   COUNT(*) AS visits
+            FROM analytics_events
+            WHERE site_id = $1 AND received_at >= NOW() - INTERVAL '30 minutes'
+              AND is_embedded = false ${botClause} AND ad_platform IS NOT NULL
+            GROUP BY 1, 2`,
+            [siteId]
+        ).catch(() => ({ rows: [] })),
+
+        // Conversions from ad clicks: with consent, the click ID the visitor
+        // arrived with; without, the platform name sent with a conversion in
+        // the page load they arrived on (no identifier either way here).
+        db.query(`
+            SELECT platform, campaign, COUNT(*) AS conversions FROM (
+                SELECT COALESCE(ce.ad_platform,
+                                CASE WHEN ce.gclid   IS NOT NULL THEN 'google_ads'
+                                     WHEN ce.msclkid IS NOT NULL THEN 'microsoft_ads'
+                                     WHEN ce.fbclid  IS NOT NULL THEN 'meta_ads' END) AS platform,
+                       CASE WHEN ce.consent_level = 'full' THEN NULLIF(ce.utm_campaign, '') END AS campaign
+                FROM analytics_custom_events ce
+                LEFT JOIN analytics_event_defs d ON d.site_id = ce.site_id AND d.name = ce.name
+                WHERE ce.site_id = $1 AND ce.received_at >= NOW() - INTERVAL '30 minutes'
+                  AND ce.is_embedded IS NOT TRUE AND ${isHeadlineConversionSql("ce", "d")}
+            ) x
+            WHERE platform IS NOT NULL
+            GROUP BY 1, 2`,
+            [siteId]
+        ).catch(() => ({ rows: [] })),
+
+    ]).catch(() => Array(11).fill({ rows: [] }));
 
     const t = totalsRes.rows[0] || {};
     const totalEvents = parseInt(t.total || 0);
@@ -544,6 +611,7 @@ async function handler(req, res) {
             activeUsers: parseInt(r.active_users || 0),
             events:      parseInt(r.events || 0),
         })),
+        adCampaigns: liveCampaigns(adVisitsRes.rows, adConvRes.rows),
         activeVisitors: activeVisitorsRes.rows.map(r => ({
             sessionId: r.session_id,
             path:      r.pathname,
