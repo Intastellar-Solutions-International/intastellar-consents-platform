@@ -356,6 +356,11 @@ async function ensureTables(db) {
         -- on every page view incl. visitors who declined, so the share of ad
         -- visitors who accept ad cookies can be measured per platform.
         ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS ad_platform VARCHAR(16);
+        -- The same name on a conversion that happened in the page load the
+        -- visitor arrived on (held in memory, never stored on the device), so
+        -- conversions of visitors who declined can be counted per platform
+        -- without any identifier.
+        ALTER TABLE analytics_custom_events ADD COLUMN IF NOT EXISTS ad_platform VARCHAR(16);
         ALTER TABLE analytics_clicks ADD COLUMN IF NOT EXISTS target_text      VARCHAR(80);
         -- Client-generated per-pageload id. The embed sends a full event twice
         -- (once on load, once on exit with duration/scroll_depth filled in) —
@@ -1402,11 +1407,15 @@ try{if(window.intaDimensions)setDim(window.intaDimensions);}catch(e){}
 // only, never the ID itself, so it can go with the landing page view (also of
 // visitors who declined) and measure how many ad visitors accept ad cookies.
 // Read per page view: a later page without the click in its URL has none.
+// The query string this page load arrived with, kept in memory only (never
+// written to the device): a single-page app changes the URL as the visitor
+// moves on, and a conversion later in the same load still came from that ad.
+var _iaLandSearch=location.search;
 // A bare fbclid isn't enough for Meta: Facebook adds one to shared posts too.
-function adPlat(){
+function adPlat(search){
   try{
     if(fromOwnSite())return undefined;
-    var p=new URLSearchParams(location.search);
+    var p=new URLSearchParams(search==null?location.search:search);
     if(p.get('gclid')||p.get('gbraid')||p.get('wbraid'))return 'google_ads';
     if(p.get('msclkid'))return 'microsoft_ads';
     var src=(p.get('utm_source')||'').toLowerCase(),med=(p.get('utm_medium')||'').toLowerCase();
@@ -1665,6 +1674,7 @@ function track(name,opts){
     so:saleOptOut(c)?1:undefined,
     gp:gpcOn()?1:undefined,
     emb:EMB?1:0,
+    ap:adPlat(_iaLandSearch),
     g:full?(_iaGranular==null?undefined:(_iaGranular?1:0)):undefined,
     gc:full?(_iaCid.g||undefined):undefined,
     mc:full?(_iaCid.ms||undefined):undefined,
@@ -2666,8 +2676,8 @@ export default async function handler(req, res) {
              (site_id, organisation_id, session_id, consent_level, consent_stat, consent_func, consent_adv,
               name, value_cents, currency, transaction_id, pathname, page_host, country_code, device_type, source,
               gclid, msclkid, fbclid, utm_campaign, utm_content, utm_source, utm_medium, products, extra_data,
-              browser_family, is_embedded, consent_granular, banner_exp, banner_variant, region, city, pageview_id)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)
+              browser_family, is_embedded, consent_granular, banner_exp, banner_variant, region, city, pageview_id, ad_platform)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
              RETURNING id`,
             [
                 siteId, orgId, isMinimal ? null : (sid ? String(sid).slice(0, 64) : null),
@@ -2687,6 +2697,7 @@ export default async function handler(req, res) {
                 bannerExpId, bannerVariant,
                 region, isMinimal ? null : city,
                 !isMinimal && pageviewId ? String(pageviewId).slice(0, 40) : null,
+                adPlatform,
             ]
         ).catch(() => ({ rows: [] }));
 
