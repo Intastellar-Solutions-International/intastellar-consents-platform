@@ -43,25 +43,33 @@ export function verdict(claimed, ours, { min = MIN_CONVERSIONS } = {}) {
  *   viewThrough  its view-through conversions
  *   matched      conversions your analytics sent back and the platform accepted
  *   acceptShare  share of this platform's ad visitors who accepted ad cookies (or null)
- * → { claimed, matched, declined, untracked, viewThrough }:
+ *   measuredDeclined  conversions of visitors without ad consent that happened
+ *              in the page load they arrived on from this platform's ad: counted,
+ *              with no identifier (the platform name only)
+ * → { claimed, matched, declined, declinedMeasured, untracked, viewThrough }:
  *   declined   the conversions of visitors who declined ad cookies, which the
  *              platform models: estimated as matched × (1 − a) / a — the same
- *              conversion rate on the visitors you can't see. null without a.
+ *              conversion rate on the visitors you can't see — and never less
+ *              than the measured ones. null with neither.
+ *   declinedMeasured  the measured part of declined.
  *   untracked  the rest of the click-through count: conversions your analytics
  *              doesn't track (another site, another conversion action) — or,
  *              without a, declined ones too.
  */
-export function splitClaim({ conversions, viewThrough, matched, acceptShare = null }) {
+export function splitClaim({ conversions, viewThrough, matched, acceptShare = null, measuredDeclined = 0 }) {
     const conv = Math.max(0, num(conversions));
     const vt = Math.max(0, num(viewThrough));
     const m = Math.min(Math.max(0, num(matched)), conv);
     const unmatched = conv - m;
     const a = acceptShare == null ? null : Math.min(1, Math.max(0, Number(acceptShare)));
-    const declined = a == null || a === 0 ? null : Math.min(unmatched, (m * (1 - a)) / a);
+    const measured = Math.min(unmatched, Math.max(0, num(measuredDeclined)));
+    const estimate = a == null || a === 0 ? null : (m * (1 - a)) / a;
+    const declined = estimate == null && !measured ? null : Math.min(unmatched, Math.max(estimate || 0, measured));
     return {
         claimed: round1(conv + vt),
         matched: m,
         declined: declined == null ? null : round1(declined),
+        declinedMeasured: round1(measured),
         untracked: round1(unmatched - (declined || 0)),
         viewThrough: round1(vt),
     };
@@ -153,7 +161,7 @@ export function compareAds({ platformRows, conversions, consent = {}, window = "
         const sent = by((c) => c.platform === p && c.pushStatus === "sent");
         const cons = consent[p];
         const acceptShare = cons && num(cons.landings) >= MIN_LANDINGS ? num(cons.accepted) / num(cons.landings) : null;
-        const split = splitClaim({ conversions: conv, viewThrough: vt, matched: sent, acceptShare });
+        const split = splitClaim({ conversions: conv, viewThrough: vt, matched: sent, acceptShare, measuredDeclined: num(cons?.declinedConversions) });
         const v = verdict(split.claimed, ours);
         platforms.push({
             platform: p,
@@ -223,9 +231,10 @@ export function compareAds({ platformRows, conversions, consent = {}, window = "
             claimed,
             matched: sum("matched"),
             declined: round1(sum("declined")),
+            declinedMeasured: round1(sum("declinedMeasured")),
             untracked: round1(sum("untracked")),
             // Every platform with a gap has its ad-cookie rate: declined is an estimate, not unknown
-            splitKnown: platforms.every((p) => p.declined != null || num(p.claimed) - num(p.viewThrough) - num(p.matched) <= 0),
+            splitKnown: platforms.every((p) => p.adConsent != null || num(p.claimed) - num(p.viewThrough) - num(p.matched) <= 0),
             viewThrough: round1(sum("viewThrough")),
             ours,
             ratio: ours >= MIN_CONVERSIONS && claimed > 0 ? claimed / ours : null,

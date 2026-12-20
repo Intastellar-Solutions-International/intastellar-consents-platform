@@ -129,6 +129,25 @@ export async function adConsentByPlatform(db, siteId, from, toExcl) {
     return Object.fromEntries(rows.map((r) => [r.ad_platform, { landings: Number(r.landings), accepted: Number(r.accepted), since: r.since }]));
 }
 
+/**
+ * Conversions of visitors without ad consent that happened in the page load
+ * they arrived on from an ad: the tracker sends the platform name only (from
+ * the arrival URL, held in memory), no session and no click ID.
+ */
+export async function declinedSamePage(db, siteId, from, toExcl) {
+    const { rows } = await db.query(
+        `SELECT ace.ad_platform, COUNT(*) AS n
+           FROM analytics_custom_events ace
+           LEFT JOIN analytics_event_defs d ON d.site_id = ace.site_id AND d.name = ace.name
+          WHERE ace.site_id = $1 AND ace.received_at >= $2 AND ace.received_at < $3
+            AND ace.ad_platform IS NOT NULL AND ace.consent_adv IS NOT TRUE AND ace.is_embedded IS NOT TRUE
+            AND ${isHeadlineConversionSql("ace", "d")}
+          GROUP BY 1`,
+        [siteId, from, toExcl],
+    ).catch((err) => { if (/column .* does not exist/.test(err.message)) return { rows: [] }; return missingTable(err); });
+    return Object.fromEntries(rows.map((r) => [r.ad_platform, Number(r.n)]));
+}
+
 export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS, daily = DAILY, clickCampaigns = fetchGoogleAdsClickCampaigns } = {}) {
     const domain = String(query.domain || "").trim().toLowerCase();
     if (!domain) return { status: 400, body: { error: "domain is required" } };
@@ -158,7 +177,7 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
     const siteId = sites[0]?.id || null;
 
     const fresh = await Promise.all(picked.map((c) => tryRefreshToken(db, c).catch(() => c)));
-    const [platformRows, dailyRows, ours, consent] = await Promise.all([
+    const [platformRows, dailyRows, ours, consent, declinedConv] = await Promise.all([
         Promise.all(fresh.map(async (conn) => {
             const fetcher = fetchers[conn.platform];
             if (!fetcher) return { platform: conn.platform, supported: false, campaigns: [] };
@@ -174,7 +193,9 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
             : [conn.platform, null])),
         siteId ? oursFromAdClicks(db, siteId, from, toExcl).then((rows) => rows.filter((r) => picked.some((c) => c.platform === r.platform))) : [],
         siteId ? adConsentByPlatform(db, siteId, from, toExcl) : {},
+        siteId ? declinedSamePage(db, siteId, from, toExcl) : {},
     ]);
+    for (const [p, n] of Object.entries(declinedConv)) consent[p] = { ...(consent[p] || { landings: 0, accepted: 0 }), declinedConversions: n };
 
     // Spend in one currency
     const currencies = [...new Set(platformRows.flatMap((r) => r.campaigns.map((c) => c.currency)).filter(Boolean))];
