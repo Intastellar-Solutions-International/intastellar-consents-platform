@@ -1,4 +1,5 @@
 import { getPool } from "./_db.js";
+import { schemaOnce } from "./_schema-once.js";
 /**
  * GET /api/ab-test-active?site=<siteKey>&path=<pathname>
  *
@@ -47,6 +48,8 @@ function matchSpecificity(path, targetPath) {
 }
 
 async function ensureTables(db) {
+    const failed = [];
+    const fail = (err) => { failed.push(err.message); };
     await db.query(`
         CREATE TABLE IF NOT EXISTS ab_tests (
             id               BIGSERIAL    PRIMARY KEY,
@@ -58,10 +61,10 @@ async function ensureTables(db) {
             created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
             updated_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
         )
-    `).catch(() => {});
-    await db.query(`ALTER TABLE ab_tests ADD COLUMN IF NOT EXISTS traffic_split JSONB NOT NULL DEFAULT '{}'`).catch(() => {});
-    await db.query(`ALTER TABLE ab_tests ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ`).catch(() => {});
-    await db.query(`ALTER TABLE ab_tests ADD COLUMN IF NOT EXISTS test_type VARCHAR(16) NOT NULL DEFAULT 'visual'`).catch(() => {});
+    `).catch(fail);
+    await db.query(`ALTER TABLE ab_tests ADD COLUMN IF NOT EXISTS traffic_split JSONB NOT NULL DEFAULT '{}'`).catch(fail);
+    await db.query(`ALTER TABLE ab_tests ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ`).catch(fail);
+    await db.query(`ALTER TABLE ab_tests ADD COLUMN IF NOT EXISTS test_type VARCHAR(16) NOT NULL DEFAULT 'visual'`).catch(fail);
     await db.query(`
         CREATE TABLE IF NOT EXISTS ab_test_variants (
             id               BIGSERIAL    PRIMARY KEY,
@@ -74,8 +77,9 @@ async function ensureTables(db) {
             updated_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
             UNIQUE (test_id, variant_key)
         )
-    `).catch(() => {});
-    await db.query(`ALTER TABLE ab_test_variants ADD COLUMN IF NOT EXISTS redirect_url TEXT`).catch(() => {});
+    `).catch(fail);
+    await db.query(`ALTER TABLE ab_test_variants ADD COLUMN IF NOT EXISTS redirect_url TEXT`).catch(fail);
+    return failed;
 }
 
 export default async function handler(req, res) {
@@ -95,7 +99,8 @@ export default async function handler(req, res) {
     res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
 
     const db = getPool();
-    await ensureTables(db);
+    // Called on visitors' page loads: set up the tables once, not per request (api/_schema-once.js)
+    await schemaOnce(db, "ab-test-active", ensureTables);
 
     try {
         const { rows: siteRows } = await db.query(

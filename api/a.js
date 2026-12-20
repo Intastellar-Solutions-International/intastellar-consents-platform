@@ -1,4 +1,5 @@
 import { getPool } from "./_db.js";
+import { schemaOnce, schemaVersion } from "./_schema-once.js";
 import { lookupNetwork, clientIp } from "./_geoip.js";
 import { verifyBotDNS } from "./_rdns.js";
 import { recordDebugHit, DEBUG_TOKEN_RE } from "./_debug-hits.js";
@@ -205,6 +206,10 @@ function extractPathnameLoose(rawUrl) {
 
 // ── Tables (auto-created / migrated on first use) ────────────────────────────
 async function ensureTables(db) {
+    // Failed batches are reported to schemaOnce, which then retries later
+    // instead of recording this schema version as applied.
+    const failed = [];
+    const fail = (err) => { failed.push(err.message); };
     await db.query(`
         CREATE TABLE IF NOT EXISTS analytics_sites (
             id              VARCHAR(32)  PRIMARY KEY,
@@ -390,14 +395,6 @@ async function ensureTables(db) {
         ALTER TABLE analytics_custom_events ADD COLUMN IF NOT EXISTS utm_content    VARCHAR(512);
         ALTER TABLE analytics_custom_events ADD COLUMN IF NOT EXISTS utm_source     VARCHAR(255);
         ALTER TABLE analytics_custom_events ADD COLUMN IF NOT EXISTS utm_medium     VARCHAR(255);
-        ALTER TABLE analytics_conversion_pushes ADD COLUMN IF NOT EXISTS utm_campaign VARCHAR(512);
-        ALTER TABLE analytics_conversion_pushes ADD COLUMN IF NOT EXISTS utm_content  VARCHAR(512);
-        -- Enhanced-conversions user data for Google Ads (api/_pii-hash.js) — always
-        -- a SHA-256 hex digest, never the plaintext email/phone. Hashed client-side
-        -- by the embed before it reaches this server; hashEmailField/hashPhoneField
-        -- hash it here too if a raw value ever arrives instead.
-        ALTER TABLE analytics_conversion_pushes ADD COLUMN IF NOT EXISTS hashed_email VARCHAR(64);
-        ALTER TABLE analytics_conversion_pushes ADD COLUMN IF NOT EXISTS hashed_phone VARCHAR(64);
         ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS page_interests TEXT[];
         ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS browser_topics JSONB;
         -- ASN / hosting-provider info, derived per-request from a local GeoLite2-ASN
@@ -458,13 +455,13 @@ async function ensureTables(db) {
         -- city dot on the Locations map. Consented page views only, like city.
         ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS lat REAL;
         ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS lon REAL;
-    `).catch(() => {});
+    `).catch(fail);
     await db.query(`
         CREATE INDEX IF NOT EXISTS idx_ae_hosting  ON analytics_events (site_id, is_hosting_ip) WHERE is_hosting_ip;
-    `).catch(() => {});
+    `).catch(fail);
     await db.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS idx_ae_pageview_id ON analytics_events (pageview_id);
-    `).catch(() => {});
+    `).catch(fail);
     // Per-site behavior-analytics configuration (heatmaps default on/cheap,
     // recording defaults off/expensive — see api/analytics-site-config.js).
     await db.query(`
@@ -480,7 +477,7 @@ async function ensureTables(db) {
         ALTER TABLE analytics_sites ADD COLUMN IF NOT EXISTS lead_require_engaged      BOOLEAN  NOT NULL DEFAULT true;
         ALTER TABLE analytics_sites ADD COLUMN IF NOT EXISTS lead_qualifying_pages     TEXT[]   NOT NULL DEFAULT '{}';
         ALTER TABLE analytics_sites ADD COLUMN IF NOT EXISTS lead_qualifying_events    TEXT[]   NOT NULL DEFAULT '{}';
-    `).catch(() => {});
+    `).catch(fail);
     // Ad platform conversion push log — created on first custom event with click IDs.
     // 'pending' rows are picked up by /api/ad-conversion-push and sent to the
     // relevant ad platform. Status then becomes 'sent' or 'failed'.
@@ -504,7 +501,17 @@ async function ensureTables(db) {
         );
         CREATE INDEX IF NOT EXISTS idx_acp_org_status ON analytics_conversion_pushes (organisation_id, status);
         CREATE INDEX IF NOT EXISTS idx_acp_created    ON analytics_conversion_pushes (created_at);
-    `).catch(() => {});
+        -- After the CREATE: in the column batch above, a fresh database had no
+        -- such table yet and the whole batch failed.
+        ALTER TABLE analytics_conversion_pushes ADD COLUMN IF NOT EXISTS utm_campaign VARCHAR(512);
+        ALTER TABLE analytics_conversion_pushes ADD COLUMN IF NOT EXISTS utm_content  VARCHAR(512);
+        -- Enhanced-conversions user data for Google Ads (api/_pii-hash.js) — always
+        -- a SHA-256 hex digest, never the plaintext email/phone. Hashed client-side
+        -- by the embed before it reaches this server; hashEmailField/hashPhoneField
+        -- hash it here too if a raw value ever arrives instead.
+        ALTER TABLE analytics_conversion_pushes ADD COLUMN IF NOT EXISTS hashed_email VARCHAR(64);
+        ALTER TABLE analytics_conversion_pushes ADD COLUMN IF NOT EXISTS hashed_phone VARCHAR(64);
+    `).catch(fail);
     // dataLayer -> intaAnalytics.track() mapping rules. Deliberately only three
     // fixed, typed extraction slots (value/currency/transaction_id) rather than
     // a generic field mapper — a rule can only ever point at *where* those three
@@ -527,8 +534,8 @@ async function ensureTables(db) {
             UNIQUE (site_id, datalayer_event)
         );
         CREATE INDEX IF NOT EXISTS idx_adr_site ON analytics_datalayer_rules (site_id);
-    `).catch(() => {});
-    await db.query(`ALTER TABLE analytics_datalayer_rules ADD COLUMN IF NOT EXISTS items_path VARCHAR(120)`).catch(() => {});
+    `).catch(fail);
+    await db.query(`ALTER TABLE analytics_datalayer_rules ADD COLUMN IF NOT EXISTS items_path VARCHAR(120)`).catch(fail);
     // Page Experiments — ab_tests/ab_test_variants are owned/migrated by
     // api/ab-tests.js; re-declared here defensively (same duplication
     // convention api/ab-test-proxy.js already uses) so the exposure-record
@@ -609,8 +616,12 @@ async function ensureTables(db) {
             UNIQUE (site_id, domain)
         );
         CREATE INDEX IF NOT EXISTS idx_afd_site ON analytics_foreign_domains (site_id);
-    `).catch(() => {});
+    `).catch(fail);
+    return failed;
 }
+
+// FORM_GOALS_DDL is interpolated at run time, so it is part of the version.
+const TRACKER_SCHEMA_VERSION = schemaVersion(ensureTables.toString(), FORM_GOALS_DDL);
 
 // ── The embed script (served as application/javascript on GET) ────────────────
 // Site key is read from the data-site attribute at runtime.
@@ -2497,8 +2508,9 @@ export default async function handler(req, res) {
 
     const db = getPool();
 
-    // Ensure tables exist and schema is up to date
-    await ensureTables(db).catch(() => {});
+    // Ensure tables exist and schema is up to date — once per schema version,
+    // not on every hit (see api/_schema-once.js for why that mattered).
+    await schemaOnce(db, "tracker", ensureTables, { version: TRACKER_SCHEMA_VERSION });
 
     // Validate site ID — reject unknown or inactive sites
     const { rows: sites } = await db.query(
