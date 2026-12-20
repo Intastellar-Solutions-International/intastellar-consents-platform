@@ -1023,6 +1023,31 @@ async function fetchMetaAds(conn, fromDate, toDate) {
     };
 }
 
+// LinkedIn retires each monthly API version after about a year, and requests
+// then fail with "Requested version … is not active" (426). 202611 was active
+// on 2026-12-20 (202601–202611 were; 202512 and older retired). Bump yearly.
+export const LINKEDIN_VERSION = "202611";
+export const linkedInHeaders = (token) => ({ Authorization: `Bearer ${token}`, "LinkedIn-Version": LINKEDIN_VERSION });
+
+// Spend in the account's own currency (costInLocalCurrency), like the other
+// platforms; costInUsd is LinkedIn's conversion and was labelled USD even for
+// DKK accounts. The currency comes from the ad account, once per connection.
+async function linkedInCurrency(conn) {
+    if (conn.account_currency) return conn.account_currency;
+    const r = await fetch(`https://api.linkedin.com/rest/adAccounts/${encodeURIComponent(conn.account_id)}`, {
+        headers: linkedInHeaders(conn.access_token),
+    }).catch(() => null);
+    const currency = r?.ok ? (await r.json().catch(() => ({}))).currency || null : null;
+    if (currency) conn.account_currency = currency;
+    return currency;
+}
+
+function linkedInSpend(row, currency) {
+    return currency
+        ? { spend: Number(row.costInLocalCurrency || 0), currency }
+        : { spend: Number(row.costInUsd || 0), currency: "USD" };
+}
+
 async function fetchLinkedInAds(conn, fromDate, toDate) {
     if (!conn.account_id) throw new Error("No LinkedIn Ads account linked.");
     const [fy, fm, fd] = fromDate.split("-").map(Number);
@@ -1033,11 +1058,11 @@ async function fetchLinkedInAds(conn, fromDate, toDate) {
         "dateRange.end.year": ty,   "dateRange.end.month": tm,   "dateRange.end.day": td,
         pivot: "ACCOUNT",
         timeGranularity: "ALL",
-        fields: "clicks,costInUsd,impressions",
+        fields: "clicks,costInUsd,costInLocalCurrency,impressions",
     });
     params.append("accounts", `urn:li:sponsoredAccount:${conn.account_id}`);
     const resp = await fetch(`https://api.linkedin.com/rest/adAnalytics?${params}`, {
-        headers: { Authorization: `Bearer ${conn.access_token}`, "LinkedIn-Version": "202406" },
+        headers: linkedInHeaders(conn.access_token),
     });
     if (!resp.ok) {
         const raw = await resp.text().catch(() => "");
@@ -1046,12 +1071,12 @@ async function fetchLinkedInAds(conn, fromDate, toDate) {
         throw new Error(err?.message || `LinkedIn API error (${resp.status}): ${raw.slice(0, 200)}`);
     }
     const data = await resp.json();
+    const currency = await linkedInCurrency(conn);
     const row = data.elements?.[0];
-    if (!row) return { clicks: 0, spend: 0, currency: "USD", impressions: 0 };
+    if (!row) return { clicks: 0, spend: 0, currency: currency || "USD", impressions: 0 };
     return {
         clicks: Number(row.clicks || 0),
-        spend: Number(row.costInUsd || 0),
-        currency: "USD",
+        ...linkedInSpend(row, currency),
         impressions: Number(row.impressions || 0),
     };
 }
@@ -1209,11 +1234,11 @@ async function fetchLinkedInAdsDaily(conn, fromDate, toDate) {
         "dateRange.end.year": ty,   "dateRange.end.month": tm,   "dateRange.end.day": td,
         pivot: "ACCOUNT",
         timeGranularity: "DAILY",
-        fields: "clicks,costInUsd,impressions,dateRange",
+        fields: "clicks,costInUsd,costInLocalCurrency,impressions,dateRange",
     });
     params.append("accounts", `urn:li:sponsoredAccount:${conn.account_id}`);
     const resp = await fetch(`https://api.linkedin.com/rest/adAnalytics?${params}`, {
-        headers: { Authorization: `Bearer ${conn.access_token}`, "LinkedIn-Version": "202406" },
+        headers: linkedInHeaders(conn.access_token),
     });
     if (!resp.ok) {
         const raw = await resp.text().catch(() => "");
@@ -1222,6 +1247,7 @@ async function fetchLinkedInAdsDaily(conn, fromDate, toDate) {
         throw new Error(err?.message || `LinkedIn API error (${resp.status}): ${raw.slice(0, 200)}`);
     }
     const data = await resp.json();
+    const currency = await linkedInCurrency(conn);
     const result = {};
     for (const el of (data.elements || [])) {
         const s = el.dateRange?.start;
@@ -1229,8 +1255,7 @@ async function fetchLinkedInAdsDaily(conn, fromDate, toDate) {
         const date = `${s.year}-${String(s.month).padStart(2, "0")}-${String(s.day).padStart(2, "0")}`;
         result[date] = {
             clicks: Number(el.clicks || 0),
-            spend: Number(el.costInUsd || 0),
-            currency: "USD",
+            ...linkedInSpend(el, currency),
             impressions: Number(el.impressions || 0),
         };
     }

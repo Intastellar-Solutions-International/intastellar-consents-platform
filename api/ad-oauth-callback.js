@@ -11,7 +11,7 @@
  */
 
 import { createHmac } from "crypto";
-import { fetchMicrosoftAdsAccounts } from "./_ad-platform-fetch.js";
+import { fetchMicrosoftAdsAccounts, linkedInHeaders } from "./_ad-platform-fetch.js";
 import { getPool } from "./_db.js";
 const REDIRECT_URI = process.env.OAUTH_REDIRECT_URI
     || "https://www.intastellarconsents.com/api/ad-oauth-callback";
@@ -199,7 +199,7 @@ async function fetchAllAccounts(platform, accessToken) {
             case "linkedin_ads": {
                 const resp = await fetch(
                     "https://api.linkedin.com/rest/adAccounts?q=search&count=50",
-                    { headers: { Authorization: `Bearer ${accessToken}`, "LinkedIn-Version": "202406" } }
+                    { headers: linkedInHeaders(accessToken) }
                 );
                 if (!resp.ok) return [];
                 const data = await resp.json();
