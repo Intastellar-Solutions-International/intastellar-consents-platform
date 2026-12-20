@@ -79,8 +79,13 @@ function ClaimHero({ d }) {
     }[d.window];
     const parts = [
         { key: "matched", tone: "ours", label: t("Matches your tracking"), value: totals.matched, sub: t("sent back by your analytics") },
-        totals.splitKnown
-            ? { key: "declined", tone: "declined", label: t("Declined ad cookies"), value: totals.declined, approx: true, sub: t("modelled by the platform: your banner can shrink this") }
+        totals.splitKnown || totals.declinedMeasured > 0
+            ? { key: "declined", tone: "declined", label: t("Declined ad cookies"), value: totals.declined, approx: totals.declined > totals.declinedMeasured,
+                sub: totals.declinedMeasured > 0
+                    ? (totals.declined > totals.declinedMeasured
+                        ? t("{n} counted on the page they arrived on, the rest estimated", { n: fmtInt(totals.declinedMeasured) })
+                        : t("counted on the page they arrived on, without identifying anyone"))
+                    : t("modelled by the platform: your banner can shrink this") }
             : null,
         { key: "untracked", tone: "other", label: totals.splitKnown ? t("Not in your analytics") : t("Declined cookies, or not in your analytics"), value: totals.untracked, approx: true,
             sub: totals.splitKnown ? t("bought on another site, or a conversion action you don't track") : t("split once ad-cookie choices on ad visits are measured") },
@@ -299,7 +304,7 @@ function PlatformTable({ d }) {
                                             <span className="--other" style={{ width: `${(p.untracked / total) * 100}%` }} />
                                             <span className="--google" style={{ width: `${(p.viewThrough / total) * 100}%` }} />
                                         </span>
-                                        <span className="ap-sub">{fmtInt(p.matched)} · {p.declined == null ? "?" : `≈ ${fmtInt(p.declined)}`} · ≈ {fmtInt(p.untracked)} · ≈ {fmtInt(p.viewThrough)}</span>
+                                        <span className="ap-sub">{fmtInt(p.matched)} · {p.declined == null ? "?" : `${p.declined > p.declinedMeasured ? "≈ " : ""}${fmtInt(p.declined)}`}{p.declinedMeasured > 0 && p.declined > p.declinedMeasured ? ` (${t("{n} counted", { n: fmtInt(p.declinedMeasured) })})` : ""} · ≈ {fmtInt(p.untracked)} · ≈ {fmtInt(p.viewThrough)}</span>
                                     </td>
                                     <td className={"sa-table__num" + (p.adConsent && p.adConsent.share < 0.5 ? " gc-low" : "")}>{fmtShare(p.adConsent?.share)}</td>
                                     <td className="sa-table__num">{money(p.cpaPlatform, currency)} → <span className="gc-ours-num">{money(p.cpaOurs, currency)}</span></td>
@@ -368,6 +373,7 @@ function ConsentPanel({ d }) {
                 {d.totals.splitKnown && d.totals.declined > 0
                     ? t("≈ {n} claimed conversions are visitors who declined ad cookies. You can't see them; the platforms only estimate them.", { n: fmtInt(d.totals.declined) })
                     : t("Visitors who decline ad cookies convert out of your sight; the platforms only estimate them. How many accept is measured on each ad visit from now on.")}
+                {d.totals.declinedMeasured > 0 && " " + t("{n} of them converted on the page they arrived on, so Intastellar Analytics counted them without identifying anyone.", { n: fmtInt(d.totals.declinedMeasured) })}
             </p>
             <table className="sa-table">
                 <thead><tr>

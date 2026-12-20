@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "./_harness.mjs";
 import { verdict, splitClaim, inWindow, matchCampaign, weeklyRatios, compareAds, landingsVsClicks, syncHealth } from "../api/_ad-compare.js";
 import { metaConversions } from "../api/_ad-platform-fetch.js";
-import { adCompareReport } from "../api/analytics-ad-compare.js";
+import { adCompareReport, declinedSamePage } from "../api/analytics-ad-compare.js";
 
 test("ad compare: verdicts need enough of your conversions", () => {
     assert.equal(verdict(33, 29).verdict, "holds");
@@ -16,14 +16,14 @@ test("ad compare: verdicts need enough of your conversions", () => {
 
 test("ad compare: a claim splits into matched, declined, untracked and view-through", () => {
     // Half accept ad cookies: as many declined conversions as matched ones
-    assert.deepEqual(splitClaim({ conversions: 48, viewThrough: 21, matched: 20, acceptShare: 0.5 }), { claimed: 69, matched: 20, declined: 20, untracked: 8, viewThrough: 21 });
+    assert.deepEqual(splitClaim({ conversions: 48, viewThrough: 21, matched: 20, acceptShare: 0.5 }), { claimed: 69, matched: 20, declined: 20, declinedMeasured: 0, untracked: 8, viewThrough: 21 });
     // Without the ad-cookie rate the gap isn't split
-    assert.deepEqual(splitClaim({ conversions: 48, viewThrough: 21, matched: 25 }), { claimed: 69, matched: 25, declined: null, untracked: 23, viewThrough: 21 });
+    assert.deepEqual(splitClaim({ conversions: 48, viewThrough: 21, matched: 25 }), { claimed: 69, matched: 25, declined: null, declinedMeasured: 0, untracked: 23, viewThrough: 21 });
     // Nothing of ours matched: none of the gap is put down to declined cookies
-    assert.deepEqual(splitClaim({ conversions: 77, viewThrough: 0, matched: 0, acceptShare: 0.6 }), { claimed: 77, matched: 0, declined: 0, untracked: 77, viewThrough: 0 });
+    assert.deepEqual(splitClaim({ conversions: 77, viewThrough: 0, matched: 0, acceptShare: 0.6 }), { claimed: 77, matched: 0, declined: 0, declinedMeasured: 0, untracked: 77, viewThrough: 0 });
     // Declined never exceeds the gap; more sent back than credited is capped
     assert.equal(splitClaim({ conversions: 12, matched: 10, acceptShare: 0.2 }).declined, 2);
-    assert.deepEqual(splitClaim({ conversions: 9, viewThrough: 0, matched: 10, acceptShare: 0.7 }), { claimed: 9, matched: 9, declined: 0, untracked: 0, viewThrough: 0 });
+    assert.deepEqual(splitClaim({ conversions: 9, viewThrough: 0, matched: 10, acceptShare: 0.7 }), { claimed: 9, matched: 9, declined: 0, declinedMeasured: 0, untracked: 0, viewThrough: 0 });
 });
 
 test("ad compare: attribution windows", () => {
@@ -257,4 +257,36 @@ test("ad spend: sync health flags accounts whose data stops early", () => {
     assert.equal(h[2].stale, true);
     // A past period ending on its last synced day is fine
     assert.equal(syncHealth([{ platform: "g", last_day: "2026-11-30" }], "2026-11-30", "2026-12-20")[0].stale, false);
+});
+
+test("ad compare: declined conversions measured on the arrival page", async () => {
+    // Measured ones are a floor under the estimate…
+    assert.deepEqual(splitClaim({ conversions: 48, viewThrough: 0, matched: 20, acceptShare: 0.5, measuredDeclined: 6 }),
+        { claimed: 48, matched: 20, declined: 20, declinedMeasured: 6, untracked: 8, viewThrough: 0 });
+    // …lift it when the estimate is lower…
+    assert.equal(splitClaim({ conversions: 48, matched: 20, acceptShare: 0.8, measuredDeclined: 9 }).declined, 9);
+    // …stand alone without an ad-cookie rate, and never exceed the unmatched gap
+    const alone = splitClaim({ conversions: 10, matched: 4, measuredDeclined: 9 });
+    assert.equal(alone.declined, 6); assert.equal(alone.declinedMeasured, 6); assert.equal(alone.untracked, 0);
+
+    let sql = "";
+    const db = { async query(q, args) { sql = q; return { rows: [{ ad_platform: "google_ads", n: "4" }] }; } };
+    assert.deepEqual(await declinedSamePage(db, "s1", "2026-12-01", "2026-12-15"), { google_ads: 4 });
+    assert.match(sql, /consent_adv IS NOT TRUE/);
+    assert.match(sql, /ad_platform IS NOT NULL/);
+    assert.doesNotMatch(sql, /session_id|gclid|fbclid|msclkid/, "no identifier is used");
+    const old = { async query() { throw new Error('column ace.ad_platform does not exist'); } };
+    assert.deepEqual(await declinedSamePage(old, "s1", "2026-12-01", "2026-12-15"), {});
+});
+
+test("ad compare: measured declined conversions reach the platform split", () => {
+    const out = compareAds({
+        platformRows: [{ platform: "google_ads", supported: true, campaigns: [{ id: "g", spend: 100, conversions: 30 }] }],
+        conversions: [],
+        consent: { google_ads: { landings: 0, accepted: 0, declinedConversions: 5 } },
+    });
+    assert.equal(out.platforms[0].declined, 5);
+    assert.equal(out.platforms[0].declinedMeasured, 5);
+    assert.equal(out.totals.declinedMeasured, 5);
+    assert.equal(out.totals.splitKnown, false, "the rest is still unknown without an ad-cookie rate");
 });
