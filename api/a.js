@@ -1422,9 +1422,13 @@ function adPlat(search){
     var p=new URLSearchParams(search==null?location.search:search);
     if(p.get('gclid')||p.get('gbraid')||p.get('wbraid'))return 'google_ads';
     if(p.get('msclkid'))return 'microsoft_ads';
+    // LinkedIn: its click ID (added when the account tracks conversions), or a
+    // LinkedIn source with a paid medium; utm_medium=social is an organic post
+    if(p.get('li_fat_id'))return 'linkedin_ads';
     var src=(p.get('utm_source')||'').toLowerCase(),med=(p.get('utm_medium')||'').toLowerCase();
     // Paid by its medium, or by Meta's own placement tag ({{placement}}:
     // facebook_mobile_feed, instagram_reels, an_classic…), which only ads carry
+    if(/^(linkedin|lnkd)/.test(src)&&/(paid|cpc|ppc|cpm|sponsored|ads?$|^ad)/.test(med))return 'linkedin_ads';
     if(/^(fb|facebook|ig|instagram|meta|an|audience_network)/.test(src)&&(/(paid|cpc|ppc|cpm|ads?$|^ad)/.test(med)||/^(facebook|instagram|messenger|an|audience_network|threads)_/.test(med)))return 'meta_ads';
   }catch(e){}
   return undefined;
@@ -2486,7 +2490,7 @@ export default async function handler(req, res) {
     }
 
     const isMinimal = consentLevel !== "full";
-    const adPlatform = ["google_ads", "microsoft_ads", "meta_ads"].includes(rawAdPlat) ? rawAdPlat : null;
+    const adPlatform = ["google_ads", "microsoft_ads", "meta_ads", "linkedin_ads"].includes(rawAdPlat) ? rawAdPlat : null;
     const isCustomEvent = eventType === "ev";
     const isClickBatch = eventType === "ck";
     const isAbExposure = eventType === "ab";

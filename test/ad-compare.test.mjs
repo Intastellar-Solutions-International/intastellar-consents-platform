@@ -384,6 +384,13 @@ test("Meta ads: a placement tag in utm_medium counts as paid, in the tracker and
         ["?utm_source=facebook&utm_medium=social", null],    // organic
         ["?utm_source=newsletter&utm_medium=facebook_feed", null],
     ];
+    for (const [q, want] of [
+        ["?li_fat_id=abc", "linkedin_ads"],
+        ["?utm_source=linkedin&utm_medium=paid_social", "linkedin_ads"],
+        ["?utm_source=linkedin&utm_medium=sponsored", "linkedin_ads"],
+        ["?utm_source=linkedin&utm_medium=social", null],   // an organic post
+        ["?utm_source=chatgpt.com", null],                  // ChatGPT's cited links are not OpenAI ads
+    ]) assert.equal(tracker(q), want, `tracker ${q}`);
     for (const [q, want] of cases) {
         assert.equal(tracker(q), want, `tracker ${q}`);
         const p = new URLSearchParams(q);

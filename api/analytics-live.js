@@ -88,6 +88,7 @@ export function entryPlatform(r) {
     if (r.has_gclid) return "google_ads";
     if (r.has_msclkid) return "microsoft_ads";
     if (isMetaAd(r.entry_utm_source, r.entry_utm_medium, r.has_fbclid)) return "meta_ads";
+    if (/^(linkedin|lnkd)/i.test(r.entry_utm_source || "") && /(paid|cpc|ppc|cpm|sponsored|ads?$|^ad)/i.test(r.entry_utm_medium || "")) return "linkedin_ads";
     return null;
 }
 
