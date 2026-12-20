@@ -1,5 +1,5 @@
 /**
- * GET /api/analytics-ad-compare?domain=&from=YYYY-MM-DD&to=YYYY-MM-DD&window=visit|7d|28d[&displayCurrency=EUR]
+ * GET /api/analytics-ad-compare?domain=&from=YYYY-MM-DD&to=YYYY-MM-DD&window=visit|7d|28d[&displayCurrency=EUR][&platforms=google_ads,meta_ads]
  *
  * Ad platforms: what they claim vs. what you tracked. Per connected ad
  * platform (Google Ads, Meta Ads, Microsoft Ads) and campaign: the
@@ -147,6 +147,9 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
         [member.organisationId, domain],
     ).catch(missingTable);
     if (!conns.length) return { status: 200, body: { connected: false } };
+    // Only these platforms (the page's platform filter); unknown names are ignored
+    const only = String(query.platforms || "").split(",").map((p) => p.trim()).filter((p) => /^[a-z_]{2,32}$/.test(p));
+    const picked = only.length ? conns.filter((c) => only.includes(c.platform)) : conns;
 
     const { rows: sites } = await db.query(
         "SELECT id FROM analytics_sites WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2) AND active = true LIMIT 1",
@@ -154,7 +157,7 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
     );
     const siteId = sites[0]?.id || null;
 
-    const fresh = await Promise.all(conns.map((c) => tryRefreshToken(db, c).catch(() => c)));
+    const fresh = await Promise.all(picked.map((c) => tryRefreshToken(db, c).catch(() => c)));
     const [platformRows, dailyRows, ours, consent] = await Promise.all([
         Promise.all(fresh.map(async (conn) => {
             const fetcher = fetchers[conn.platform];
@@ -169,7 +172,7 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
         Promise.all(fresh.map((conn) => daily[conn.platform]
             ? daily[conn.platform](conn, from, to).then((d) => [conn.platform, d]).catch(() => [conn.platform, null])
             : [conn.platform, null])),
-        siteId ? oursFromAdClicks(db, siteId, from, toExcl) : [],
+        siteId ? oursFromAdClicks(db, siteId, from, toExcl).then((rows) => rows.filter((r) => picked.some((c) => c.platform === r.platform))) : [],
         siteId ? adConsentByPlatform(db, siteId, from, toExcl) : {},
     ]);
 
@@ -217,6 +220,7 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
             connected: true,
             noSite: !siteId,
             domain, from, to, window, currency,
+            platformsConnected: conns.map((c) => c.platform),
             // The last days' clicks haven't had the whole window to convert yet
             openDays: Math.max(0, Math.min(WINDOWS[window], WINDOWS[window] - Math.round((Date.parse(today) - Date.parse(to)) / 86400000))),
             consentSince,
