@@ -4,6 +4,7 @@ import { t } from "../../i18n/index.js";
 import { formatCurrency } from "./_shared.js";
 import { appLocale } from "../../Functions/format.js";
 import { fmtInt, fmtShare } from "./GoogleCompare.js";
+import { PlatformLabel, platformName, platformTone } from "./AdPlatformMark.js";
 import "./AdPlatforms.css";
 
 /*
@@ -14,17 +15,11 @@ import "./AdPlatforms.css";
  * chart: Google indigo, Meta orange, Microsoft grey.
  */
 
-const PLATFORM = { google_ads: "Google Ads", meta_ads: "Meta Ads", microsoft_ads: "Microsoft Ads", linkedin_ads: "LinkedIn Ads", openai_ads: "OpenAI Ads" };
-const TONE = { google_ads: "--google", meta_ads: "--meta", microsoft_ads: "--ms" };
-const platformName = (p) => PLATFORM[p] || p;
 const EMPTY = { color: "var(--color-text-muted)", fontSize: "13px" };
 const money = (v, cur) => (v == null || !Number.isFinite(v) ? "—" : formatCurrency(v, cur));
 const pct = (cur, prev) => (prev > 0 && cur != null ? (cur - prev) / prev : null);
 const fmtDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString(appLocale(), { day: "numeric", month: "short", timeZone: "UTC" });
 
-function Swatch({ platform }) {
-    return <span className={"ap-swatch " + (TONE[platform] || "--other")} aria-hidden="true" />;
-}
 
 /** ▲ / ▼ change; `costly` marks a rise as bad (spend, cost per click). */
 function Change({ value, costly = false, label }) {
@@ -46,7 +41,7 @@ function SpendChart({ daily, platforms, currency }) {
             let base = 0;
             return platforms.map((p) => {
                 const v = d.byPlatform?.[p]?.spend || 0;
-                const rect = { key: d.date + p, p, x: L + i * bw + Math.min(2, bw * 0.15), w: Math.max(1, bw - Math.min(4, bw * 0.3)), y: y(base + v), h: y(base) - y(base + v) };
+                const rect = { key: d.date + p, p, d: d.date, v, x: L + i * bw + Math.min(2, bw * 0.15), w: Math.max(1, bw - Math.min(4, bw * 0.3)), y: y(base + v), h: y(base) - y(base + v) };
                 base += v;
                 return rect;
             });
@@ -65,7 +60,7 @@ function SpendChart({ daily, platforms, currency }) {
                         <text x={L - 8} y={tk.y + 4} textAnchor="end" className="gc-chart__axis">{money(tk.v, currency)}</text>
                     </g>
                 ))}
-                {geo.bars.map((b) => b.h > 0 && <rect key={b.key} x={b.x} y={b.y} width={b.w} height={b.h} className={"ap-bar " + (TONE[b.p] || "--other")} />)}
+                {geo.bars.map((b) => b.h > 0 && <rect key={b.key} x={b.x} y={b.y} width={b.w} height={b.h} className={"ap-bar " + platformTone(b.p)}><title>{`${platformName(b.p)} · ${fmtDay(b.d)}: ${money(b.v, currency)}`}</title></rect>)}
                 {geo.labels.map((l, i) => (
                     <text key={l.d} x={l.x} y={H - 8} textAnchor={i === 0 ? "start" : i === geo.labels.length - 1 ? "end" : "middle"} className="gc-chart__axis">{fmtDay(l.d)}</text>
                 ))}
@@ -96,7 +91,7 @@ function Hero({ data, prevTotal, total, currency, days }) {
                     </p>
                     <ul className="ap-legend">
                         {rows.map((p) => (
-                            <li key={p.platform}><Swatch platform={p.platform} />{platformName(p.platform)}<span>{money(p.amount, currency)}</span></li>
+                            <li key={p.platform}><PlatformLabel platform={p.platform} swatch /><span>{money(p.amount, currency)}</span></li>
                         ))}
                     </ul>
                 </div>
@@ -172,9 +167,11 @@ function ShareOfSpend({ data, compare, total }) {
                         : sp - cv > 0.03 ? t("gets more spend than its share of conversions") : t("about even");
                     return (
                         <div key={p.platform} className="ap-share__row">
-                            <div className="ap-share__name"><Swatch platform={p.platform} />{platformName(p.platform)}</div>
-                            <span className="ap-share__track"><span className={"ap-share__fill " + (TONE[p.platform] || "--other")} style={{ width: `${sp * 100}%` }} /></span>
+                            <div className="ap-share__name"><PlatformLabel platform={p.platform} swatch /></div>
+                            <span className="ap-share__kind">{t("Spend")}</span>
+                            <span className="ap-share__track"><span className={"ap-share__fill " + platformTone(p.platform)} style={{ width: `${sp * 100}%` }} /></span>
                             <span className="ap-share__pct">{fmtShare(sp)}</span>
+                            <span className="ap-share__kind">{t("Conversions")}</span>
                             <span className="ap-share__track"><span className="ap-share__fill --ours" style={{ width: `${(cv || 0) * 100}%` }} /></span>
                             <span className="ap-share__pct gc-ours-num">{fmtShare(cv)}</span>
                             {note && <span className="ap-share__note">{note}</span>}
@@ -210,7 +207,7 @@ function Arrived({ data, currency }) {
                         return (
                             <tr key={p.platform}>
                                 <th scope="row" className="gc-rowhead">
-                                    <span className="ap-rowname"><Swatch platform={p.platform} />{platformName(p.platform)}</span>
+                                    <PlatformLabel platform={p.platform} />
                                     {p.platform === "meta_ads" && l?.share != null && l.share < 0.8 && <span className="gc-flag">{t("In-app browser: many close before the page loads")}</span>}
                                 </th>
                                 <td className="sa-table__num">{fmtInt(l ? l.clicks : p.clicks)}</td>
@@ -275,8 +272,8 @@ function Campaigns({ compare, prevCampaigns, currency, onVerdicts }) {
                                 return (
                                     <tr key={c.platform + c.id}>
                                         <th scope="row" className="gc-rowhead">
-                                            <span className="ap-rowname"><Swatch platform={c.platform} />{c.name}</span>
-                                            <span className="ap-sub">{platformName(c.platform)}</span>
+                                            {c.name}
+                                            <span className="ap-sub"><PlatformLabel platform={c.platform} /></span>
                                         </th>
                                         <td className="sa-table__num">
                                             {money(c.spend, currency)}
@@ -323,7 +320,7 @@ function SyncPanel({ sync, onSync, syncing, syncMsg, domain }) {
                     const bad = s.status === "error";
                     return (
                         <div key={s.platform} className={"ap-sent__card" + (bad ? " --bad" : s.stale ? " --warn" : " --ok")}>
-                            <div className="ap-sent__label ap-rowname"><Swatch platform={s.platform} />{platformName(s.platform)}</div>
+                            <div className="ap-sent__label"><PlatformLabel platform={s.platform} /></div>
                             <div className={"ap-sent__sub" + (bad ? " gc-low" : "")}>
                                 {s.lastSyncAt ? t("Synced {time}", { time: fmtTime(s.lastSyncAt) }) : t("Never synced")}
                             </div>

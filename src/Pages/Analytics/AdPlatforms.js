@@ -4,8 +4,9 @@ import { t } from "../../i18n/index.js";
 import { ScannerHost } from "../../API/host.js";
 import { authHeaders, formatCurrency } from "./_shared.js";
 import { appLocale } from "../../Functions/format.js";
-import { StackBar, SeriesKey, fmtInt, fmtShare } from "./GoogleCompare.js";
+import { StackBar, fmtInt, fmtShare } from "./GoogleCompare.js";
 import "./AdPlatforms.css";
+import { PlatformLabel, platformName, platformTone } from "./AdPlatformMark.js";
 
 /*
  * Ad platforms: what they claim vs. what you tracked
@@ -27,8 +28,6 @@ export const AD_WINDOWS = [
     { key: "7d",    label: t("7 days") },
     { key: "28d",   label: t("28 days") },
 ];
-const PLATFORM = { google_ads: "Google Ads", meta_ads: "Meta Ads", microsoft_ads: "Microsoft Ads", linkedin_ads: "LinkedIn Ads", openai_ads: "OpenAI Ads" };
-const platformName = (p) => PLATFORM[p] || p;
 const EMPTY = { color: "var(--color-text-muted)", fontSize: "13px" };
 
 const fmtRatio = (r) => (r == null || !Number.isFinite(r) ? "—" : `${r.toLocaleString(appLocale(), { maximumFractionDigits: 1, minimumFractionDigits: 1 })}×`);
@@ -236,7 +235,7 @@ function CampaignRows({ campaigns, currency, limit }) {
                         <th scope="row" className="gc-rowhead">
                             {i + 1} · {c.name}
                             <span className="ap-sub">
-                                {t("{platform} · {claimed} claimed, {ours} yours", { platform: platformName(c.platform), claimed: fmtNum(c.claimed), ours: fmtInt(c.ours) })}
+                                <PlatformLabel platform={c.platform}>{t("{platform} · {claimed} claimed, {ours} yours", { platform: platformName(c.platform), claimed: fmtNum(c.claimed), ours: fmtInt(c.ours) })}</PlatformLabel>
                                 {c.claimed > 0 && c.viewThrough / c.claimed > 0.4 ? ` · ${t("mostly view-through")}` : ""}
                             </span>
                         </th>
@@ -290,7 +289,7 @@ function PlatformTable({ d }) {
                             if (!p.supported || p.error) {
                                 return (
                                     <tr key={p.platform}>
-                                        <th scope="row" className="gc-rowhead">{platformName(p.platform)}</th>
+                                        <th scope="row" className="gc-rowhead"><PlatformLabel platform={p.platform} /></th>
                                         <td colSpan={7} style={EMPTY}>{p.error || t("{platform} doesn't report conversions to us yet.", { platform: platformName(p.platform) })}</td>
                                     </tr>
                                 );
@@ -299,7 +298,7 @@ function PlatformTable({ d }) {
                             return (
                                 <tr key={p.platform}>
                                     <th scope="row" className="gc-rowhead">
-                                        {platformName(p.platform)}
+                                        <PlatformLabel platform={p.platform} />
                                         {p.ratio != null && p.ratio < 1 && <span className="ap-sub">{t("reports fewer than you")}</span>}
                                         {p.sentButNone && <span className="gc-flag">{p.platform === "google_ads"
                                             ? t("Counts none of the {n} sent back: check the conversion action is counted in conversions", { n: fmtInt(p.sent) })
@@ -334,7 +333,6 @@ function PlatformTable({ d }) {
     );
 }
 
-const LINE_TONES = { google_ads: "--google", meta_ads: "--meta", microsoft_ads: "--ms" };
 
 function WeeklyRatios({ weekly }) {
     const W = 800, H = 240, L = 40, R = 90, T = 20, B = 32;
@@ -366,7 +364,7 @@ function WeeklyRatios({ weekly }) {
                 if (!pts.length) return null;
                 const last = pts[pts.length - 1];
                 return (
-                    <g key={p} className={"ap-ratio__line " + (LINE_TONES[p] || "")}>
+                    <g key={p} className={"ap-ratio__line " + platformTone(p)}>
                         <path d={pts.map((q, k) => `${k ? "L" : "M"}${x(q.i).toFixed(1)} ${y(q.v).toFixed(1)}`).join(" ")} />
                         {pts.map((q) => <circle key={q.i} cx={x(q.i)} cy={y(q.v)} r={3} />)}
                         <text x={x(last.i) + 8} y={y(last.v) + 4}>{`${platformName(p).replace(/ Ads$/, "")} ${fmtRatio(last.v)}`}</text>
@@ -397,7 +395,7 @@ function ConsentPanel({ d }) {
                 <tbody>
                     {rows.map((p) => (
                         <tr key={p.platform}>
-                            <th scope="row" className="gc-rowhead">{platformName(p.platform)}</th>
+                            <th scope="row" className="gc-rowhead"><PlatformLabel platform={p.platform} /></th>
                             <td className={"sa-table__num" + (p.adConsent && p.adConsent.share < 0.5 ? " gc-low" : "")}>{fmtShare(p.adConsent?.share)}</td>
                             <td className="sa-table__num">{p.declined == null ? "—" : `≈ ${fmtInt(p.declined)}`}</td>
                         </tr>
@@ -465,7 +463,7 @@ function SentBackDetails({ d, domain }) {
                     <tbody>
                         {s.failedReasons.map((r) => (
                             <tr key={r.platform + r.error}>
-                                <th scope="row" className="gc-rowhead">{platformName(r.platform)}</th>
+                                <th scope="row" className="gc-rowhead"><PlatformLabel platform={r.platform} /></th>
                                 <td>{r.error || t("no reason given")}</td>
                                 <td className="sa-table__num">{fmtInt(r.n)}</td>
                             </tr>
@@ -492,7 +490,7 @@ function SentBackDetails({ d, domain }) {
                     <tbody>
                         {d.platforms.filter((p) => p.supported && !p.error).map((p) => (
                             <tr key={p.platform}>
-                                <th scope="row" className="gc-rowhead">{platformName(p.platform)}</th>
+                                <th scope="row" className="gc-rowhead"><PlatformLabel platform={p.platform} /></th>
                                 <td className="sa-table__num gc-ours-num">{fmtInt(p.ours)}</td>
                                 <td className="sa-table__num">{fmtInt(p.matched)}</td>
                                 <td className="sa-table__num ap-platform-num">{fmtNum(p.claimed)}</td>
@@ -520,7 +518,10 @@ export function AdCompareView({ d, view, openView, domain }) {
                 <section className="sa-panel gc-span-2" aria-labelledby="ap-ratio-h">
                     <h3 id="ap-ratio-h" className="sa-panel__title">{t("How much each platform overstates, week by week")}</h3>
                     {weeklyShown ? <WeeklyRatios weekly={d.weekly} /> : <p className="gc-note">{t("The platforms didn't send a daily breakdown.")}</p>}
-                    <div className="gc-chart__keys"><SeriesKey kind="google">{t("Claimed ÷ yours, by click week")}</SeriesKey></div>
+                    <div className="gc-chart__keys">
+                        <span className="gc-note">{t("Claimed ÷ yours, by click week")}</span>
+                        {weeklyShown && [...new Set(d.weekly.flatMap((w) => Object.keys(w.platforms)))].map((p) => <PlatformLabel key={p} platform={p} swatch />)}
+                    </div>
                 </section>
                 <ConsentPanel d={d} />
             </div>
