@@ -1,6 +1,8 @@
 const { useState, useEffect, useContext, useMemo, useCallback } = React;
 const useParams = window.ReactRouterDOM.useParams;
 const Link = window.ReactRouterDOM.Link;
+const useHistory = window.ReactRouterDOM.useHistory;
+const useLocation = window.ReactRouterDOM.useLocation;
 import { DomainContext } from "../../App.js";
 import {
     useSyncDomainFromRoute, isCombinedOrClearDomain, toDomainsApiHeader, consentsDomainFromRoute, reportsPath,
@@ -17,6 +19,10 @@ import "./Analytics.css";
 import RelatedPages from "../../Components/RelatedPages/index.js";
 import { appLocale } from "../../Functions/format.js";
 import { t } from "../../i18n/index.js";
+import { PageTabs } from "./GoogleCompare.js";
+import { PanelSkeleton } from "./components/Skeleton.js";
+import { AD_VIEWS, AdCompareView, WindowSwitch, useAdCompare } from "./AdPlatforms.js";
+import { SpendView } from "./AdSpendView.js";
 
 // Duplicated per-file, same convention as AdConnectionManager.js/MarketingReconciliationPanel.js
 // (no shared platform-constants module exists in this codebase).
@@ -325,9 +331,11 @@ function ChannelMetricCard({ platform, currency, totals, daily }) {
 }
 
 export default function AdSpend() {
-    document.title = `${t("Ad Spend")} | Analytics`;
+    document.title = `${t("Ad platforms")} | Analytics`;
 
     const { handle } = useParams();
+    const history = useHistory();
+    const location = useLocation();
     const [globalDomain, setGlobalDomain] = useContext(DomainContext);
     useSyncDomainFromRoute(handle, setGlobalDomain);
 
@@ -343,6 +351,22 @@ export default function AdSpend() {
     const isCombined = isCombinedOrClearDomain(resolvedDomain);
     const domainsHeaderValue = useMemo(() => toDomainsApiHeader(resolvedDomain), [resolvedDomain]);
     const domainLabel = isCombined ? null : String(resolvedDomain || "").trim().toLowerCase();
+
+    // Views: the platforms' claims vs. your tracking (one domain), and Spend.
+    // All domains together: Spend only.
+    const params = new URLSearchParams(location.search);
+    const viewParam = params.get("view");
+    const view = !domainLabel ? "spend" : AD_VIEWS.some((v) => v.key === viewParam) ? viewParam : "overview";
+    const openView = (key) => {
+        const qs = new URLSearchParams(location.search);
+        if (key === "overview") qs.delete("view"); else qs.set("view", key);
+        const q = qs.toString();
+        history.push(`${location.pathname}${q ? `?${q}` : ""}`);
+    };
+    const [attrWindow, setAttrWindow] = useState(() => {
+        try { return localStorage.getItem("ia_ad_window") || "7d"; } catch { return "7d"; }
+    });
+    const changeWindow = (w) => { try { localStorage.setItem("ia_ad_window", w); } catch {} setAttrWindow(w); };
 
     const [getLastDays, setLastDays] = useState(30);
     const [fromDate, setFromDate] = useState(() => {
@@ -369,7 +393,11 @@ export default function AdSpend() {
     const compareLabel = compare.compareActive ? t("vs comparison period") : t("vs previous period");
 
     const { data: campaignData, loading: campaignsLoading } =
-        useCampaignReport(domainLabel, fromIso, toIso, displayCurrency, tick);
+        useCampaignReport(null, fromIso, toIso, displayCurrency, tick);
+    // One domain: every tab uses the comparison (Spend for conversions per
+    // campaign); Spend also compares each campaign's spend with the previous period.
+    const adCompare = useAdCompare(domainLabel, fromIso, toIso, attrWindow, displayCurrency, tick);
+    const { data: prevCampaigns } = useCampaignReport(view === "spend" ? domainLabel : null, prevRange.fromIso, prevRange.toIso, displayCurrency, tick);
 
     // Every amount is in displayCurrency (the API converts), so totals and
     // ratios can be summed across platforms.
@@ -417,7 +445,7 @@ export default function AdSpend() {
         <div style={{ flex: "1", minWidth: 0 }}>
             <StickyPageTitle
                 className="sa-sticky-header"
-                title={t("Ad Spend")}
+                title={t("Ad platforms")}
                 numberofDays={setLastDays}
                 getLastDays={getLastDays}
                 fromDate={fromDate}
@@ -430,6 +458,17 @@ export default function AdSpend() {
                 setCompareRange={compare.setCompareRange}
                 setCompareWindowStart={compare.setCompareWindowStart}
                 setCompareWindowEnd={compare.setCompareWindowEnd}
+                toolbar={data && !data.noConnections ? (
+                    <div className="ap-toolbar">
+                        {domainLabel && <PageTabs tabs={AD_VIEWS} active={view} onSelect={openView} label={t("Ad platform views")} />}
+                        {domainLabel && view !== "spend" && <WindowSwitch value={attrWindow} onChange={changeWindow} />}
+                        <label className="ap-currency">{t("Show amounts in")}
+                            <select value={displayCurrency} onChange={(e) => changeCurrency(e.target.value)}>
+                                {DISPLAY_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                        </label>
+                    </div>
+                ) : null}
             />
             <div className="dashboard-content">
                 <div className="sa-page">
@@ -442,39 +481,40 @@ export default function AdSpend() {
                     {error && <p className="sa-notice sa-notice--error">{error}</p>}
                     {!loading && data?.noConnections && <AdSpendSetupCard domain={domainLabel} />}
 
-                    {showData && (
-                        <div className="sa-as-toolbar">
-                            {/* Currency picker */}
-                            <div className="sa-currency-picker">
-                                {DISPLAY_CURRENCIES.map(c => (
-                                    <button
-                                        key={c}
-                                        className={"sa-currency-btn" + (displayCurrency === c ? " sa-currency-btn--active" : "")}
-                                        onClick={() => changeCurrency(c)}
-                                    >
-                                        {c}
-                                    </button>
-                                ))}
-                            </div>
-                            {/* Sync button (domain-scoped only) */}
-                            {domainLabel && (
-                                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                    <button className="sa-as-sync-btn" onClick={handleSync} disabled={syncing}>
-                                        {syncing ? t("Syncing…") : t("Sync data now")}
-                                    </button>
-                                    {syncMsg && (
-                                        <ul className="sa-as-sync-msg" aria-live="polite">
-                                            {syncMsg.map((m, i) => (
-                                                <li key={i} className={m.isError ? "sa-as-sync-msg__item--error" : undefined}>{m.text}</li>
-                                            ))}
-                                        </ul>
-                                    )}
+                    {showData && view !== "spend" && (
+                        <div className="ap-stack">
+                            {adCompare.loading && !adCompare.data && <PanelSkeleton rows={4} />}
+                            {adCompare.error && <p className="sa-notice sa-notice--error">{adCompare.error}</p>}
+                            {adCompare.data && !adCompare.data.connected && <AdSpendSetupCard domain={domainLabel} />}
+                            {adCompare.data?.connected && (
+                                <div style={{ opacity: adCompare.loading ? 0.6 : 1, transition: "opacity .15s" }} className="ap-stack">
+                                    <AdCompareView d={adCompare.data} view={view} openView={openView} domain={domainLabel} />
+                                    <DataSource
+                                        source={t("Live from {platforms}, and your analytics' conversions from their ad clicks", { platforms: adCompare.data.platforms.map(p => platformLabel(p.platform)).join(", ") })}
+                                        filters={[t("Amounts in {currency}, converted with ECB rates", { currency: adCompare.data.currency })]}
+                                        helpArticle="ad-spend"
+                                    />
                                 </div>
                             )}
                         </div>
                     )}
 
-                    {showData && (
+                    {showData && view === "spend" && domainLabel && (
+                        <SpendView
+                            data={data}
+                            prevData={prevData}
+                            compare={adCompare.data?.connected ? adCompare.data : null}
+                            prevCampaigns={prevCampaigns}
+                            currency={displayCurrency}
+                            onSync={handleSync}
+                            syncing={syncing}
+                            syncMsg={syncMsg}
+                            openView={openView}
+                            domain={domainLabel}
+                        />
+                    )}
+
+                    {showData && view === "spend" && (
                         <DataSource
                             source={t("Daily data from {platforms}, synced each night", { platforms: data.platforms.map(p => platformLabel(p.platform)).join(", ") || t("your ad platforms") })}
                             filters={[t("Amounts in {currency}, converted with ECB rates", { currency: displayCurrency })]}
@@ -483,7 +523,7 @@ export default function AdSpend() {
                         />
                     )}
 
-                    {showData && (
+                    {showData && view === "spend" && isCombined && (
                         <div className={"sa-as-grid" + (isCombined ? " sa-as-grid--combined" : "")}>
 
                             {/* Spend uses the plain up/down trend chip; the rest

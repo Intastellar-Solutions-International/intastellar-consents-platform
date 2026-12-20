@@ -390,7 +390,7 @@ async function _handler(req, res, orgId) {
         const [syncRes, landRes] = await Promise.all([
             db.query(
                 `SELECT c.platform, c.last_sync_at, c.last_sync_status, c.last_sync_error,
-                        (SELECT MAX(d.date) FROM ad_daily_data d
+                        (SELECT TO_CHAR(MAX(d.date), 'YYYY-MM-DD') FROM ad_daily_data d
                           WHERE d.organisation_id = c.organisation_id AND LOWER(d.domain) = LOWER(c.domain) AND d.platform = c.platform) AS last_day
                    FROM ad_platform_connections c
                   WHERE c.organisation_id = $1 AND LOWER(c.domain) = LOWER($2) AND c.account_id IS NOT NULL

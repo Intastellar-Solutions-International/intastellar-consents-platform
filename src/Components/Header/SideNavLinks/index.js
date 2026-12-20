@@ -194,7 +194,7 @@ export function buildAnalyticsLinks(domain, { revenue = false } = {}) {
             path: analyticsAcquisitionPath(domain),
         },
         {
-            name: "Ad Spend",
+            name: "Ad platforms",
             path: analyticsAdSpendPath(domain),
         },
         {

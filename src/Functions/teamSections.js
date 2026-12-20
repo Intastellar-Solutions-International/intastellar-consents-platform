@@ -40,7 +40,7 @@ const LABELS = {
     "analytics/overview": "Analytics overview",
     "analytics/user-flow": "User flow",
     "analytics/page-experiments": "Page experiments",
-    "analytics/ad-spend": "Ad spend",
+    "analytics/ad-spend": "Ad platforms",
     "analytics/event-debugger": "Event debugger",
     "analytics/page-weight": "Page weight",
     "analytics/google-analytics": "Google Analytics",

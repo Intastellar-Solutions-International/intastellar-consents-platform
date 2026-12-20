@@ -268,7 +268,9 @@ export function syncHealth(rows, to, today = new Date().toISOString().slice(0, 1
     const end = to < today ? to : today;
     const staleBefore = new Date(Date.parse(`${end}T00:00:00Z`) - 2 * 86400000).toISOString().slice(0, 10);
     return (rows || []).map((r) => {
-        const lastDay = r.last_day ? new Date(r.last_day).toISOString().slice(0, 10) : null;
+        // A plain "YYYY-MM-DD" (TO_CHAR in SQL): a DATE parsed by pg is local midnight and shifts a day
+        const lastDay = r.last_day ? String(r.last_day instanceof Date ? r.last_day.toISOString() : r.last_day).slice(0, 10) : null;
+        const authFailed = /authenticat|invalid_grant|expired|revoked|reconnect|permission/i.test(r.last_sync_error || "");
         return {
             platform: r.platform,
             lastSyncAt: r.last_sync_at ? new Date(r.last_sync_at).toISOString() : null,
@@ -276,6 +278,7 @@ export function syncHealth(rows, to, today = new Date().toISOString().slice(0, 1
             error: r.last_sync_error ? String(r.last_sync_error).slice(0, 200) : null,
             lastDay,
             stale: !lastDay || lastDay < staleBefore,
+            authFailed: r.last_sync_status === "error" && authFailed,
         };
     });
 }

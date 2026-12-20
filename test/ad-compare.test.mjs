@@ -1,7 +1,7 @@
 // Ad platforms vs. first-party analytics (api/_ad-compare.js, api/analytics-ad-compare.js).
 import assert from "node:assert/strict";
 import { test } from "./_harness.mjs";
-import { verdict, splitClaim, inWindow, matchCampaign, weeklyRatios, compareAds } from "../api/_ad-compare.js";
+import { verdict, splitClaim, inWindow, matchCampaign, weeklyRatios, compareAds, landingsVsClicks, syncHealth } from "../api/_ad-compare.js";
 import { metaConversions } from "../api/_ad-platform-fetch.js";
 import { adCompareReport } from "../api/analytics-ad-compare.js";
 
@@ -14,10 +14,16 @@ test("ad compare: verdicts need enough of your conversions", () => {
     assert.equal(verdict(5, 0).ratio, null);
 });
 
-test("ad compare: a claim splits into matched, declined and view-through", () => {
-    assert.deepEqual(splitClaim({ conversions: 48, viewThrough: 21, matched: 25 }), { claimed: 69, matched: 25, declined: 23, viewThrough: 21 });
-    // More sent back than the platform credits: nothing declined, never negative
-    assert.deepEqual(splitClaim({ conversions: 9, viewThrough: 0, matched: 10 }), { claimed: 9, matched: 9, declined: 0, viewThrough: 0 });
+test("ad compare: a claim splits into matched, declined, untracked and view-through", () => {
+    // Half accept ad cookies: as many declined conversions as matched ones
+    assert.deepEqual(splitClaim({ conversions: 48, viewThrough: 21, matched: 20, acceptShare: 0.5 }), { claimed: 69, matched: 20, declined: 20, untracked: 8, viewThrough: 21 });
+    // Without the ad-cookie rate the gap isn't split
+    assert.deepEqual(splitClaim({ conversions: 48, viewThrough: 21, matched: 25 }), { claimed: 69, matched: 25, declined: null, untracked: 23, viewThrough: 21 });
+    // Nothing of ours matched: none of the gap is put down to declined cookies
+    assert.deepEqual(splitClaim({ conversions: 77, viewThrough: 0, matched: 0, acceptShare: 0.6 }), { claimed: 77, matched: 0, declined: 0, untracked: 77, viewThrough: 0 });
+    // Declined never exceeds the gap; more sent back than credited is capped
+    assert.equal(splitClaim({ conversions: 12, matched: 10, acceptShare: 0.2 }).declined, 2);
+    assert.deepEqual(splitClaim({ conversions: 9, viewThrough: 0, matched: 10, acceptShare: 0.7 }), { claimed: 9, matched: 9, declined: 0, untracked: 0, viewThrough: 0 });
 });
 
 test("ad compare: attribution windows", () => {
@@ -97,12 +103,14 @@ test("ad compare: totals, platforms, campaigns and sent back follow the window",
     const meta = r.platforms.find((p) => p.platform === "meta_ads");
     assert.equal(meta.ours, 7);
     assert.equal(meta.matched, 6);
-    assert.equal(meta.declined, 14);
+    assert.equal(meta.declined, 6.5);
+    assert.equal(meta.untracked, 7.5);
     assert.equal(meta.unmatchedCampaign, 1);
     assert.equal(meta.verdict, "strong");
     assert.equal(meta.adConsent.share, 0.48);
     assert.equal(r.totals.adConsent.share, (96 + 71) / 300);
     assert.equal(r.platforms.find((p) => p.platform === "linkedin_ads").supported, false);
+    assert.equal(r.totals.splitKnown, true);
     const g1 = r.campaigns.find((c) => c.id === "g1");
     assert.equal(g1.ours, 7);
     assert.equal(g1.verdict, "holds");
@@ -174,8 +182,54 @@ test("ad compare: endpoint joins platforms, clicks and pushes", async () => {
     assert.ok(!out.body.weekly[0].platforms.meta_ads, "no daily series from Meta here: no line");
 });
 
+test("ad compare: a platform counting none of what was sent back is flagged", () => {
+    const r = compareAds({
+        platformRows: [{ platform: "google_ads", supported: true, campaigns: [{ id: "g", name: "S", spend: 1400, conversions: 0, viewThrough: 0 }] }],
+        conversions: [1, 2, 3].map(() => ({ platform: "google_ads", campaignId: "g", pushStatus: "sent", consentAdv: true, deltaSec: 60, sameVisit: true })),
+    });
+    const g = r.platforms[0];
+    assert.equal(g.sentButNone, true);
+    assert.equal(g.ratio, null);
+    assert.equal(r.totals.ratio, null);
+    assert.equal(r.campaigns[0].ratio, null);
+    // No ad-cookie rate here, but no gap either: the split is complete
+    assert.equal(r.totals.splitKnown, true);
+});
+
 test("ad compare: no ad platform connected", async () => {
     const db = { query: async () => ({ rows: [] }) };
     const out = await adCompareReport(db, { organisationId: 7 }, { domain: "acme.test" });
     assert.deepEqual(out.body, { connected: false });
+});
+
+test("ad spend: clicks that arrived, counted from the first recorded landing", () => {
+    const daily = [
+        { date: "2026-12-01", byPlatform: { meta_ads: { clicks: 100 } } },
+        { date: "2026-12-10", byPlatform: { meta_ads: { clicks: 50 }, google_ads: { clicks: 40 } } },
+        { date: "2026-12-11", byPlatform: { meta_ads: { clicks: 50 }, google_ads: { clicks: 60 } } },
+    ];
+    const out = landingsVsClicks([
+        { ad_platform: "meta_ads", landings: "76", since: "2026-12-10T08:00:00Z" },
+        { ad_platform: "google_ads", landings: 120, since: "2026-12-10T08:00:00Z" },
+    ], daily);
+    assert.deepEqual(out.meta_ads, { landings: 76, clicks: 100, share: 0.76, since: "2026-12-10" });
+    assert.equal(out.google_ads.share, 1, "reloads can exceed clicks: capped");
+    assert.deepEqual(landingsVsClicks([], daily), {});
+});
+
+test("ad spend: sync health flags accounts whose data stops early", () => {
+    const rows = [
+        { platform: "google_ads", last_sync_at: "2026-12-20T02:00:00Z", last_sync_status: "ok", last_day: "2026-12-19" },
+        { platform: "meta_ads", last_sync_at: "2026-12-19T11:15:00Z", last_sync_status: "error", last_sync_error: "Token expired", last_day: "2026-12-15" },
+        { platform: "microsoft_ads", last_sync_at: null, last_day: null },
+    ];
+    const h = syncHealth(rows, "2026-12-19", "2026-12-20");
+    assert.equal(h[0].stale, false);
+    assert.equal(h[1].stale, true);
+    assert.equal(h[1].error, "Token expired");
+    assert.equal(h[1].authFailed, true);
+    assert.equal(h[1].lastDay, "2026-12-15");
+    assert.equal(h[2].stale, true);
+    // A past period ending on its last synced day is fine
+    assert.equal(syncHealth([{ platform: "g", last_day: "2026-11-30" }], "2026-11-30", "2026-12-20")[0].stale, false);
 });
