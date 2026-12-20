@@ -81,5 +81,6 @@ import "./shield.test.mjs";
 import "./search-keywords.test.mjs";
 import "./ga4-compare.test.mjs";
 import "./gsc-properties.test.mjs";
+import "./ad-compare.test.mjs";
 
 await run();

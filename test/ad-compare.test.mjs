@@ -1,0 +1,181 @@
+// Ad platforms vs. first-party analytics (api/_ad-compare.js, api/analytics-ad-compare.js).
+import assert from "node:assert/strict";
+import { test } from "./_harness.mjs";
+import { verdict, splitClaim, inWindow, matchCampaign, weeklyRatios, compareAds } from "../api/_ad-compare.js";
+import { metaConversions } from "../api/_ad-platform-fetch.js";
+import { adCompareReport } from "../api/analytics-ad-compare.js";
+
+test("ad compare: verdicts need enough of your conversions", () => {
+    assert.equal(verdict(33, 29).verdict, "holds");
+    assert.equal(verdict(24, 13).verdict, "over");
+    assert.equal(verdict(41, 9).verdict, "strong");
+    assert.equal(verdict(7, 4).verdict, "few");
+    assert.equal(verdict(9, 10).verdict, "holds");
+    assert.equal(verdict(5, 0).ratio, null);
+});
+
+test("ad compare: a claim splits into matched, declined and view-through", () => {
+    assert.deepEqual(splitClaim({ conversions: 48, viewThrough: 21, matched: 25 }), { claimed: 69, matched: 25, declined: 23, viewThrough: 21 });
+    // More sent back than the platform credits: nothing declined, never negative
+    assert.deepEqual(splitClaim({ conversions: 9, viewThrough: 0, matched: 10 }), { claimed: 9, matched: 9, declined: 0, viewThrough: 0 });
+});
+
+test("ad compare: attribution windows", () => {
+    const day = 86400;
+    assert.ok(inWindow({ deltaSec: 600, sameVisit: true }, "visit"));
+    assert.ok(!inWindow({ deltaSec: 2 * day, sameVisit: false }, "visit"));
+    assert.ok(inWindow({ deltaSec: 2 * day, sameVisit: false }, "7d"));
+    assert.ok(!inWindow({ deltaSec: 9 * day }, "7d"));
+    assert.ok(inWindow({ deltaSec: 9 * day }, "28d"));
+    assert.ok(!inWindow({ deltaSec: -5 }, "28d"));
+});
+
+test("ad compare: campaign by click, then by tag id or name", () => {
+    const camps = [{ id: "111", name: "Ferries · Search" }, { id: "222", name: "Winter sale" }];
+    assert.equal(matchCampaign(camps, { gclidCampaign: "111", utmCampaign: "222" }), "111");
+    assert.equal(matchCampaign(camps, { utmCampaign: "222" }), "222");
+    assert.equal(matchCampaign(camps, { utmCampaign: " winter SALE " }), "222");
+    assert.equal(matchCampaign(camps, { utmCampaign: "nope", utmContent: "111" }), "111");
+    assert.equal(matchCampaign(camps, { utmCampaign: "nope", gclidCampaign: "999" }), null);
+});
+
+test("ad compare: Meta counts pixel conversions once, by window", () => {
+    const row = {
+        actions: [
+            { action_type: "offsite_conversion.fb_pixel_purchase", value: "12", "7d_click": "10", "1d_view": "2" },
+            { action_type: "purchase", value: "12", "7d_click": "10", "1d_view": "2" },
+            { action_type: "omni_purchase", value: "12", "7d_click": "10", "1d_view": "2" },
+            { action_type: "offsite_conversion.custom.555", "7d_click": "3" },
+            { action_type: "link_click", "7d_click": "400" },
+        ],
+        action_values: [{ action_type: "offsite_conversion.fb_pixel_purchase", "7d_click": "500.5", "1d_view": "100" }],
+    };
+    assert.deepEqual(metaConversions(row), { conversions: 13, viewThrough: 2, conversionValue: 600.5 });
+    assert.deepEqual(metaConversions({}), { conversions: 0, viewThrough: 0, conversionValue: 0 });
+});
+
+test("ad compare: weekly ratios by click week", () => {
+    const weeks = weeklyRatios(
+        { meta_ads: { "2026-12-01": { conversions: 8, viewThrough: 4 }, "2026-12-09": { conversions: 6, viewThrough: 0 } } },
+        { meta_ads: { "2026-12-02": 4, "2026-12-10": 3 } },
+        "2026-12-01", "2026-12-14",
+    );
+    assert.equal(weeks.length, 2);
+    assert.deepEqual(weeks[0].platforms.meta_ads, { claimed: 12, ours: 4, ratio: 3 });
+    assert.deepEqual(weeks[1].platforms.meta_ads, { claimed: 6, ours: 3, ratio: 2 });
+    assert.equal(weeks[1].start, "2026-12-08");
+});
+
+const fixture = () => {
+    const day = 86400;
+    const conv = (o) => ({ consentAdv: true, pushStatus: "sent", sameVisit: false, deltaSec: day, ...o });
+    return {
+        platformRows: [
+            { platform: "google_ads", supported: true, campaigns: [
+                { id: "g1", name: "Search", spend: 1000, conversions: 10, viewThrough: 0 },
+                { id: "g2", name: "PMax", spend: 500, conversions: 4, viewThrough: 2 },
+            ] },
+            { platform: "meta_ads", supported: true, campaigns: [{ id: "m1", name: "Winter", spend: 900, conversions: 20, viewThrough: 10 }] },
+            { platform: "linkedin_ads", supported: false, campaigns: [] },
+        ],
+        conversions: [
+            ...Array.from({ length: 7 }, () => conv({ platform: "google_ads", campaignId: "g1", sameVisit: true, deltaSec: 60 })),
+            conv({ platform: "google_ads", campaignId: "g1", deltaSec: 10 * day }),
+            conv({ platform: "google_ads", campaignId: "g2", pushStatus: "failed", pushError: "bad" }),
+            ...Array.from({ length: 6 }, () => conv({ platform: "meta_ads", campaignId: "m1" })),
+            conv({ platform: "meta_ads", campaignId: null, consentAdv: false, pushStatus: null }),
+        ],
+        consent: { meta_ads: { landings: 200, accepted: 96 }, google_ads: { landings: 100, accepted: 71 } },
+    };
+};
+
+test("ad compare: totals, platforms, campaigns and sent back follow the window", () => {
+    const r = compareAds({ ...fixture(), window: "7d" });
+    assert.equal(r.totals.claimed, 46);
+    assert.equal(r.totals.ours, 15);
+    assert.deepEqual(r.totals.byWindow, { visit: 7, "7d": 15, "28d": 16 });
+    const meta = r.platforms.find((p) => p.platform === "meta_ads");
+    assert.equal(meta.ours, 7);
+    assert.equal(meta.matched, 6);
+    assert.equal(meta.declined, 14);
+    assert.equal(meta.unmatchedCampaign, 1);
+    assert.equal(meta.verdict, "strong");
+    assert.equal(meta.adConsent.share, 0.48);
+    assert.equal(r.totals.adConsent.share, (96 + 71) / 300);
+    assert.equal(r.platforms.find((p) => p.platform === "linkedin_ads").supported, false);
+    const g1 = r.campaigns.find((c) => c.id === "g1");
+    assert.equal(g1.ours, 7);
+    assert.equal(g1.verdict, "holds");
+    assert.equal(r.campaigns.find((c) => c.id === "g2").verdict, "few");
+    assert.equal(r.sentBack.sent, 13);
+    assert.equal(r.sentBack.failed, 1);
+    assert.equal(r.sentBack.noAdConsent, 1);
+    assert.deepEqual(r.sentBack.failedReasons, [{ platform: "google_ads", error: "bad", n: 1 }]);
+    const r28 = compareAds({ ...fixture(), window: "28d" });
+    assert.equal(r28.campaigns.find((c) => c.id === "g1").ours, 8);
+    assert.equal(compareAds({ ...fixture(), window: "visit" }).totals.ours, 7);
+});
+
+test("ad compare: endpoint joins platforms, clicks and pushes", async () => {
+    const calls = [];
+    const db = {
+        async query(sql, params) {
+            calls.push(sql);
+            if (/FROM ad_platform_connections/.test(sql)) {
+                return { rows: [
+                    { platform: "google_ads", account_id: "1", access_token: "t" },
+                    { platform: "meta_ads", account_id: "2", access_token: "t" },
+                ] };
+            }
+            if (/FROM analytics_sites/.test(sql)) return { rows: [{ id: "s1" }] };
+            if (/FROM analytics_custom_events/.test(sql)) {
+                return { rows: [
+                    { id: 1, received_at: "2026-12-03T10:05:00Z", session_id: "a", consent_adv: true, gclid: "G1" },
+                    { id: 2, received_at: "2026-12-05T09:00:00Z", session_id: "b", consent_adv: true, fbclid: "F1", utm_campaign: "Winter" },
+                    // Clicked before the range: not counted
+                    { id: 3, received_at: "2026-12-02T09:00:00Z", session_id: "c", consent_adv: true, gclid: "G0" },
+                ] };
+            }
+            if (/AS id, MIN\(received_at\)/.test(sql)) {
+                if (/gclid/.test(sql)) {
+                    return { rows: [
+                        { id: "G1", at: "2026-12-03T10:00:00Z", session_id: "a" },
+                        { id: "G0", at: "2026-11-20T10:00:00Z", session_id: "c" },
+                    ].filter((r) => params[3].includes(r.id)) };
+                }
+                if (/fbclid/.test(sql)) return { rows: [{ id: "F1", at: "2026-12-01T09:00:00Z", session_id: "z", utm_campaign: "Winter" }] };
+                return { rows: [] };
+            }
+            if (/FROM analytics_conversion_pushes/.test(sql)) return { rows: [{ custom_event_id: 1, platform: "google_ads", status: "sent", delay_sec: 240 }] };
+            if (/ad_platform IS NOT NULL/.test(sql)) return { rows: [{ ad_platform: "meta_ads", landings: 50, accepted: 24, since: "2026-12-01T00:00:00Z" }] };
+            if (/UPDATE|refresh/i.test(sql)) return { rows: [] };
+            throw new Error(`unexpected query: ${sql.slice(0, 80)}`);
+        },
+    };
+    const out = await adCompareReport(db, { organisationId: 7 }, { domain: "acme.test", from: "2026-12-01", to: "2026-12-14", window: "7d" }, {
+        fetchers: {
+            google_ads: async () => [{ id: "c9", name: "Search", spend: 100, conversions: 3, viewThrough: 0, currency: "EUR" }],
+            meta_ads: async () => [{ id: "m1", name: "Winter", spend: 80, conversions: 5, viewThrough: 2, currency: "EUR" }],
+        },
+        daily: { google_ads: async () => ({ "2026-12-03": { conversions: 3, viewThrough: 0 } }) },
+        clickCampaigns: async (_c, days, ids) => { assert.deepEqual(days, ["2026-12-03"]); assert.deepEqual(ids, ["G1"]); return { G1: "c9" }; },
+    });
+    assert.equal(out.status, 200);
+    assert.equal(out.body.totals.ours, 2);
+    assert.equal(out.body.currency, "EUR");
+    const search = out.body.campaigns.find((c) => c.id === "c9");
+    assert.equal(search.ours, 1);
+    assert.equal(out.body.campaigns.find((c) => c.id === "m1").ours, 1);
+    assert.equal(out.body.sentBack.sent, 1);
+    assert.equal(out.body.sentBack.medianDelaySec, 240);
+    assert.equal(out.body.totals.byWindow.visit, 1);
+    assert.equal(out.body.platforms.find((p) => p.platform === "meta_ads").adConsent.share, 0.48);
+    assert.deepEqual(out.body.weekly[0].platforms.google_ads, { claimed: 3, ours: 1, ratio: 3 });
+    assert.ok(!out.body.weekly[0].platforms.meta_ads, "no daily series from Meta here: no line");
+});
+
+test("ad compare: no ad platform connected", async () => {
+    const db = { query: async () => ({ rows: [] }) };
+    const out = await adCompareReport(db, { organisationId: 7 }, { domain: "acme.test" });
+    assert.deepEqual(out.body, { connected: false });
+});

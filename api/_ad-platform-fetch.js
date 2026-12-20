@@ -371,7 +371,8 @@ export async function fetchGoogleAdsCampaigns(conn, fromDate, toDate) {
             body: JSON.stringify({
                 query: `
                     SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type,
-                           metrics.clicks, metrics.cost_micros, metrics.impressions
+                           metrics.clicks, metrics.cost_micros, metrics.impressions,
+                           metrics.conversions, metrics.view_through_conversions, metrics.conversions_value
                     FROM campaign
                     WHERE segments.date BETWEEN '${fromDate}' AND '${toDate}'
                       AND campaign.status != 'REMOVED'
@@ -400,9 +401,17 @@ export async function fetchGoogleAdsCampaigns(conn, fromDate, toDate) {
                 clicks: 0,
                 impressions: 0,
                 spendMicros: 0,
+                conversions: 0,
+                viewThrough: 0,
+                conversionValue: 0,
             });
         }
         const c = byCampaign.get(key);
+        // Platform-reported conversions (what Google claims): click-through
+        // conversions incl. Google's own modelling, and view-through apart.
+        c.conversions     += Number(row.metrics?.conversions || 0);
+        c.viewThrough     += Number(row.metrics?.viewThroughConversions ?? row.metrics?.view_through_conversions ?? 0);
+        c.conversionValue += Number(row.metrics?.conversionsValue ?? row.metrics?.conversions_value ?? 0);
         c.clicks      += Number(row.metrics?.clicks || 0);
         c.spendMicros += Number(row.metrics?.costMicros ?? row.metrics?.cost_micros ?? 0);
         c.impressions += Number(row.metrics?.impressions || 0);
@@ -418,9 +427,88 @@ export async function fetchGoogleAdsCampaigns(conn, fromDate, toDate) {
             clicks: c.clicks,
             impressions: c.impressions,
             spend: +(c.spendMicros / 1_000_000).toFixed(2),
+            conversions: c.conversions,
+            viewThrough: c.viewThrough,
+            conversionValue: c.conversionValue,
             currency,
         }))
         .sort((a, b) => b.spend - a.spend);
+}
+
+function googleAdsHeaders(conn) {
+    const headers = {
+        Authorization: `Bearer ${conn.access_token}`,
+        "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN || "",
+        "Content-Type": "application/json",
+    };
+    if (conn.login_customer_id) headers["login-customer-id"] = String(conn.login_customer_id).replace(/\D/g, "");
+    return headers;
+}
+
+async function googleAdsSearch(conn, query) {
+    const customerId = String(conn.account_id || "").replace(/\D/g, "");
+    if (!customerId) throw new Error("No Google Ads customer ID linked.");
+    const results = [];
+    let pageToken;
+    for (let page = 0; page < 20; page++) {
+        const resp = await fetch(`https://googleads.googleapis.com/v25/customers/${customerId}/googleAds:search`, {
+            method: "POST",
+            headers: googleAdsHeaders(conn),
+            body: JSON.stringify(pageToken ? { query, pageToken } : { query }),
+        });
+        if (!resp.ok) {
+            const raw = await resp.text().catch(() => "");
+            let err = {};
+            try { err = JSON.parse(raw); } catch {}
+            throw new Error(err?.error?.message || `Google Ads API error (${resp.status}): ${raw.slice(0, 200)}`);
+        }
+        const data = await resp.json();
+        results.push(...(data.results || []));
+        pageToken = data.nextPageToken;
+        if (!pageToken) break;
+    }
+    return results;
+}
+
+/** Google Ads' own conversions per day → { "YYYY-MM-DD": { conversions, viewThrough } }. */
+export async function fetchGoogleAdsDailyConversions(conn, fromDate, toDate) {
+    const rows = await googleAdsSearch(conn, `
+        SELECT segments.date, metrics.conversions, metrics.view_through_conversions
+        FROM customer
+        WHERE segments.date BETWEEN '${fromDate}' AND '${toDate}'`);
+    const out = {};
+    for (const r of rows) {
+        const d = r.segments?.date;
+        if (!d) continue;
+        const cur = out[d] || (out[d] = { conversions: 0, viewThrough: 0 });
+        cur.conversions += Number(r.metrics?.conversions || 0);
+        cur.viewThrough += Number(r.metrics?.viewThroughConversions ?? r.metrics?.view_through_conversions ?? 0);
+    }
+    return out;
+}
+
+/**
+ * The campaign of each Google click ID, via click_view (one query per click
+ * day; Google keeps click_view for 90 days). days: "YYYY-MM-DD"[]; only the
+ * gclids asked for are returned → { gclid: campaignId }.
+ */
+export async function fetchGoogleAdsClickCampaigns(conn, days, gclids) {
+    const wanted = new Set(gclids || []);
+    const out = {};
+    if (!wanted.size) return out;
+    const oldest = new Date(Date.now() - 89 * 86400000).toISOString().slice(0, 10);
+    const list = [...new Set(days || [])].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= oldest).slice(0, 120);
+    for (let i = 0; i < list.length; i += 5) {
+        const pages = await Promise.all(list.slice(i, i + 5).map((day) => googleAdsSearch(conn, `
+            SELECT click_view.gclid, campaign.id
+            FROM click_view
+            WHERE segments.date = '${day}'`).catch(() => [])));
+        for (const r of pages.flat()) {
+            const g = r.clickView?.gclid ?? r.click_view?.gclid;
+            if (g && wanted.has(g)) out[g] = String(r.campaign?.id ?? "");
+        }
+    }
+    return out;
 }
 
 // ── Microsoft Advertising: Customer Management Service (SOAP) ────────────────
@@ -750,6 +838,9 @@ export async function fetchMicrosoftAdsCampaigns(conn, fromDate, toDate) {
                     <CampaignPerformanceReportColumn>Impressions</CampaignPerformanceReportColumn>
                     <CampaignPerformanceReportColumn>Clicks</CampaignPerformanceReportColumn>
                     <CampaignPerformanceReportColumn>Spend</CampaignPerformanceReportColumn>
+                    <CampaignPerformanceReportColumn>Conversions</CampaignPerformanceReportColumn>
+                    <CampaignPerformanceReportColumn>ViewThroughConversions</CampaignPerformanceReportColumn>
+                    <CampaignPerformanceReportColumn>Revenue</CampaignPerformanceReportColumn>
                 </Columns>
                 <Scope>
                     <AccountIds xmlns:a="${MS_ADS_ARRAYS_NS}"><a:long>${conn.account_id}</a:long></AccountIds>
@@ -807,6 +898,9 @@ export async function fetchMicrosoftAdsCampaigns(conn, fromDate, toDate) {
             clicks: Number(r.Clicks || 0),
             impressions: Number(r.Impressions || 0),
             spend: Number(String(r.Spend || "0").replace(/[^0-9.-]/g, "")) || 0,
+            conversions: Number(String(r.Conversions || "0").replace(/[^0-9.-]/g, "")) || 0,
+            viewThrough: Number(String(r.ViewThroughConversions || "0").replace(/[^0-9.-]/g, "")) || 0,
+            conversionValue: Number(String(r.Revenue || "0").replace(/[^0-9.-]/g, "")) || 0,
             currency,
         }))
         .sort((a, b) => b.spend - a.spend);
@@ -819,9 +913,10 @@ export async function fetchMetaAdsCampaigns(conn, fromDate, toDate) {
     // already aggregated over the whole time_range, unlike Google Ads' query
     // above which returns one row per campaign per day and needs summing.
     const params = new URLSearchParams({
-        fields: "campaign_id,campaign_name,clicks,spend,impressions,account_currency",
+        fields: "campaign_id,campaign_name,clicks,spend,impressions,account_currency,actions,action_values",
         time_range: JSON.stringify({ since: fromDate, until: toDate }),
         level: "campaign",
+        action_attribution_windows: JSON.stringify(["7d_click", "1d_view"]),
         limit: "500",
         access_token: conn.access_token,
     });
@@ -842,9 +937,65 @@ export async function fetchMetaAdsCampaigns(conn, fromDate, toDate) {
             clicks: Number(row.clicks || 0),
             impressions: Number(row.impressions || 0),
             spend: Number(row.spend || 0),
+            ...metaConversions(row),
             currency: row.account_currency || fallbackCurrency,
         }))
         .sort((a, b) => b.spend - a.spend);
+}
+
+// Meta's website conversions: the pixel's standard conversion events and
+// custom conversions. Meta also returns rolled-up types (purchase,
+// omni_purchase, lead…) for the same events, so only the offsite_conversion.*
+// entries are counted, never both.
+const META_CONVERSION_TYPES = new Set([
+    "offsite_conversion.fb_pixel_purchase", "offsite_conversion.fb_pixel_lead",
+    "offsite_conversion.fb_pixel_complete_registration", "offsite_conversion.fb_pixel_submit_application",
+    "offsite_conversion.fb_pixel_contact", "offsite_conversion.fb_pixel_schedule",
+    "offsite_conversion.fb_pixel_start_trial", "offsite_conversion.fb_pixel_subscribe",
+]);
+const isMetaConversion = (type) => META_CONVERSION_TYPES.has(type) || String(type || "").startsWith("offsite_conversion.custom.");
+
+/** { conversions (7-day click), viewThrough (1-day view), conversionValue } from an insights row. */
+export function metaConversions(row) {
+    let conversions = 0, viewThrough = 0, conversionValue = 0;
+    for (const a of row?.actions || []) {
+        if (!isMetaConversion(a.action_type)) continue;
+        conversions += Number(a["7d_click"] || 0);
+        viewThrough += Number(a["1d_view"] || 0);
+    }
+    for (const a of row?.action_values || []) {
+        if (!isMetaConversion(a.action_type)) continue;
+        conversionValue += Number(a["7d_click"] || 0) + Number(a["1d_view"] || 0);
+    }
+    return { conversions, viewThrough, conversionValue };
+}
+
+/** Meta's own conversions per day → { "YYYY-MM-DD": { conversions, viewThrough } }. */
+export async function fetchMetaAdsDailyConversions(conn, fromDate, toDate) {
+    const accountId = String(conn.account_id || "").replace(/^act_/, "");
+    if (!accountId) throw new Error("No Meta Ad Account linked.");
+    const params = new URLSearchParams({
+        fields: "actions",
+        time_range: JSON.stringify({ since: fromDate, until: toDate }),
+        time_increment: "1",
+        level: "account",
+        limit: "500",
+        action_attribution_windows: JSON.stringify(["7d_click", "1d_view"]),
+        access_token: conn.access_token,
+    });
+    const resp = await fetch(`https://graph.facebook.com/v26.0/act_${accountId}/insights?${params}`);
+    if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err?.error?.message || `Meta API error (${resp.status})`);
+    }
+    const data = await resp.json();
+    const out = {};
+    for (const row of data.data || []) {
+        if (!row.date_start) continue;
+        const { conversions, viewThrough } = metaConversions(row);
+        out[row.date_start] = { conversions, viewThrough };
+    }
+    return out;
 }
 
 async function fetchMetaAds(conn, fromDate, toDate) {

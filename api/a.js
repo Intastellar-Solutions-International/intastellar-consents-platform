@@ -351,6 +351,11 @@ async function ensureTables(db) {
         -- GA4 tag but it never loaded (ad blocker / tracking protection),
         -- NULL = not checked (no GA4 tag, partial consent, a page left in <3 s).
         ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS ga_blocked BOOLEAN;
+        -- The ad platform a landing came from (google_ads / microsoft_ads /
+        -- meta_ads), from the URL's click ID or campaign tags: the name only,
+        -- on every page view incl. visitors who declined, so the share of ad
+        -- visitors who accept ad cookies can be measured per platform.
+        ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS ad_platform VARCHAR(16);
         ALTER TABLE analytics_clicks ADD COLUMN IF NOT EXISTS target_text      VARCHAR(80);
         -- Client-generated per-pageload id. The embed sends a full event twice
         -- (once on load, once on exit with duration/scroll_depth filled in) —
@@ -1392,9 +1397,27 @@ function setDim(k,v){
 }
 try{if(window.intaDimensions)setDim(window.intaDimensions);}catch(e){}
 
+// Which ad platform this landing came from: google_ads, microsoft_ads or
+// meta_ads, from the click ID / campaign tags in the URL — the platform name
+// only, never the ID itself, so it can go with the landing page view (also of
+// visitors who declined) and measure how many ad visitors accept ad cookies.
+// Read per page view: a later page without the click in its URL has none.
+// A bare fbclid isn't enough for Meta: Facebook adds one to shared posts too.
+function adPlat(){
+  try{
+    if(fromOwnSite())return undefined;
+    var p=new URLSearchParams(location.search);
+    if(p.get('gclid')||p.get('gbraid')||p.get('wbraid'))return 'google_ads';
+    if(p.get('msclkid'))return 'microsoft_ads';
+    var src=(p.get('utm_source')||'').toLowerCase(),med=(p.get('utm_medium')||'').toLowerCase();
+    if(/^(fb|facebook|ig|instagram|meta|an|audience_network)/.test(src)&&/(paid|cpc|ppc|cpm|ads?$|^ad)/.test(med))return 'meta_ads';
+  }catch(e){}
+  return undefined;
+}
+
 function sendMinimal(c){
   // No sid: a minimal pageview must not create or read the session cookie.
-  var pl={s:SITE,cl:'minimal',u:location.pathname,r:_spaRef||document.referrer||'',h:getHost(),dt:devType(),cs:hasStat(c)?1:0,cf:hasFun(c)?1:0,ca:hasAdv(c)?1:0,emb:EMB?1:0};
+  var pl={s:SITE,cl:'minimal',u:location.pathname,r:_spaRef||document.referrer||'',h:getHost(),dt:devType(),cs:hasStat(c)?1:0,cf:hasFun(c)?1:0,ca:hasAdv(c)?1:0,emb:EMB?1:0,ap:adPlat()};
   var be=bannerExp();if(be){pl.be=be.e;pl.bv=be.v;}
   send(JSON.stringify(pl));
 }
@@ -1444,6 +1467,7 @@ function sendFull(c,final){
     g:_iaGranular==null?undefined:(_iaGranular?1:0),
     final:final?1:0,
     ga:final?gaState(c):undefined,
+    ap:adPlat(),
     nv:newVisitorFlag(),
     gc:_iaCid.g||undefined,mc:_iaCid.ms||undefined,fc:_iaCid.fb||undefined
   };
@@ -2400,7 +2424,7 @@ export default async function handler(req, res) {
             us, um, uc, uk, dt, sw, sh, vw, vh, lang, tz, sd, at: rawAttentionMs, ph, ck,
             dur, cs, cf, ca, emb, g: isGranular, n: eventName, v: eventValue, cur: eventCurrency,
             txn: eventTransactionId, pr: rawProducts, ed: rawExtraData, src: eventSource, tid: abTestId, vid: abVariantId, nv,
-            gc: gclid, mc: msclkid, fc: fbclid, so: rawSaleOptOut, gp: rawGpc, ga: rawGa,
+            gc: gclid, mc: msclkid, fc: fbclid, so: rawSaleOptOut, gp: rawGpc, ga: rawGa, ap: rawAdPlat,
             bt: rawBrowserTopics, cd: rawDims, be: rawBannerExp, bv: rawBannerVariant } = body;
 
     // See is_embedded column comment in ensureTables() — true when the embed
@@ -2444,6 +2468,7 @@ export default async function handler(req, res) {
     }
 
     const isMinimal = consentLevel !== "full";
+    const adPlatform = ["google_ads", "microsoft_ads", "meta_ads"].includes(rawAdPlat) ? rawAdPlat : null;
     const isCustomEvent = eventType === "ev";
     const isClickBatch = eventType === "ck";
     const isAbExposure = eventType === "ab";
@@ -2857,8 +2882,8 @@ export default async function handler(req, res) {
             `INSERT INTO analytics_events
              (site_id, organisation_id, session_id, consent_level, consent_stat, consent_func, consent_adv,
               url, pathname, page_host, country_code, region, device_type, referrer_host,
-              asn, as_org, is_hosting_ip, is_embedded, banner_exp, banner_variant)
-             VALUES ($1,$2,$3,'minimal',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+              asn, as_org, is_hosting_ip, is_embedded, banner_exp, banner_variant, ad_platform)
+             VALUES ($1,$2,$3,'minimal',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
             [
                 siteId, orgId, minSessionId,
                 cs === 1 || cs === true, cf === 1 || cf === true, ca === 1 || ca === true,
@@ -2866,6 +2891,7 @@ export default async function handler(req, res) {
                 country, region, deviceType, minReferrerHost,
                 network.asn, network.asOrg, network.isHosting,
                 isEmbeddedEvent, bannerExpId, bannerVariant,
+                adPlatform,
             ]
         ).catch(() => { pageviewInsertFailed = true; });
     } else {
@@ -2895,8 +2921,8 @@ export default async function handler(req, res) {
               browser_family, os_family, language, timezone,
               duration_sec, scroll_depth, attention_ms, pageview_id, is_new_visitor,
               gclid, msclkid, fbclid,
-              browser_topics, asn, as_org, is_hosting_ip, is_embedded, consent_granular, custom_dims, banner_exp, banner_variant, city, lat, lon, ga_blocked)
-             VALUES ($1,$2,$3,'full',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47)
+              browser_topics, asn, as_org, is_hosting_ip, is_embedded, consent_granular, custom_dims, banner_exp, banner_variant, city, lat, lon, ga_blocked, ad_platform)
+             VALUES ($1,$2,$3,'full',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48)
              ON CONFLICT (pageview_id) DO UPDATE SET
                duration_sec     = EXCLUDED.duration_sec,
                scroll_depth     = COALESCE(EXCLUDED.scroll_depth,     analytics_events.scroll_depth),
@@ -2908,7 +2934,8 @@ export default async function handler(req, res) {
                                        ELSE COALESCE(analytics_events.custom_dims, '{}'::jsonb) || EXCLUDED.custom_dims END,
                banner_exp       = COALESCE(EXCLUDED.banner_exp,       analytics_events.banner_exp),
                banner_variant   = COALESCE(EXCLUDED.banner_variant,   analytics_events.banner_variant),
-               ga_blocked       = COALESCE(EXCLUDED.ga_blocked,       analytics_events.ga_blocked)`,
+               ga_blocked       = COALESCE(EXCLUDED.ga_blocked,       analytics_events.ga_blocked),
+               ad_platform      = COALESCE(EXCLUDED.ad_platform,      analytics_events.ad_platform)`,
             [
                 siteId, orgId, String(sid).slice(0, 64),           // $1 $2 $3
                 cs === 1 || cs === true,                            // $4 consent_stat
@@ -2943,6 +2970,7 @@ export default async function handler(req, res) {
                 city,                                                      // $44 city (consented only)
                 point.lat, point.lon,                                      // $45 $46 city position, 0.1°
                 rawGa === 0 ? true : rawGa === 1 ? false : null,           // $47 ga_blocked
+                adPlatform,                                                // $48 ad_platform
             ]
         ).catch(() => { pageviewInsertFailed = true; });
     }
