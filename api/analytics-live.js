@@ -2,6 +2,7 @@ import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
 import { regionName } from "./_locations.js";
 import { isHeadlineConversionSql } from "./_conversions.js";
+import { campaignNames } from "./_campaign-names.js";
 /**
  * GET /api/analytics-live?domain=<domain>
  *
@@ -34,11 +35,10 @@ const ALLOWED_ORIGINS = [
 const SESSION_LOOKBACK = "24 hours";
 
 /**
- * Ad campaigns in the live window, from two queries' rows:
- *   visitRows  landing page views per (ad_platform, campaign): every visitor
- *              carries the platform name; the campaign tag is only stored for
- *              visitors who accepted statistics, so the rest is counted per
- *              platform without a campaign
+ * Ad campaigns in the live window:
+ *   visitRows  visitors from ads per (platform, campaign): active visitors who
+ *              accepted statistics, by the ad their visit started from (see
+ *              adVisitRows), and anonymous arrivals without a campaign
  *   convRows   headline conversions per (platform, campaign)
  * → { platforms: [{ platform, visits, untagged, conversions }],
  *     campaigns: [{ platform, campaign, visits, conversions }] }
@@ -64,6 +64,45 @@ export function liveCampaigns(visitRows, convRows) {
         platforms: [...plats.values()].sort(byActivity),
         campaigns: [...camps.values()].sort(byActivity).slice(0, 10),
     };
+}
+
+/**
+ * The platform an active visitor's session started from: the landing's
+ * platform name, else its click ID (a bare fbclid only with paid tags, as
+ * Facebook adds one to shared posts too).
+ */
+export function entryPlatform(r) {
+    if (r.entry_ad_platform) return r.entry_ad_platform;
+    if (r.has_gclid) return "google_ads";
+    if (r.has_msclkid) return "microsoft_ads";
+    if (r.has_fbclid && /cpc|ppc|paid|cpm|ads?$/i.test(r.entry_utm_medium || "")) return "meta_ads";
+    return null;
+}
+
+/**
+ * Visit rows for liveCampaigns: one per active consented visitor from an ad,
+ * plus the anonymous arrivals per platform (rows with platform, visits).
+ */
+export function adVisitRows(activeRows, anonRows) {
+    const out = [];
+    for (const r of activeRows || []) {
+        if (!r.pages) continue;
+        const p = entryPlatform(r);
+        if (p) out.push({ platform: p, campaign: r.entry_utm_campaign || null, visits: 1 });
+    }
+    for (const r of anonRows || []) {
+        const n = Math.max(0, Number(r.visits) || 0);
+        if (n) out.push({ platform: r.platform, campaign: null, visits: n });
+    }
+    return out;
+}
+
+/** A source whose campaign tag is an ID gets the campaign's name (campaignId keeps the ID). */
+async function namedSource(db, orgId, domain, source, platform) {
+    if (!source?.utmCampaign || !platform) return source;
+    const names = await campaignNames(db, orgId, domain, [{ platform, campaign: source.utmCampaign }]);
+    const name = names.get(`${platform}|${source.utmCampaign}`);
+    return name ? { ...source, utmCampaign: name, campaignId: source.utmCampaign } : source;
 }
 
 // Auto-collected technical events that would drown out the visitor journey.
@@ -104,7 +143,7 @@ function deriveSource(first, siteDomain) {
     };
 }
 
-async function sessionDetail(db, siteId, domain, sessionId) {
+async function sessionDetail(db, siteId, domain, sessionId, orgId) {
     const [pvRes, evRes, recRes] = await Promise.all([
         db.query(`
             SELECT received_at, pathname, page_host, title, duration_sec, scroll_depth,
@@ -112,7 +151,7 @@ async function sessionDetail(db, siteId, domain, sessionId) {
                    NULLIF(utm_source, '')    AS entry_utm_source,
                    NULLIF(utm_medium, '')    AS entry_utm_medium,
                    NULLIF(utm_campaign, '')  AS entry_utm_campaign,
-                   gclid IS NOT NULL AS has_gclid, msclkid IS NOT NULL AS has_msclkid, fbclid IS NOT NULL AS has_fbclid,
+                   gclid IS NOT NULL AS has_gclid, msclkid IS NOT NULL AS has_msclkid, fbclid IS NOT NULL AS has_fbclid, ad_platform,
                    country_code, region, city, device_type, browser_family, os_family, language, timezone,
                    screen_width, screen_height, viewport_width, viewport_height,
                    is_new_visitor, consent_stat, consent_func, consent_adv, consent_granular
@@ -181,7 +220,7 @@ async function sessionDetail(db, siteId, domain, sessionId) {
             marketing: last.consent_adv,
             granular: last.consent_granular,
         } : null,
-        source: deriveSource(first, domain),
+        source: await namedSource(db, orgId, domain, deriveSource(first, domain), entryPlatform({ ...first, entry_ad_platform: first.ad_platform })),
         pageviews: pvs.map((r) => ({
             at: r.received_at,
             path: r.pathname,
@@ -269,7 +308,7 @@ async function handler(req, res) {
     const rawSession = String(req.query.session || "").trim();
     if (rawSession) {
         try {
-            const detail = await sessionDetail(db, siteId, domain, rawSession.slice(0, 64));
+            const detail = await sessionDetail(db, siteId, domain, rawSession.slice(0, 64), orgId);
             if (!detail) return res.status(404).json({ error: "Session not found" });
             return res.status(200).json({ session: detail });
         } catch (err) {
@@ -445,6 +484,7 @@ async function handler(req, res) {
                     (ARRAY_AGG(NULLIF(e.utm_source, '')    ORDER BY e.received_at))[1] AS entry_utm_source,
                     (ARRAY_AGG(NULLIF(e.utm_medium, '')    ORDER BY e.received_at))[1] AS entry_utm_medium,
                     (ARRAY_AGG(NULLIF(e.utm_campaign, '')  ORDER BY e.received_at))[1] AS entry_utm_campaign,
+                    (ARRAY_AGG(e.ad_platform ORDER BY e.received_at))[1] AS entry_ad_platform,
                     (ARRAY_AGG(e.gclid   IS NOT NULL ORDER BY e.received_at))[1] AS has_gclid,
                     (ARRAY_AGG(e.msclkid IS NOT NULL ORDER BY e.received_at))[1] AS has_msclkid,
                     (ARRAY_AGG(e.fbclid  IS NOT NULL ORDER BY e.received_at))[1] AS has_fbclid
@@ -479,16 +519,18 @@ async function handler(req, res) {
             [siteId]
         ).catch(() => ({ rows: [] })),
 
-        // Ad visits arriving: landing page views carry the platform name for
-        // every visitor; the campaign tag only with statistics consent.
+        // Anonymous arrivals from ads in the window: visitors without statistics
+        // consent have no session, only the platform name on their landing.
+        // Those who accepted in the same page load (after_minimal) are already
+        // among the active visitors, so they're taken off.
         db.query(`
             SELECT ad_platform AS platform,
-                   CASE WHEN consent_level = 'full' THEN NULLIF(utm_campaign, '') END AS campaign,
-                   COUNT(*) AS visits
+                   COUNT(*) FILTER (WHERE consent_level <> 'full')
+                     - COUNT(*) FILTER (WHERE consent_level = 'full' AND after_minimal IS TRUE) AS visits
             FROM analytics_events
             WHERE site_id = $1 AND received_at >= NOW() - INTERVAL '30 minutes'
               AND is_embedded = false ${botClause} AND ad_platform IS NOT NULL
-            GROUP BY 1, 2`,
+            GROUP BY 1`,
             [siteId]
         ).catch(() => ({ rows: [] })),
 
@@ -563,6 +605,21 @@ async function handler(req, res) {
         botEventsHidden = hiddenRows[0]?.n || 0;
     }
 
+    // Campaign tags that are IDs get their names (cached; see _campaign-names.js)
+    const adCampaigns = liveCampaigns(adVisitRows(activeVisitorsRes.rows, adVisitsRes.rows), adConvRes.rows);
+    const names = await campaignNames(db, orgId, domain, [
+        ...adCampaigns.campaigns,
+        ...activeVisitorsRes.rows.filter((r) => r.pages).map((r) => ({ platform: entryPlatform(r), campaign: r.entry_utm_campaign })),
+    ]);
+    for (const c of adCampaigns.campaigns) {
+        const name = names.get(`${c.platform}|${c.campaign}`);
+        if (name) { c.campaignId = c.campaign; c.campaign = name; }
+    }
+    const withName = (source, platform) => {
+        const name = source?.utmCampaign && names.get(`${platform}|${source.utmCampaign}`);
+        return name ? { ...source, utmCampaign: name, campaignId: source.utmCampaign } : source;
+    };
+
     return res.status(200).json({
         asOf:     now.toISOString(),
         excludeBots,
@@ -611,7 +668,7 @@ async function handler(req, res) {
             activeUsers: parseInt(r.active_users || 0),
             events:      parseInt(r.events || 0),
         })),
-        adCampaigns: liveCampaigns(adVisitsRes.rows, adConvRes.rows),
+        adCampaigns,
         activeVisitors: activeVisitorsRes.rows.map(r => ({
             sessionId: r.session_id,
             path:      r.pathname,
@@ -627,7 +684,7 @@ async function handler(req, res) {
             isNew:     r.is_new ?? null,
             pages:     r.pages || 0,
             startedAt: r.started_at || null,
-            source:    r.pages ? deriveSource(r, domain) : null,
+            source:    r.pages ? withName(deriveSource(r, domain), entryPlatform(r)) : null,
         })),
     });
 }

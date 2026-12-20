@@ -399,7 +399,11 @@ async function _handler(req, res, orgId) {
                 [orgId, domain],
             ).catch(() => ({ rows: [] })),
             db.query(
-                `SELECT e.ad_platform, COUNT(*) AS landings, MIN(e.received_at) AS since
+                // A visitor who accepts sends the landing twice (anonymous, then
+                // full with after_minimal): count it once
+                `SELECT e.ad_platform,
+                        COUNT(*) - COUNT(*) FILTER (WHERE e.consent_level = 'full' AND e.after_minimal IS TRUE) AS landings,
+                        MIN(e.received_at) AS since
                    FROM analytics_events e
                    JOIN analytics_sites s ON s.id = e.site_id
                   WHERE s.organisation_id = $1 AND LOWER(s.domain) = LOWER($2) AND s.active = true

@@ -25,6 +25,7 @@ import {
     fetchGoogleAdsDailyConversions, fetchMetaAdsDailyConversions, fetchGoogleAdsClickCampaigns,
 } from "./_ad-platform-fetch.js";
 import { PLATFORMS, WINDOWS, compareAds, matchCampaign, weeklyRatios } from "./_ad-compare.js";
+import { saveCampaignNames } from "./_campaign-names.js";
 
 const ALLOWED_ORIGINS = [
     "https://www.intastellarconsents.com",
@@ -119,7 +120,12 @@ export async function oursFromAdClicks(db, siteId, from, toExcl) {
 /** Landing page views from each ad platform, and how many accepted ad cookies. */
 export async function adConsentByPlatform(db, siteId, from, toExcl) {
     const { rows } = await db.query(
-        `SELECT ad_platform, COUNT(*) AS landings, COUNT(*) FILTER (WHERE consent_adv) AS accepted, MIN(received_at) AS since
+        // A visitor who accepts sends the landing twice: an anonymous row before
+        // the choice, then a full one flagged after_minimal. Count it once, or
+        // the acceptance rate reads too low.
+        `SELECT ad_platform,
+                COUNT(*) - COUNT(*) FILTER (WHERE consent_level = 'full' AND after_minimal IS TRUE) AS landings,
+                COUNT(*) FILTER (WHERE consent_adv) AS accepted, MIN(received_at) AS since
            FROM analytics_events
           WHERE site_id = $1 AND received_at >= $2 AND received_at < $3 AND ad_platform IS NOT NULL
             AND is_embedded = false AND NOT (is_hosting_ip IS TRUE AND consent_level <> 'full')
@@ -196,6 +202,11 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
         siteId ? declinedSamePage(db, siteId, from, toExcl) : {},
     ]);
     for (const [p, n] of Object.entries(declinedConv)) consent[p] = { ...(consent[p] || { landings: 0, accepted: 0 }), declinedConversions: n };
+
+    // Keep campaign names for pages that only see an ID (Live View)
+    for (const r of platformRows) {
+        if (r.campaigns.length) saveCampaignNames(db, member.organisationId, domain, r.platform, r.campaigns).catch(() => {});
+    }
 
     // Spend in one currency
     const currencies = [...new Set(platformRows.flatMap((r) => r.campaigns.map((c) => c.currency)).filter(Boolean))];

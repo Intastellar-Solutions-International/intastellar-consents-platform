@@ -290,3 +290,74 @@ test("ad compare: measured declined conversions reach the platform split", () =>
     assert.equal(out.totals.declinedMeasured, 5);
     assert.equal(out.totals.splitKnown, false, "the rest is still unknown without an ad-cookie rate");
 });
+
+test("live view: ad campaigns right now, per platform and campaign", async () => {
+    const { liveCampaigns } = await import("../api/analytics-live.js");
+    const out = liveCampaigns(
+        [
+            { platform: "google_ads", campaign: "Winter sale", visits: "5" },
+            { platform: "google_ads", campaign: null, visits: "3" },      // no statistics consent: no campaign
+            { platform: "meta_ads", campaign: "Retargeting", visits: "2" },
+        ],
+        [
+            { platform: "google_ads", campaign: "Winter sale", conversions: "1" },
+            { platform: "google_ads", campaign: null, conversions: "1" }, // declined, counted by platform only
+        ],
+    );
+    assert.deepEqual(out.platforms[0], { platform: "google_ads", visits: 8, untagged: 3, conversions: 2 });
+    assert.deepEqual(out.campaigns.map((c) => [c.campaign, c.visits, c.conversions]), [["Winter sale", 5, 1], ["Retargeting", 2, 0]]);
+    assert.deepEqual(liveCampaigns([], []), { platforms: [], campaigns: [] });
+});
+
+test("campaign names: cached first, the platform asked once an hour for unknown IDs", async () => {
+    const { campaignNames, isCampaignId } = await import("../api/_campaign-names.js");
+    assert.equal(isCampaignId("120252562368290338"), true);
+    assert.equal(isCampaignId("Winter sale"), false);
+
+    const now = Date.now();
+    let lookedUpAt = null, fetched = 0;
+    const saved = [];
+    const db = {
+        async query(sql, args) {
+            if (/CREATE TABLE/.test(sql)) return { rows: [] };
+            if (/FROM ad_campaign_names/.test(sql)) {
+                const rows = [{ platform: "google_ads", campaign_id: "111111", name: "Brand", updated_at: new Date(now) }];
+                if (lookedUpAt) rows.push({ platform: "meta_ads", campaign_id: "*", name: null, updated_at: new Date(lookedUpAt) });
+                return { rows };
+            }
+            if (/FROM ad_platform_connections/.test(sql)) return { rows: args[2].map((p) => ({ platform: p, account_id: "a", access_token: "t", expires_at: new Date(now + 3600e3) })) };
+            if (/INSERT INTO ad_campaign_names/.test(sql)) { saved.push(...args[3]); if (args[3].includes("*")) lookedUpAt = now; return { rows: [] }; }
+            return { rows: [] };
+        },
+    };
+    const fetchers = { meta_ads: async () => { fetched++; return [{ id: "120252562368290338", name: "Winter sale" }, { id: "999", name: "Other" }]; } };
+    const items = [{ platform: "google_ads", campaign: "111111" }, { platform: "meta_ads", campaign: "120252562368290338" }, { platform: "meta_ads", campaign: "Named already" }];
+
+    const first = await campaignNames(db, 7, "acme.test", items, { fetchers, now });
+    assert.equal(first.get("google_ads|111111"), "Brand", "from the cache, no call");
+    assert.equal(first.get("meta_ads|120252562368290338"), "Winter sale", "asked Meta for the unknown ID");
+    assert.ok(saved.includes("120252562368290338") && saved.includes("*"));
+    assert.equal(fetched, 1);
+
+    // Still unnamed in the cache (the mock doesn't keep it): not asked again within the hour…
+    await campaignNames(db, 7, "acme.test", [{ platform: "meta_ads", campaign: "555555" }], { fetchers, now: now + 60e3 });
+    assert.equal(fetched, 1);
+    // …but after it
+    await campaignNames(db, 7, "acme.test", [{ platform: "meta_ads", campaign: "555555" }], { fetchers, now: now + 2 * 3600e3 });
+    assert.equal(fetched, 2);
+
+    // A failing database never breaks the page
+    const broken = { async query() { throw new Error("down"); } };
+    assert.equal((await campaignNames(broken, 7, "acme.test", items, { fetchers })).size, 0);
+});
+
+test("live view: ad visitors are active visitors by the ad their visit started from", async () => {
+    const { adVisitRows, entryPlatform } = await import("../api/analytics-live.js");
+    assert.equal(entryPlatform({ has_gclid: true }), "google_ads");
+    assert.equal(entryPlatform({ has_fbclid: true, entry_utm_medium: "" }), null, "a bare fbclid is a shared post");
+    assert.equal(entryPlatform({ has_fbclid: true, entry_utm_medium: "paid" }), "meta_ads");
+    assert.deepEqual(adVisitRows(
+        [{ pages: 3, has_gclid: true, entry_utm_campaign: "24162287646" }, { pages: 0, has_gclid: true }, { pages: 2 }],
+        [{ platform: "meta_ads", visits: "2" }, { platform: "google_ads", visits: "-1" }],
+    ), [{ platform: "google_ads", campaign: "24162287646", visits: 1 }, { platform: "meta_ads", campaign: null, visits: 2 }]);
+});

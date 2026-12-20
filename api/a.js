@@ -361,6 +361,10 @@ async function ensureTables(db) {
         -- conversions of visitors who declined can be counted per platform
         -- without any identifier.
         ALTER TABLE analytics_custom_events ADD COLUMN IF NOT EXISTS ad_platform VARCHAR(16);
+        -- A full page view sent after the visitor accepted, in a page load that
+        -- already sent an anonymous (minimal) one: the same landing twice. Counts
+        -- of landings subtract these. One bit about the page load, no identifier.
+        ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS after_minimal BOOLEAN;
         ALTER TABLE analytics_clicks ADD COLUMN IF NOT EXISTS target_text      VARCHAR(80);
         -- Client-generated per-pageload id. The embed sends a full event twice
         -- (once on load, once on exit with duration/scroll_depth filled in) —
@@ -882,7 +886,7 @@ function devType(){var w=screen.width;return w<768?'m':w<1024?'t':'d';}
 function getLang(){try{return(navigator.language||'').slice(0,20);}catch(e){return '';}}
 function getTz(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){return '';}}
 
-var t0=Date.now(),fullFired=false,exitSent=false,maxScroll=0;
+var t0=Date.now(),fullFired=false,exitSent=false,maxScroll=0,minSent=false;
 // One id per page load, sent on both the entry and exit full-event calls so
 // the server can upsert a single row per pageview instead of inserting twice.
 var pvid=Math.random().toString(36).slice(2,10)+Date.now().toString(36);
@@ -1426,6 +1430,7 @@ function adPlat(search){
 
 function sendMinimal(c){
   // No sid: a minimal pageview must not create or read the session cookie.
+  minSent=true;
   var pl={s:SITE,cl:'minimal',u:location.pathname,r:_spaRef||document.referrer||'',h:getHost(),dt:devType(),cs:hasStat(c)?1:0,cf:hasFun(c)?1:0,ca:hasAdv(c)?1:0,emb:EMB?1:0,ap:adPlat()};
   var be=bannerExp();if(be){pl.be=be.e;pl.bv=be.v;}
   send(JSON.stringify(pl));
@@ -1477,6 +1482,7 @@ function sendFull(c,final){
     final:final?1:0,
     ga:final?gaState(c):undefined,
     ap:adPlat(),
+    am:minSent?1:undefined,
     nv:newVisitorFlag(),
     gc:_iaCid.g||undefined,mc:_iaCid.ms||undefined,fc:_iaCid.fb||undefined
   };
@@ -1708,7 +1714,7 @@ var _spaLastPath=location.pathname+location.search;
     }
     t0=Date.now();
     pvid=Math.random().toString(36).slice(2,10)+Date.now().toString(36);
-    maxScroll=0;fullFired=false;exitSent=false;
+    maxScroll=0;fullFired=false;exitSent=false;minSent=false;
     attnMs=[0,0,0,0,0,0,0,0,0,0];attnLastTick=null;
     clickBuf.splice(0,clickBuf.length);
     var cn=getConsents();
@@ -2434,7 +2440,7 @@ export default async function handler(req, res) {
             us, um, uc, uk, dt, sw, sh, vw, vh, lang, tz, sd, at: rawAttentionMs, ph, ck,
             dur, cs, cf, ca, emb, g: isGranular, n: eventName, v: eventValue, cur: eventCurrency,
             txn: eventTransactionId, pr: rawProducts, ed: rawExtraData, src: eventSource, tid: abTestId, vid: abVariantId, nv,
-            gc: gclid, mc: msclkid, fc: fbclid, so: rawSaleOptOut, gp: rawGpc, ga: rawGa, ap: rawAdPlat,
+            gc: gclid, mc: msclkid, fc: fbclid, so: rawSaleOptOut, gp: rawGpc, ga: rawGa, ap: rawAdPlat, am: rawAfterMinimal,
             bt: rawBrowserTopics, cd: rawDims, be: rawBannerExp, bv: rawBannerVariant } = body;
 
     // See is_embedded column comment in ensureTables() — true when the embed
@@ -2932,8 +2938,8 @@ export default async function handler(req, res) {
               browser_family, os_family, language, timezone,
               duration_sec, scroll_depth, attention_ms, pageview_id, is_new_visitor,
               gclid, msclkid, fbclid,
-              browser_topics, asn, as_org, is_hosting_ip, is_embedded, consent_granular, custom_dims, banner_exp, banner_variant, city, lat, lon, ga_blocked, ad_platform)
-             VALUES ($1,$2,$3,'full',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48)
+              browser_topics, asn, as_org, is_hosting_ip, is_embedded, consent_granular, custom_dims, banner_exp, banner_variant, city, lat, lon, ga_blocked, ad_platform, after_minimal)
+             VALUES ($1,$2,$3,'full',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49)
              ON CONFLICT (pageview_id) DO UPDATE SET
                duration_sec     = EXCLUDED.duration_sec,
                scroll_depth     = COALESCE(EXCLUDED.scroll_depth,     analytics_events.scroll_depth),
@@ -2946,7 +2952,8 @@ export default async function handler(req, res) {
                banner_exp       = COALESCE(EXCLUDED.banner_exp,       analytics_events.banner_exp),
                banner_variant   = COALESCE(EXCLUDED.banner_variant,   analytics_events.banner_variant),
                ga_blocked       = COALESCE(EXCLUDED.ga_blocked,       analytics_events.ga_blocked),
-               ad_platform      = COALESCE(EXCLUDED.ad_platform,      analytics_events.ad_platform)`,
+               ad_platform      = COALESCE(EXCLUDED.ad_platform,      analytics_events.ad_platform),
+               after_minimal    = COALESCE(EXCLUDED.after_minimal,    analytics_events.after_minimal)`,
             [
                 siteId, orgId, String(sid).slice(0, 64),           // $1 $2 $3
                 cs === 1 || cs === true,                            // $4 consent_stat
@@ -2982,6 +2989,7 @@ export default async function handler(req, res) {
                 point.lat, point.lon,                                      // $45 $46 city position, 0.1°
                 rawGa === 0 ? true : rawGa === 1 ? false : null,           // $47 ga_blocked
                 adPlatform,                                                // $48 ad_platform
+                rawAfterMinimal === 1 || rawAfterMinimal === true ? true : null, // $49 after_minimal
             ]
         ).catch(() => { pageviewInsertFailed = true; });
     }
