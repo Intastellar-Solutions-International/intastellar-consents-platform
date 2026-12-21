@@ -61,7 +61,7 @@ function signupUrl() {
         Entry: "webauthsignin",
         scope: "profile",
     });
-    return `https://www.intastellaraccounts.com/Signup/?${params}`;
+    return `https://www.intastellaraccounts.com/SignUp/?${params}`;
 }
 
 // Icons for the three selling points; their text is in loginTranslations.js.
