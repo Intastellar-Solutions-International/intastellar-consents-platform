@@ -51,6 +51,8 @@ import ShieldAlerts from "./Pages/Shield/Alerts";
 import ShieldPrivacy from "./Pages/Shield/Privacy";
 import CreateUser from "./Pages/Settings/CreateUser";
 import AuthLogin from "./Login/AuthLogin";
+import { productFromPath, productHome } from "./Login/completeSignIn.js";
+import { loginPathFor } from "./Functions/session.js";
 import Experiments from "./Pages/Experiments/Experiments";
 import AuditReport from "./Pages/Reports/AuditReport";
 import MarketingReport from "./Pages/Reports/MarketingReport";
@@ -184,9 +186,12 @@ export default function App() {
         const globals = appStorage.getItem("globals");
         const path = window.location.pathname;
         const isApiRoute = path === "/api" || path.startsWith("/api/");
-        // /auth-login signs in from Intastellar Accounts' ?token=, so it's open signed out.
-        if (!globals && path !== "/login" && path !== "/" && path !== "/auth-login" && !isApiRoute && !isStyleguideRoute()) {
-            window.location.replace("/login");
+        // /login/<service> and /auth-login (signing in from Intastellar
+        // Accounts' ?token=) are open signed out. Elsewhere: the login of the
+        // product the page belongs to.
+        const isLoginRoute = /^\/(login|auth-login)(\/|$)/.test(path);
+        if (!globals && path !== "/" && !isLoginRoute && !isApiRoute && !isStyleguideRoute()) {
+            window.location.replace(loginPathFor(path));
         }
     }, []);
 
@@ -217,6 +222,12 @@ export default function App() {
     if (appStorage.getItem("globals") != null) {
         const path = window.location.pathname;
         // Only redirect if id is present and not already on dashboard
+        // Signed in at a product's login (/login/shield): that product.
+        const loginProduct = productFromPath(path);
+        if (loginProduct && path.startsWith("/login/")) {
+            window.location.replace(productHome(loginProduct, id));
+            return null;
+        }
         if ((path === "/login" || path === "/") && id) {
             if (!path.startsWith("/" + id + "/dashboard")) {
                 window.location.replace("/" + id + "/dashboard");
@@ -891,7 +902,7 @@ export default function App() {
                                                 <PlatformSelector setId={setId} platforms={JSON.parse(appStorage.getItem("globals"))?.access?.type} />
                                             </ErrorBoundary>
                                         </Route>
-                                        <Route path="/login" exact>
+                                        <Route path={["/login", "/login/:service"]} exact>
                                             <Login />
                                         </Route>
                                         <Route path="/auth-login">
@@ -1074,10 +1085,10 @@ export default function App() {
         return (
             <Router>
                 <Switch>
-                    <Route path="/login" exact>
+                    <Route path={["/login", "/login/:service"]} exact>
                         <Login />
                     </Route>
-                    <Route path="/auth-login" exact>
+                    <Route path={["/auth-login", "/auth-login/:service"]} exact>
                         <ErrorBoundary>
                             <AuthLogin />
                         </ErrorBoundary>

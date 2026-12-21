@@ -1,5 +1,6 @@
 import { run } from "./_harness.mjs";
 import "./custom-domains.test.mjs";
+import "./login-paths.test.mjs";
 import "./cron-auth.test.mjs";
 import "./schema-once.test.mjs";
 import "./file-dropzone.test.mjs";

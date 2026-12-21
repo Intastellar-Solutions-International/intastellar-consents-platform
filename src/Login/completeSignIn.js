@@ -13,14 +13,36 @@ const SIGN_IN_TIMEOUT_MS = 30000;
 
 // The products the login page can open; the last choice is remembered
 // on this device. `service` is the name Intastellar Accounts shows (its
-// service parameter).
+// service parameter); `slug` is the product's login path, /login/<slug>
+// (and /auth-login/<slug> on the way back from creating an account).
 export const PRODUCTS = [
-    { id: "cmp", icon: "shield-check", service: "Intastellar Consents" },
-    { id: "analytics", icon: "bar-chart", service: "Intastellar Analytics" },
-    { id: "shield", icon: "shield-ban", service: "Intastellar Shield" },
+    { id: "cmp", slug: "consents", icon: "shield-check", service: "Intastellar Consents" },
+    { id: "analytics", slug: "analytics", icon: "bar-chart", service: "Intastellar Analytics" },
+    { id: "shield", slug: "shield", icon: "shield-ban", service: "Intastellar Shield" },
 ];
 
-export const serviceName = (product) => (PRODUCTS.find((p) => p.id === product) || PRODUCTS[0]).service;
+const productInfo = (product) => PRODUCTS.find((p) => p.id === product) || PRODUCTS[0];
+export const serviceName = (product) => productInfo(product).service;
+export const productSlug = (product) => productInfo(product).slug;
+
+// The product named by the path's second segment (/login/shield,
+// /auth-login/analytics); null when there is none or it isn't one.
+export function productFromPath(pathname = window.location.pathname) {
+    const slug = String(pathname || "").split("/")[2];
+    return PRODUCTS.find((p) => p.slug === slug)?.id || null;
+}
+
+export function rememberProduct(product) {
+    try { localStorage.setItem(PRODUCT_KEY, product); } catch { /* private mode */ }
+}
+
+// Where a signed-in visitor of /login/<slug> belongs. `platform` is the
+// stored CMP platform id (App's `id`), if there is one.
+export function productHome(product, platform) {
+    if (product === "analytics") return "/analytics";
+    if (product === "shield") return "/shield";
+    return platform ? `/${platform}/dashboard` : "/dashboard";
+}
 export const PRODUCT_KEY = "login_product";
 
 export function readProduct() {
@@ -56,16 +78,7 @@ export function completeSignIn(account, product = "cmp") {
             window.location.href = returnTo;
             return;
         }
-        const platform = localStorage.getItem("platform");
-        if (product === "analytics") {
-            window.location.href = "/analytics";
-        } else if (product === "shield") {
-            window.location.href = "/shield";
-        } else if (platform == null || platform === undefined) {
-            window.location.href = "/dashboard";
-        } else {
-            window.location.href = `/${platform}/dashboard`;
-        }
+        window.location.href = productHome(product, localStorage.getItem("platform"));
     })
     .finally(() => clearTimeout(timer));
 }

@@ -24,9 +24,21 @@ export function rememberReturnTo(path = window.location.pathname + window.locati
     try { sessionStorage.setItem(RETURN_KEY, path); } catch { /* storage blocked: just no return */ }
 }
 
+// The login page for the product a path belongs to (/login/<service>,
+// see src/Login/completeSignIn.js): Analytics and Shield by their prefix,
+// Consents by its /consents (formerly /gdpr) pages. Shared pages such as
+// /settings get the plain /login, which opens the last product chosen.
+export function loginPathFor(pathname = window.location.pathname) {
+    const p = String(pathname || "");
+    if (/^\/analytics(\/|$)/.test(p)) return "/login/analytics";
+    if (/^\/shield(\/|$)/.test(p)) return "/login/shield";
+    if (/^\/(consents|gdpr)(\/|$)/.test(p)) return "/login/consents";
+    return "/login";
+}
+
 export function redirectToLogin() {
     rememberReturnTo();
-    window.location.href = "/login";
+    window.location.href = loginPathFor();
 }
 
 // Read once after a successful login; null when there's nowhere to return to.

@@ -1,5 +1,6 @@
 // Where Intastellar Accounts sends people back with ?token= (after creating
-// an account from the login page's "Create an account"). Verifies the token
+// an account from the login page's "Create an account"), at
+// /auth-login/<service> for the product chosen there. Verifies the token
 // with Intastellar Accounts, then finishes signing in like the login page.
 import "./LoginPage.css";
 import { productLogo } from "./productLogos.js";
@@ -7,24 +8,26 @@ import AppBackdrop from "./AppBackdrop.js";
 import { Icon } from "../Components/ui/icons.js";
 import { TRANSLATIONS } from "./loginTranslations.js";
 import { useLanguage } from "../i18n/index.js";
-import { accountFromToken, completeSignIn, readProduct } from "./completeSignIn.js";
+import { accountFromToken, completeSignIn, productFromPath, productSlug, readProduct, rememberProduct } from "./completeSignIn.js";
 
 const { useState, useEffect } = React;
 
 export default function AuthLogin() {
     const t = TRANSLATIONS[useLanguage()];
-    const [product] = useState(readProduct);
+    // /auth-login/<service>: the product the account was created from.
+    const [product] = useState(() => productFromPath() || readProduct());
     // Translation key of what went wrong; null while signing in.
     const [error, setError] = useState(null);
 
     useEffect(() => {
         const token = new URLSearchParams(window.location.search).get("token");
         // The token is a credential: out of the address bar and history.
-        window.history.replaceState(window.history.state, "", "/auth-login");
+        window.history.replaceState(window.history.state, "", window.location.pathname);
         if (!token) {
-            window.location.replace("/login");
+            window.location.replace(`/login/${productSlug(product)}`);
             return;
         }
+        rememberProduct(product);
         accountFromToken(token)
             .catch((err) => { err.signInStep = "token"; throw err; })
             .then((account) => completeSignIn(account, product))
@@ -58,7 +61,7 @@ export default function AuthLogin() {
                             <Icon name="alert-triangle" size={16} />
                             <span>{t[error]}</span>
                         </p>
-                        <a href="/login" className="int-login__signin-btn">
+                        <a href={`/login/${productSlug(product)}`} className="int-login__signin-btn">
                             <span className="int-login__signin-btn-inner">{t.tryAgain}</span>
                         </a>
                     </>

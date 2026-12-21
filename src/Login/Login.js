@@ -5,7 +5,7 @@ import AppBackdrop from "./AppBackdrop.js";
 import API from "../API/api.js";
 import { useIntastellar } from "@intastellar/signin-sdk-react";
 import appStorage from '../Functions/storage.js';
-import { CLIENT_ID, completeSignIn, PRODUCTS, PRODUCT_KEY, readProduct, serviceName } from "./completeSignIn.js";
+import { CLIENT_ID, completeSignIn, PRODUCTS, productFromPath, productSlug, readProduct, rememberProduct, serviceName } from "./completeSignIn.js";
 import { Icon } from "../Components/ui/icons.js";
 import { TRANSLATIONS } from "./loginTranslations.js";
 import { useLanguage, setLanguage } from "../i18n/index.js";
@@ -49,7 +49,7 @@ const POPUP_STALL_MS = 90000;
 function signupUrl(product) {
     const params = new URLSearchParams({
         service: serviceName(product),
-        continue: `${window.location.host}/auth-login`,
+        continue: `${window.location.host}/auth-login/${productSlug(product)}`,
         entryFlow: btoa("profile"),
         key: CLIENT_ID,
         access_id: window.location.hostname,
@@ -149,10 +149,18 @@ export default function Login() {
     const [signingIn, setSigningIn] = useState(null);
     const [loginError, setLoginError] = useState(null);
     const [hiddenAccounts, setHiddenAccounts] = useState(readHiddenAccounts);
-    const [product, setProduct] = useState(readProduct);
+    // /login/<service> opens that product; plain /login the last one chosen.
+    const [product, setProduct] = useState(() => productFromPath() || readProduct());
+    useEffect(() => {
+        if (productFromPath()) rememberProduct(product);
+        // An unknown /login/<x>: the plain login page.
+        else if (window.location.pathname !== "/login") window.history.replaceState(window.history.state, "", "/login" + window.location.search);
+    }, []);
+    // The address follows the choice, so it can be bookmarked or shared.
     const chooseProduct = (id) => {
         setProduct(id);
-        try { localStorage.setItem(PRODUCT_KEY, id); } catch { /* private mode */ }
+        rememberProduct(id);
+        window.history.replaceState(window.history.state, "", `/login/${productSlug(id)}${window.location.search}`);
     };
     // The page speaks about the chosen product: "<key>_analytics" and
     // "<key>_shield" texts replace "<key>" when that product is selected.
