@@ -473,7 +473,7 @@ export default function Login() {
                             {/* Account creation at Intastellar Accounts, with the same
                                 parameters the SDK sends, so it comes back to this site. */}
                             <a
-                                href={`https://www.intastellaraccounts.com/Signup/?service=Intastellar+Consents&continue=${encodeURIComponent(window.location.host)}&entryFlow=cHJvZmlsZQ%3D%3D&key=${CLIENT_ID}&access_id=${encodeURIComponent(window.location.hostname)}&passive=true&flowName=GeneralOAuthFlow&Entry=webauthsignin&scope=profile`}
+                                href={`https://www.intastellaraccounts.com/SignUp/?service=Intastellar+Consents&continue=${encodeURIComponent(window.location.host)}&entryFlow=cHJvZmlsZQ%3D%3D&key=${CLIENT_ID}&access_id=${encodeURIComponent(window.location.hostname)}&passive=true&flowName=GeneralOAuthFlow&Entry=webauthsignin&scope=profile`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="int-login__link"
