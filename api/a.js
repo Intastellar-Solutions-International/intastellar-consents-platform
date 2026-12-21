@@ -1933,12 +1933,18 @@ function _formId(form){
       var tp=(el.type||'text').toLowerCase();
       if(SKIP_TYPES[tp]||SKIP_NAMES.test(el.name))return;
       var fid=_formId(form);
+      // The browser's message is in the visitor's language ("Vælg et punkt på
+      // listen", "Wähle ein Element…"); the reason is the same everywhere, so
+      // reports can group by it.
+      var v=el.validity||{},reason=null;
+      for(var rk in {valueMissing:1,typeMismatch:1,patternMismatch:1,tooShort:1,tooLong:1,rangeUnderflow:1,rangeOverflow:1,stepMismatch:1,badInput:1,customError:1}){if(v[rk]){reason=rk;break;}}
       track('form_error',{data:{
         formId:fid,
         formClass:(form.className||'').slice(0,80),
         field:el.name.slice(0,40),
         fieldType:tp,
         errorType:'validation',
+        reason:reason,
         message:(el.validationMessage||'').slice(0,120)
       }});
     }catch(err){}
