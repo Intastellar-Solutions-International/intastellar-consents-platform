@@ -5,7 +5,7 @@ import AppBackdrop from "./AppBackdrop.js";
 import API from "../API/api.js";
 import { useIntastellar } from "@intastellar/signin-sdk-react";
 import appStorage from '../Functions/storage.js';
-import { CLIENT_ID, completeSignIn, PRODUCTS, PRODUCT_KEY, readProduct } from "./completeSignIn.js";
+import { CLIENT_ID, completeSignIn, PRODUCTS, PRODUCT_KEY, readProduct, serviceName } from "./completeSignIn.js";
 import { Icon } from "../Components/ui/icons.js";
 import { TRANSLATIONS } from "./loginTranslations.js";
 import { useLanguage, setLanguage } from "../i18n/index.js";
@@ -44,11 +44,11 @@ function clearSignInCookie() {
 // How long to wait on the popup before offering to try again.
 const POPUP_STALL_MS = 90000;
 
-// Intastellar Accounts' account creation; afterwards it sends the new
-// account back to /auth-login with its token.
-function signupUrl() {
+// Intastellar Accounts' account creation for the chosen product;
+// afterwards it sends the new account back to /auth-login with its token.
+function signupUrl(product) {
     const params = new URLSearchParams({
-        service: "Intastellar Consents",
+        service: serviceName(product),
         continue: `${window.location.host}/auth-login`,
         entryFlow: btoa("profile"),
         key: CLIENT_ID,
@@ -59,6 +59,23 @@ function signupUrl() {
         scope: "profile",
     });
     return `https://www.intastellaraccounts.com/SignUp/?${params}`;
+}
+
+// Intastellar Accounts' account picker, to sign in with another account.
+function otherAccountUrl(product) {
+    const params = new URLSearchParams({
+        service: serviceName(product),
+        continue: window.location.host,
+        authuser: "1",
+        entryFlow: btoa("profile"),
+        key: CLIENT_ID,
+        access_id: window.location.hostname,
+        passive: "true",
+        flowName: "GeneralOAuthFlow",
+        Entry: "webauthsignin",
+        scope: "profile",
+    });
+    return `https://www.intastellaraccounts.com/signin/v2/ws/identifier?${params}`;
 }
 
 // Icons for the three selling points; their text is in loginTranslations.js.
@@ -194,7 +211,8 @@ export default function Login() {
 
     const { isLoading, signin, users, error: sdkError } = useIntastellar({
         clientId: CLIENT_ID,
-        appName: "Intastellar Consents",
+        // Read on every sign-in, so it follows the product choice.
+        appName: serviceName(product),
         loginCallback: (account) => onLogin.current(account),
         scopes: "profile",
         type: "signin",
@@ -421,7 +439,7 @@ export default function Login() {
                         {visibleUsers.length > 0 && !isLoading && !popupOpen && (
                             <p className="int-login__switch">
                                 <a
-                                    href={`https://www.intastellaraccounts.com/signin/v2/ws/identifier?service=Intastellar+Consents+%7C+CMP&continue=${window.location.host}&authuser=1&entryFlow=cHJvZmlsZQ%3D%3D&key=${CLIENT_ID}&access_id=${window.location.hostname}&passive=true&flowName=GeneralOAuthFlow&Entry=webauthsignin&scope=profile`}
+                                    href={otherAccountUrl(product)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="int-login__link"
@@ -436,7 +454,7 @@ export default function Login() {
                             {/* Account creation at Intastellar Accounts, with the same
                                 parameters the SDK sends. In this tab, so it comes back to
                                 /auth-login with ?token= and the account is signed in. */}
-                            <a href={signupUrl()} className="int-login__link">
+                            <a href={signupUrl(product)} className="int-login__link">
                                 {t.createAccount}
                             </a>
                         </p>

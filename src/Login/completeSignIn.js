@@ -12,12 +12,15 @@ export const CLIENT_ID = "d2eefd7f1564fa4c9714000456183a6b0f51e8c9519e1089ec41ce
 const SIGN_IN_TIMEOUT_MS = 30000;
 
 // The products the login page can open; the last choice is remembered
-// on this device.
+// on this device. `service` is the name Intastellar Accounts shows (its
+// service parameter).
 export const PRODUCTS = [
-    { id: "cmp", icon: "shield-check" },
-    { id: "analytics", icon: "bar-chart" },
-    { id: "shield", icon: "shield-ban" },
+    { id: "cmp", icon: "shield-check", service: "Intastellar Consents" },
+    { id: "analytics", icon: "bar-chart", service: "Intastellar Analytics" },
+    { id: "shield", icon: "shield-ban", service: "Intastellar Shield" },
 ];
+
+export const serviceName = (product) => (PRODUCTS.find((p) => p.id === product) || PRODUCTS[0]).service;
 export const PRODUCT_KEY = "login_product";
 
 export function readProduct() {
