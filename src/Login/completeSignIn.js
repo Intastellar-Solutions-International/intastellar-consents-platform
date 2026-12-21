@@ -11,11 +11,12 @@ export const CLIENT_ID = "d2eefd7f1564fa4c9714000456183a6b0f51e8c9519e1089ec41ce
 // How long the organisation lookup after sign-in may take.
 const SIGN_IN_TIMEOUT_MS = 30000;
 
-// The two products the login page can open; the last choice is remembered
+// The products the login page can open; the last choice is remembered
 // on this device.
 export const PRODUCTS = [
     { id: "cmp", icon: "shield-check" },
     { id: "analytics", icon: "bar-chart" },
+    { id: "shield", icon: "shield-ban" },
 ];
 export const PRODUCT_KEY = "login_product";
 
@@ -34,7 +35,7 @@ export function accountFromToken(token) {
 }
 
 // Looks up the account's organisations, stores the session and opens the
-// chosen product (CMP dashboard or Analytics). Rejects when the account can't be signed in — with
+// chosen product (CMP dashboard, Analytics or Shield). Rejects when the account can't be signed in — with
 // err.name "AbortError" when it took longer than SIGN_IN_TIMEOUT_MS — so the
 // page can say so instead of sitting on the loading state.
 export function completeSignIn(account, product = "cmp") {
@@ -55,6 +56,8 @@ export function completeSignIn(account, product = "cmp") {
         const platform = localStorage.getItem("platform");
         if (product === "analytics") {
             window.location.href = "/analytics";
+        } else if (product === "shield") {
+            window.location.href = "/shield";
         } else if (platform == null || platform === undefined) {
             window.location.href = "/dashboard";
         } else {

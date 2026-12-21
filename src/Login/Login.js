@@ -1,8 +1,5 @@
 import "./LoginPage.css";
-import logo from "../Components/Header/logo.svg";
-// Same brand lockup as logo.svg ("Intastellar Consents") with ANALYTICS
-// as the product name; the header shows it in Analytics mode too.
-import logoAnalytics from "../Components/Header/logo-analytics.svg";
+import { productLogo } from "./productLogos.js";
 // The app, blurred, behind the sign-in dialog.
 import AppBackdrop from "./AppBackdrop.js";
 import API from "../API/api.js";
@@ -68,6 +65,7 @@ function signupUrl() {
 const POINT_ICONS = {
     cmp: ["shield-check", "bar-chart", "share"],
     analytics: ["fingerprint", "trending-up", "bar-chart"],
+    shield: ["shield-ban", "trending-up", "layers"],
 };
 
 function fullNameOf(user) {
@@ -139,9 +137,9 @@ export default function Login() {
         setProduct(id);
         try { localStorage.setItem(PRODUCT_KEY, id); } catch { /* private mode */ }
     };
-    // The page speaks about the chosen product: "<key>_analytics" texts
-    // replace "<key>" when Analytics is selected.
-    const tp = (key) => (product === "analytics" && t[`${key}_analytics`]) || t[key];
+    // The page speaks about the chosen product: "<key>_analytics" and
+    // "<key>_shield" texts replace "<key>" when that product is selected.
+    const tp = (key) => (product !== "cmp" && t[`${key}_${product}`]) || t[key];
 
     useEffect(() => {
         document.title = tp("documentTitle");
@@ -297,8 +295,8 @@ export default function Login() {
                     remounts it so the swap fades in. */}
                 <img
                     key={product}
-                    src={product === "analytics" ? logoAnalytics : logo}
-                    alt={product === "analytics" ? "Intastellar Analytics" : "Intastellar Consents"}
+                    src={productLogo(product).src}
+                    alt={productLogo(product).alt}
                     className="int-login__logo"
                     decoding="async"
                 />

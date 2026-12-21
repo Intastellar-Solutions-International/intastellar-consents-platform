@@ -2,8 +2,7 @@
 // an account from the login page's "Create an account"). Verifies the token
 // with Intastellar Accounts, then finishes signing in like the login page.
 import "./LoginPage.css";
-import logo from "../Components/Header/logo.svg";
-import logoAnalytics from "../Components/Header/logo-analytics.svg";
+import { productLogo } from "./productLogos.js";
 import AppBackdrop from "./AppBackdrop.js";
 import { Icon } from "../Components/ui/icons.js";
 import { TRANSLATIONS } from "./loginTranslations.js";
@@ -37,7 +36,7 @@ export default function AuthLogin() {
     }, []);
 
     useEffect(() => {
-        document.title = (product === "analytics" && t.documentTitle_analytics) || t.documentTitle;
+        document.title = (product !== "cmp" && t[`documentTitle_${product}`]) || t.documentTitle;
     }, [t, product]);
 
     return (
@@ -45,8 +44,8 @@ export default function AuthLogin() {
             <AppBackdrop product={product} />
             <section className="int-login__card" role="dialog" aria-labelledby="int-login-heading">
                 <img
-                    src={product === "analytics" ? logoAnalytics : logo}
-                    alt={product === "analytics" ? "Intastellar Analytics" : "Intastellar Consents"}
+                    src={productLogo(product).src}
+                    alt={productLogo(product).alt}
                     className="int-login__logo"
                     decoding="async"
                 />

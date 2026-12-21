@@ -349,7 +349,7 @@
     outline-offset: 2px;
 }
 
-/* ── Product choice (CMP or Analytics): a slim two-part toggle ── */
+/* ── Product choice (Consents, Analytics or Shield): a slim three-part toggle ── */
 
 .int-login__product {
     min-width: 0;
@@ -371,7 +371,7 @@
 
 .int-login__product-options {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 2px;
     padding: 3px;
     border: 1px solid rgb(var(--c-white) / 0.12);
@@ -968,4 +968,51 @@
 /* The main button as a link (back to /login). */
 a.int-login__signin-btn {
     text-decoration: none;
+}
+
+/* Three product chips on a narrow phone: names only. */
+@media (max-width: 400px) {
+    .int-login__product-icon { display: none; }
+}
+
+/* Shield backdrop (AppBackdrop.js), after the Shield overview: passed in
+   --c-data-2, blocked in --c-data-3, as in DailyChart.js. */
+.int-backdrop__stack {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.int-backdrop__stack > span { border-radius: 4px 4px 0 0; }
+.int-backdrop__stack > span + span { border-radius: 0; }
+.int-backdrop__stack-passed { background: rgb(var(--c-data-2)); }
+.int-backdrop__stack-blocked { background: rgb(var(--c-data-3)); }
+
+.int-backdrop__reason {
+    display: grid;
+    gap: var(--space-1);
+}
+
+.int-backdrop__reason-text {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.int-backdrop__text--count { width: 24px; flex-shrink: 0; }
+.int-backdrop__text--hint { width: 65%; height: 8px; background: rgb(var(--c-white) / 0.08); }
+
+.int-backdrop__meter {
+    display: block;
+    height: 6px;
+    border-radius: 999px;
+    background: rgb(var(--c-bg-sunken));
+}
+
+.int-backdrop__meter > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: rgb(var(--c-data-3));
 }
