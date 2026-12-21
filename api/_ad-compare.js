@@ -187,6 +187,8 @@ export function compareAds({ platformRows, conversions, consent = {}, window = "
             if (!num(c.spend) && !claimed && !o) continue;
             campaigns.push({
                 platform: p, id: String(c.id), name: c.name, spend: num(c.spend),
+                // All domains: which domain's account the campaign belongs to
+                ...(c.domain ? { domain: c.domain } : {}),
                 clicks: num(c.clicks), impressions: num(c.impressions),
                 claimed, viewThrough: round1(num(c.viewThrough)), ours: o,
                 cpaPlatform: costPer(c.spend, claimed), cpaOurs: costPer(c.spend, o),

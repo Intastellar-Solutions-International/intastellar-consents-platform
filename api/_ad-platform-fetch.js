@@ -470,6 +470,52 @@ async function googleAdsSearch(conn, query) {
     return results;
 }
 
+// Where a conversion action's numbers come from, in words for the Ad platforms page
+const GOOGLE_ACTION_SOURCES = {
+    UPLOAD_CLICKS: "upload", WEBPAGE: "website_tag", WEBPAGE_CODELESS: "website_tag",
+    GOOGLE_ANALYTICS_4_PURCHASE: "ga4", GOOGLE_ANALYTICS_4_CUSTOM: "ga4", UNIVERSAL_ANALYTICS_GOAL: "ga4", UNIVERSAL_ANALYTICS_TRANSACTION: "ga4",
+    AD_CALL: "calls", WEBSITE_CALL: "calls", CLICK_TO_CALL: "calls", GOOGLE_HOSTED: "google", STORE_VISITS: "google", STORE_SALES: "google",
+    FLOODLIGHT_ACTION: "floodlight", FLOODLIGHT_TRANSACTION: "floodlight",
+};
+
+/**
+ * Google Ads' conversions per conversion action — what the "claimed" number is
+ * made of → [{ id, name, category, type, source, primary, conversions, value }],
+ * biggest first. source: upload (what Intastellar sends) | website_tag | ga4 |
+ * calls | google | floodlight | other.
+ */
+export async function fetchGoogleAdsConversionsByAction(conn, fromDate, toDate) {
+    const [rows, actions] = await Promise.all([
+        googleAdsSearch(conn, `
+            SELECT segments.conversion_action, segments.conversion_action_name, segments.conversion_action_category,
+                   metrics.conversions, metrics.conversions_value
+            FROM customer
+            WHERE segments.date BETWEEN '${fromDate}' AND '${toDate}'`),
+        googleAdsSearch(conn, `
+            SELECT conversion_action.resource_name, conversion_action.type, conversion_action.primary_for_goal
+            FROM conversion_action`).catch(() => []),
+    ]);
+    const meta = new Map(actions.map((r) => [r.conversionAction?.resourceName, r.conversionAction]));
+    const by = new Map();
+    for (const r of rows) {
+        const id = r.segments?.conversionAction;
+        if (!id) continue;
+        const a = meta.get(id) || {};
+        const cur = by.get(id) || by.set(id, {
+            id: String(id).split("/").pop(),
+            name: r.segments?.conversionActionName || "Conversion action",
+            category: r.segments?.conversionActionCategory || null,
+            type: a.type || null,
+            source: GOOGLE_ACTION_SOURCES[a.type] || "other",
+            primary: a.primaryForGoal ?? null,
+            conversions: 0, value: 0,
+        }).get(id);
+        cur.conversions += Number(r.metrics?.conversions || 0);
+        cur.value += Number(r.metrics?.conversionsValue || 0);
+    }
+    return [...by.values()].filter((a) => a.conversions > 0).sort((x, y) => y.conversions - x.conversions);
+}
+
 /** Google Ads' own conversions per day → { "YYYY-MM-DD": { conversions, viewThrough } }. */
 export async function fetchGoogleAdsDailyConversions(conn, fromDate, toDate) {
     const rows = await googleAdsSearch(conn, `

@@ -167,8 +167,11 @@ test("ad compare: endpoint joins platforms, clicks and pushes", async () => {
         },
         daily: { google_ads: async () => ({ "2026-12-03": { conversions: 3, viewThrough: 0 } }) },
         clickCampaigns: async (_c, days, ids) => { assert.deepEqual(days, ["2026-12-03"]); assert.deepEqual(ids, ["G1"]); return { G1: "c9" }; },
+        byAction: async () => [{ id: "77", name: "Suggested Goal", source: "ga4", category: "PURCHASE", primary: true, conversions: 3, value: 3 }],
     });
     assert.equal(out.status, 200);
+    assert.equal(out.body.conversionActions.google_ads[0].name, "Suggested Goal");
+    assert.equal(out.body.conversionActions.google_ads[0].ours, false, "not the action Intastellar uploads to");
     assert.equal(out.body.totals.ours, 2);
     assert.equal(out.body.currency, "EUR");
     const search = out.body.campaigns.find((c) => c.id === "c9");
@@ -212,6 +215,7 @@ test("ad compare: the platform filter leaves the others out of every total", asy
             google_ads: async () => [{ id: "g", name: "S", spend: 100, conversions: 3, currency: "EUR" }],
             meta_ads: async () => { metaFetched = true; return [{ id: "m", name: "W", spend: 80, conversions: 5, currency: "EUR" }]; },
         },
+        byAction: async () => [],
         daily: {}, clickCampaigns: async () => ({}),
     });
     assert.equal(metaFetched, false);
@@ -396,4 +400,26 @@ test("Meta ads: a placement tag in utm_medium counts as paid, in the tracker and
         const p = new URLSearchParams(q);
         assert.equal(isMetaAd(p.get("utm_source"), p.get("utm_medium"), p.has("fbclid")) ? "meta_ads" : null, want, `live ${q}`);
     }
+});
+
+test("ad compare, all domains: inputs merge per platform, ids can't collide", async () => {
+    const { mergeDomainParts } = await import("../api/analytics-ad-compare.js");
+    const part = (domain, convs, landings, accepted, day) => ({
+        domain, siteId: "s-" + domain, conns: [{ platform: "google_ads" }],
+        platformRows: [{ platform: "google_ads", supported: true, campaigns: [{ id: "1", name: "Search", spend: 10, conversions: convs, currency: "EUR" }] }],
+        dailyRows: [["google_ads", { [day]: { conversions: convs, viewThrough: 0 } }]],
+        conversions: [{ platform: "google_ads", campaignId: "1", clickDay: day, deltaSec: 60 }],
+        consent: { google_ads: { landings, accepted, since: day + "T00:00:00Z" } },
+        actions: [{ id: "a-" + domain, conversions: convs }],
+    });
+    const m = mergeDomainParts([part("a.dk", 3, 10, 4, "2026-12-02"), part("b.dk", 5, 20, 10, "2026-12-02")]);
+    assert.deepEqual(m.domains, ["a.dk", "b.dk"]);
+    assert.equal(m.platformRows.length, 1);
+    assert.deepEqual(m.platformRows[0].campaigns.map((c) => c.id), ["a.dk:1", "b.dk:1"]);
+    assert.deepEqual(m.conversions.map((c) => c.campaignId), ["a.dk:1", "b.dk:1"]);
+    assert.deepEqual(m.consent.google_ads, { landings: 30, accepted: 14, since: "2026-12-02T00:00:00Z" });
+    assert.equal(m.platformDaily.google_ads["2026-12-02"].conversions, 8);
+    assert.deepEqual(m.actions.map((a) => a.id), ["a-b.dk", "a-a.dk"]);
+    const one = mergeDomainParts([part("a.dk", 3, 10, 4, "2026-12-02")]);
+    assert.equal(one.platformRows[0].campaigns[0].id, "1", "one domain keeps its ids");
 });

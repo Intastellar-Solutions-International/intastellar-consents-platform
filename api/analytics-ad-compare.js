@@ -23,6 +23,7 @@ import {
     tryRefreshToken,
     fetchGoogleAdsCampaigns, fetchMetaAdsCampaigns, fetchMicrosoftAdsCampaigns,
     fetchGoogleAdsDailyConversions, fetchMetaAdsDailyConversions, fetchGoogleAdsClickCampaigns,
+    fetchGoogleAdsConversionsByAction,
 } from "./_ad-platform-fetch.js";
 import { PLATFORMS, WINDOWS, compareAds, matchCampaign, weeklyRatios } from "./_ad-compare.js";
 import { saveCampaignNames } from "./_campaign-names.js";
@@ -154,16 +155,16 @@ export async function declinedSamePage(db, siteId, from, toExcl) {
     return Object.fromEntries(rows.map((r) => [r.ad_platform, Number(r.n)]));
 }
 
-export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS, daily = DAILY, clickCampaigns = fetchGoogleAdsClickCampaigns } = {}) {
-    const domain = String(query.domain || "").trim().toLowerCase();
-    if (!domain) return { status: 400, body: { error: "domain is required" } };
-    const today = new Date().toISOString().slice(0, 10);
-    const to = DAY_RE.test(query.to || "") ? query.to : today;
-    const from = DAY_RE.test(query.from || "") ? query.from : addDays(to, -29);
-    if (from > to) return { status: 400, body: { error: "from must be before to" } };
-    const toExcl = addDays(to, 1);
-    const window = Object.hasOwn(WINDOWS, query.window) ? query.window : "7d";
+// "combined view" (all domains in the header): every domain with an ad connection
+export const ALL_DOMAINS = "combined view";
 
+/**
+ * One domain's raw inputs for the comparison: the platforms' campaigns and
+ * daily claims, our conversions from their ad clicks, ad-cookie consent, and
+ * Google's conversion actions. Spend is still in each campaign's own currency.
+ * null when the domain has no ad connection (in the platform filter).
+ */
+async function gatherDomain(db, member, domain, { from, to, toExcl, only }, { fetchers, daily, clickCampaigns, byAction }) {
     const { rows: conns } = await db.query(
         `SELECT * FROM ad_platform_connections
           WHERE organisation_id = $1 AND LOWER(domain) = LOWER($2)
@@ -171,9 +172,7 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
             AND platform NOT IN ('google_analytics', 'google_search_console')`,
         [member.organisationId, domain],
     ).catch(missingTable);
-    if (!conns.length) return { status: 200, body: { connected: false } };
-    // Only these platforms (the page's platform filter); unknown names are ignored
-    const only = String(query.platforms || "").split(",").map((p) => p.trim()).filter((p) => /^[a-z_]{2,32}$/.test(p));
+    if (!conns.length) return null;
     const picked = only.length ? conns.filter((c) => only.includes(c.platform)) : conns;
 
     const { rows: sites } = await db.query(
@@ -183,7 +182,8 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
     const siteId = sites[0]?.id || null;
 
     const fresh = await Promise.all(picked.map((c) => tryRefreshToken(db, c).catch(() => c)));
-    const [platformRows, dailyRows, ours, consent, declinedConv] = await Promise.all([
+    const googleConn = fresh.find((c) => c.platform === "google_ads");
+    const [platformRows, dailyRows, ours, consent, declinedConv, googleActions] = await Promise.all([
         Promise.all(fresh.map(async (conn) => {
             const fetcher = fetchers[conn.platform];
             if (!fetcher) return { platform: conn.platform, supported: false, campaigns: [] };
@@ -200,13 +200,117 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
         siteId ? oursFromAdClicks(db, siteId, from, toExcl).then((rows) => rows.filter((r) => picked.some((c) => c.platform === r.platform))) : [],
         siteId ? adConsentByPlatform(db, siteId, from, toExcl) : {},
         siteId ? declinedSamePage(db, siteId, from, toExcl) : {},
+        // What Google's claimed number is made of: an imported GA4 goal counts
+        // whatever event GA4 marks, which our tracking can never match
+        googleConn ? byAction(googleConn, from, to).catch(() => null) : null,
     ]);
+    const ourActionId = String(googleConn?.conversion_action || "").split("/").pop();
+    const actions = (googleActions || []).map((a) => ({ ...a, domain, ours: !!ourActionId && a.id === ourActionId }));
     for (const [p, n] of Object.entries(declinedConv)) consent[p] = { ...(consent[p] || { landings: 0, accepted: 0 }), declinedConversions: n };
 
     // Keep campaign names for pages that only see an ID (Live View)
     for (const r of platformRows) {
         if (r.campaigns.length) saveCampaignNames(db, member.organisationId, domain, r.platform, r.campaigns).catch(() => {});
     }
+
+    // Which campaign each of our conversions belongs to
+    const googleOurs = ours.filter((o) => o.platform === "google_ads");
+    const gclidCampaigns = googleConn && googleOurs.length
+        ? await clickCampaigns(googleConn, googleOurs.map((o) => o.clickDay), googleOurs.map((o) => o.clickId)).catch(() => ({}))
+        : {};
+    const campaignsOf = Object.fromEntries(platformRows.map((r) => [r.platform, r.campaigns]));
+    const conversions = ours.map((o) => ({
+        ...o,
+        campaignId: matchCampaign(campaignsOf[o.platform] || [], {
+            utmCampaign: o.utmCampaign, utmContent: o.utmContent, gclidCampaign: o.platform === "google_ads" ? gclidCampaigns[o.clickId] : null,
+        }),
+    }));
+    return { domain, siteId, conns, platformRows, dailyRows, conversions, consent, actions: googleActions ? actions : null };
+}
+
+/**
+ * Several domains' inputs as one: a platform's campaigns from every domain in
+ * one row (ids prefixed with the domain, so two accounts' campaign ids can't
+ * collide), conversions and consent added up, daily claims summed per day.
+ * With one part, its inputs unchanged.
+ */
+export function mergeDomainParts(parts) {
+    if (parts.length === 1) {
+        const [p] = parts;
+        return { ...p, platformDaily: Object.fromEntries(p.dailyRows.filter(([, d]) => d)), domains: [p.domain] };
+    }
+    const rows = new Map();
+    const conversions = [];
+    const consent = {};
+    const platformDaily = {};
+    for (const part of parts) {
+        const tag = (id) => (id == null ? id : `${part.domain}:${id}`);
+        for (const r of part.platformRows) {
+            const row = rows.get(r.platform) || rows.set(r.platform, { platform: r.platform, supported: false, campaigns: [], error: null }).get(r.platform);
+            row.supported = row.supported || r.supported !== false;
+            row.error = row.error || r.error || null;
+            row.campaigns.push(...r.campaigns.map((c) => ({ ...c, id: tag(c.id), domain: part.domain })));
+        }
+        conversions.push(...part.conversions.map((c) => ({ ...c, campaignId: tag(c.campaignId), domain: part.domain })));
+        for (const [p, c] of Object.entries(part.consent)) {
+            const cur = consent[p] || (consent[p] = { landings: 0, accepted: 0 });
+            cur.landings += Number(c.landings || 0);
+            cur.accepted += Number(c.accepted || 0);
+            if (c.declinedConversions != null) cur.declinedConversions = (cur.declinedConversions || 0) + Number(c.declinedConversions);
+            if (c.since && (!cur.since || new Date(c.since) < new Date(cur.since))) cur.since = c.since;
+        }
+        for (const [p, days] of part.dailyRows) {
+            if (!days) continue;
+            const out = platformDaily[p] || (platformDaily[p] = {});
+            for (const [day, v] of Object.entries(days)) {
+                const cur = out[day] || (out[day] = { conversions: 0, viewThrough: 0 });
+                cur.conversions += Number(v.conversions || 0);
+                cur.viewThrough += Number(v.viewThrough || 0);
+            }
+        }
+    }
+    const actionParts = parts.map((p) => p.actions).filter(Boolean);
+    return {
+        domains: parts.map((p) => p.domain),
+        siteId: parts.find((p) => p.siteId)?.siteId || null,
+        conns: parts.flatMap((p) => p.conns),
+        platformRows: [...rows.values()],
+        conversions, consent, platformDaily,
+        actions: actionParts.length ? actionParts.flat().sort((a, b) => b.conversions - a.conversions) : null,
+    };
+}
+
+export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS, daily = DAILY, clickCampaigns = fetchGoogleAdsClickCampaigns, byAction = fetchGoogleAdsConversionsByAction } = {}) {
+    const domain = String(query.domain || "").trim().toLowerCase();
+    if (!domain) return { status: 400, body: { error: "domain is required" } };
+    const today = new Date().toISOString().slice(0, 10);
+    const to = DAY_RE.test(query.to || "") ? query.to : today;
+    const from = DAY_RE.test(query.from || "") ? query.from : addDays(to, -29);
+    if (from > to) return { status: 400, body: { error: "from must be before to" } };
+    const toExcl = addDays(to, 1);
+    const window = Object.hasOwn(WINDOWS, query.window) ? query.window : "7d";
+    // Only these platforms (the page's platform filter); unknown names are ignored
+    const only = String(query.platforms || "").split(",").map((p) => p.trim()).filter((p) => /^[a-z_]{2,32}$/.test(p));
+
+    // All domains: every domain of the organisation with an ad connection
+    // (?domains= narrows it to the header's workspace)
+    let domainList = [domain];
+    if (domain === ALL_DOMAINS) {
+        const { rows } = await db.query(
+            `SELECT DISTINCT LOWER(domain) AS domain FROM ad_platform_connections
+              WHERE organisation_id = $1 AND account_id IS NOT NULL AND access_token IS NOT NULL
+                AND platform NOT IN ('google_analytics', 'google_search_console')
+              ORDER BY 1`,
+            [member.organisationId],
+        ).catch(missingTable);
+        const wanted = new Set(String(query.domains || "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean));
+        domainList = rows.map((r) => r.domain).filter((d) => !wanted.size || wanted.has(d));
+    }
+    const deps = { fetchers, daily, clickCampaigns, byAction };
+    const parts = (await Promise.all(domainList.map((d) => gatherDomain(db, member, d, { from, to, toExcl, only }, deps)))).filter(Boolean);
+    if (!parts.length) return { status: 200, body: { connected: false } };
+    const merged = mergeDomainParts(parts);
+    const { platformRows, conversions, consent, platformDaily } = merged;
 
     // Spend in one currency
     const currencies = [...new Set(platformRows.flatMap((r) => r.campaigns.map((c) => c.currency)).filter(Boolean))];
@@ -219,23 +323,8 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
         }
     }
 
-    // Which campaign each of our conversions belongs to
-    const google = fresh.find((c) => c.platform === "google_ads");
-    const googleOurs = ours.filter((o) => o.platform === "google_ads");
-    const gclidCampaigns = google && googleOurs.length
-        ? await clickCampaigns(google, googleOurs.map((o) => o.clickDay), googleOurs.map((o) => o.clickId)).catch(() => ({}))
-        : {};
-    const campaignsOf = Object.fromEntries(platformRows.map((r) => [r.platform, r.campaigns]));
-    const conversions = ours.map((o) => ({
-        ...o,
-        campaignId: matchCampaign(campaignsOf[o.platform] || [], {
-            utmCampaign: o.utmCampaign, utmContent: o.utmContent, gclidCampaign: o.platform === "google_ads" ? gclidCampaigns[o.clickId] : null,
-        }),
-    }));
-
     const report = compareAds({ platformRows, conversions, consent, window });
 
-    const platformDaily = Object.fromEntries(dailyRows.filter(([, d]) => d).map(([p, d]) => [p, d]));
     const oursByDay = {};
     for (const c of conversions) {
         if (!platformDaily[c.platform]) continue;
@@ -250,12 +339,15 @@ export async function adCompareReport(db, member, query, { fetchers = CAMPAIGNS,
         status: 200,
         body: {
             connected: true,
-            noSite: !siteId,
+            noSite: !merged.siteId,
             domain, from, to, window, currency,
-            platformsConnected: conns.map((c) => c.platform),
+            // Which domains this covers (several for all domains)
+            domains: merged.domains,
+            platformsConnected: [...new Set(merged.conns.map((c) => c.platform))],
             // The last days' clicks haven't had the whole window to convert yet
             openDays: Math.max(0, Math.min(WINDOWS[window], WINDOWS[window] - Math.round((Date.parse(today) - Date.parse(to)) / 86400000))),
             consentSince,
+            conversionActions: merged.actions ? { google_ads: merged.actions } : {},
             ...report,
             weekly: weeklyRatios(platformDaily, oursByDay, from, to),
         },
