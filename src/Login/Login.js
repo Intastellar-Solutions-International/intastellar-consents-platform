@@ -429,7 +429,10 @@ export default function Login() {
                                 </span>
                             ) : firstUser ? (
                                 <span className="int-login__signin-btn-inner">
-                                    {t.continue}
+                                    {/* "Continue as Felix": first name, else full name or email. */}
+                                    <span className="int-login__signin-btn-label">
+                                        {t.continueAs.replace("{name}", firstUser.name?.first || fullNameOf(firstUser) || firstUser.email)}
+                                    </span>
                                     <Icon name="chevron-right" size={18} className="int-login__signin-btn-arrow" />
                                 </span>
                             ) : (
