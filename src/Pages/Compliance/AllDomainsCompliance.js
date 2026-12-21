@@ -1,19 +1,13 @@
-import API from "../../API/api";
 import { Badge, Button, Card, FilterBar, FilterSearch, FilterSelect, KpiTile, Table } from "../../Components/ui";
-import { fetchJsonWithTimeout } from "../../Functions/fetchWithTimeout.js";
 import { formatDate, formatNumber } from "../../Functions/format.js";
-import { readCachedDomains, toUnicodeDomain } from "../../Functions/cachedDomains.js";
 import { reportsPath } from "../../Functions/domainPathSegments.js";
-import { issueBreakdownText, scanCompliance } from "../../Functions/transferCompliance.js";
-import { preConsentCookieStat } from "../../Functions/cookieStats.js";
-import { combineDomainCompliance, filterDomainCompliance, mapWithLimit, sortDomains } from "../../Functions/allDomainsCompliance.js";
-import appStorage from "../../Functions/storage.js";
-import { redirectToLogin } from "../../Functions/session.js";
+import { issueBreakdownText } from "../../Functions/transferCompliance.js";
+import { filterDomainCompliance, sortDomains } from "../../Functions/allDomainsCompliance.js";
+import useAllDomainsCompliance, { allDomainsOf } from "../../Components/Shell/useAllDomainsCompliance.js";
 
 const { useState, useEffect, useMemo } = React;
 const Link = window.ReactRouterDOM.Link;
 
-const PARALLEL_CHECKS = 6;
 const ISSUES_SHOWN = 10;
 const DOMAINS_PER_ISSUE = 3;
 const LEVEL = {
@@ -39,55 +33,18 @@ const KIND = {
     unconfirmed: { tone: "warning", label: "Chapter V transfer" },
 };
 
-const onLoginExpired = () => {
-    appStorage.removeItem("globals");
-    redirectToLogin();
-};
-
-/** One scanCompliance() per domain, from the same request the header status uses. */
-export async function checkDomain(api, domain, records, signal) {
-    try {
-        const scan = await fetchJsonWithTimeout(`${api.getPreConsentTransfers.url}?domain=${encodeURIComponent(domain)}`, { headers: { ...api.getPreConsentTransfers.headers } }, { signal, onLoginExpired });
-        return { domain, status: scanCompliance(scan, records), scannedAt: scan?.scanned_at || null, preConsentCookies: preConsentCookieStat(scan).count };
-    } catch (err) {
-        if (err.kind === "aborted") throw err;
-        return { domain, status: null };
-    }
-}
+export { checkDomain } from "../../Components/Shell/useAllDomainsCompliance.js";
 
 /** Compliance for every domain at once, shown when "All domains" is selected. */
 export default function AllDomainsCompliance({ platformId, workspace, onSummary }) {
-    const [rows, setRows] = useState(null);
-    const [checked, setChecked] = useState(0);
-    const [error, setError] = useState(null);
     const [showAllIssues, setShowAllIssues] = useState(false);
     const [level, setLevel] = useState("all");
     const [query, setQuery] = useState("");
     const [sort, setSort] = useState({ key: "level", direction: "asc" });
-    const domains = useMemo(
-        () => (workspace?.domains?.length ? workspace.domains.map((d) => toUnicodeDomain(d.domain)) : readCachedDomains()),
-        [workspace]
-    );
+    const domains = useMemo(() => allDomainsOf(workspace), [workspace]);
 
-    useEffect(() => {
-        const api = API[platformId];
-        if (!api?.getPreConsentTransfers || !api?.vendorCompliance) return undefined;
-        const ac = new AbortController();
-        setRows(null); setChecked(0); setError(null);
-        (async () => {
-            // Without the organisation's vendor records every vendor would look like a missing DPA.
-            const data = await fetchJsonWithTimeout(api.vendorCompliance.url, { headers: { ...api.vendorCompliance.headers } }, { signal: ac.signal, onLoginExpired });
-            const results = await mapWithLimit(domains, PARALLEL_CHECKS, async (domain) => {
-                const row = await checkDomain(api, domain, data?.records || {}, ac.signal);
-                if (!ac.signal.aborted) setChecked((n) => n + 1);
-                return row;
-            });
-            if (!ac.signal.aborted) setRows(results);
-        })().catch((err) => { if (err.kind !== "aborted" && !ac.signal.aborted) setError(err.message); });
-        return () => ac.abort();
-    }, [platformId, domains]);
-
-    const summary = useMemo(() => (rows ? combineDomainCompliance(rows) : null), [rows]);
+    // Shared with the header pill and Home, cached a few minutes (useAllDomainsCompliance.js)
+    const { summary, checked, error } = useAllDomainsCompliance(platformId, domains);
     useEffect(() => { onSummary?.(summary); }, [summary]);
     const filtered = useMemo(() => (summary ? filterDomainCompliance(summary, { level, query }) : null), [summary, level, query]);
     const shownDomains = useMemo(() => (filtered ? sortDomains(filtered.domains, sort) : []), [filtered, sort]);

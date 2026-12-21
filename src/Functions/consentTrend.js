@@ -73,3 +73,24 @@ export function decisionSplit(consent) {
         ],
     };
 }
+
+/**
+ * Acceptance over the trailing `window` days, weighted by decisions: a day
+ * with 4 decisions moves it as little as it should (the daily line swung from
+ * 27% to 97% on tiny days). null until a day in the window has a rate.
+ */
+export function rollingRate(points, window = 7) {
+    return points.map((_, i) => {
+        let num = 0, acc = 0;
+        for (let j = Math.max(0, i - window + 1); j <= i; j++) {
+            const p = points[j];
+            if (p.rate == null || !p.num) continue;
+            num += p.num;
+            acc += p.rate * p.num;
+        }
+        return num ? acc / num : null;
+    });
+}
+
+/** Days with fewer decisions than this have a daily rate too noisy to read on its own. */
+export const FEW_DECISIONS = 20;

@@ -60,3 +60,14 @@ test("decision split: custom is never negative and no data is all zeros", () => 
     assert.strictEqual(empty.total, 0);
     assert.deepStrictEqual(Array.from(empty.segments, (s) => s.percent), [0, 0, 0]);
 });
+
+test("rollingRate: weighted by decisions, so tiny days barely move it", async () => {
+    const { rollingRate } = await import("../src/Functions/consentTrend.js");
+    const pts = [{ rate: 80, num: 100 }, { rate: 20, num: 4 }, { rate: null, num: 0 }, { rate: 90, num: 100 }];
+    const r = rollingRate(pts, 7);
+    assert.equal(r[0], 80);
+    assert.ok(Math.abs(r[1] - (80 * 100 + 20 * 4) / 104) < 1e-9);
+    assert.equal(r[2], r[1], "a day without decisions keeps the average");
+    assert.equal(rollingRate([{ rate: null, num: 0 }])[0], null);
+    assert.equal(rollingRate(pts, 1)[3], 90, "window of one = the day itself");
+});

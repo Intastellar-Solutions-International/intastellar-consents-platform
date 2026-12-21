@@ -1,7 +1,8 @@
 import Card from "../../ui/Card.js";
 import { niceTicks } from "../../../Pages/Analytics/TrendLineChart.js";
-import { buildTrendPoints, linePath } from "../../../Functions/consentTrend.js";
+import { buildTrendPoints, linePath, rollingRate, FEW_DECISIONS } from "../../../Functions/consentTrend.js";
 import { appLocale, formatNumber, formatPercent } from "../../../Functions/format.js";
+import { t } from "../../../i18n/index.js";
 
 const { useState, useMemo } = React;
 
@@ -32,10 +33,17 @@ export default function ConsentTrend({ daily, granularity, fromDate, toDate, com
     const [hover, setHover] = useState(null);
     const isRate = metric === "rate" && hasRates;
 
-    const current = points.map((p) => (isRate ? p.rate : p.num));
-    const previous = points.map((p) => (isRate ? p.prevRate : p.prevNum));
+    // Acceptance: the line is the 7-day average weighted by decisions; each day's
+    // own rate is a dot, faint on days with few decisions (too noisy to read alone).
+    // Short ranges (a week or less, or hours) keep the daily line.
+    const smooth = isRate && !hourly && points.length > 10;
+    const perDay = points.map((p) => (isRate ? p.rate : p.num));
+    const current = smooth ? rollingRate(points) : perDay;
+    const previous = smooth
+        ? rollingRate(points.map((p) => ({ rate: p.prevRate, num: p.prevNum })))
+        : points.map((p) => (isRate ? p.prevRate : p.prevNum));
     const showPrevious = compareOn && previous.some((v) => v != null);
-    const plotted = [...current, ...(showPrevious ? previous : [])].filter((v) => v != null);
+    const plotted = [...current, ...(smooth ? perDay : []), ...(showPrevious ? previous : [])].filter((v) => v != null);
 
     let yMin = 0, yMax, ticks;
     if (isRate) {
@@ -83,6 +91,7 @@ export default function ConsentTrend({ daily, granularity, fromDate, toDate, com
                 <>
                     <div className="tw-flex tw-flex-wrap tw-gap-4 tw-text-xs tw-text-text-secondary">
                         {!isRate && <span>{formatNumber(Math.round(total / n))} per {hourly ? "hour" : "day"} on average · peak {formatNumber(peak.num)} on {pointLabel(peak, hourly)}</span>}
+                        {smooth && <span>{t("Line: 7-day average, weighted by decisions. Dots: each day, faint under {min} decisions.", { min: FEW_DECISIONS })}</span>}
                         {showPrevious && (
                             <>
                                 <span className="tw-flex tw-items-center tw-gap-1"><span className="tw-w-4 tw-bg-data" style={{ height: 2 }} />This period</span>
@@ -104,6 +113,10 @@ export default function ConsentTrend({ daily, granularity, fromDate, toDate, com
                             )}
                             <path d={linePath(current, X, Y)} fill="none" stroke="rgb(var(--c-data))" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
                         </svg>
+                        {smooth && points.map((p, i) => perDay[i] != null && (
+                            <div key={"d" + p.key} className="tw-absolute tw-rounded-full tw-pointer-events-none tw-bg-data"
+                                style={{ left: `${X(i)}%`, top: `${Y(perDay[i])}%`, width: 6, height: 6, margin: "-3px 0 0 -3px", opacity: p.num < FEW_DECISIONS ? 0.25 : 0.7 }} />
+                        ))}
                         {lastIndex >= 0 && <Dot left={X(lastIndex)} top={Y(current[lastIndex])} />}
                         {hovered != null && (
                             <>
@@ -114,7 +127,14 @@ export default function ConsentTrend({ daily, granularity, fromDate, toDate, com
                                     style={X(hovered) > 60 ? { right: `calc(${100 - X(hovered)}% + 12px)` } : { left: `calc(${X(hovered)}% + 12px)` }}
                                 >
                                     <p className="tw-m-0 tw-text-text-muted">{pointLabel(points[hovered], hourly)}</p>
-                                    <p className="tw-m-0 tw-flex tw-justify-between tw-gap-4"><span>This period</span><span className="tw-tabular-nums">{format(current[hovered])}</span></p>
+                                    {smooth ? (
+                                        <>
+                                            <p className="tw-m-0 tw-flex tw-justify-between tw-gap-4"><span>{t("That day")}</span><span className="tw-tabular-nums">{format(perDay[hovered])} · {t("{count} decisions", { count: formatNumber(points[hovered].num) })}</span></p>
+                                            <p className="tw-m-0 tw-flex tw-justify-between tw-gap-4"><span>{t("7-day average")}</span><span className="tw-tabular-nums">{format(current[hovered])}</span></p>
+                                        </>
+                                    ) : (
+                                        <p className="tw-m-0 tw-flex tw-justify-between tw-gap-4"><span>This period</span><span className="tw-tabular-nums">{format(current[hovered])}</span>{isRate && <span className="tw-text-text-muted tw-tabular-nums">{t("{count} decisions", { count: formatNumber(points[hovered].num) })}</span>}</p>
+                                    )}
                                     {showPrevious && <p className="tw-m-0 tw-flex tw-justify-between tw-gap-4 tw-text-text-secondary"><span>Comparison</span><span className="tw-tabular-nums">{format(previous[hovered])}</span></p>}
                                 </div>
                             </>

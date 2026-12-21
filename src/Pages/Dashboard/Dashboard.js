@@ -42,7 +42,7 @@ import SetupProgressCard from "../Onboarding/SetupProgressCard.js";
 import { AnalyticsBridge } from "../../Components/ProductBridge/index.js";
 import DataSource from "../../Components/DataSource/index.js";
 import QuickReport from "./QuickReport.js";
-import { ComplianceChecks, PerformanceBand, CategoryOptIn, DecisionSplit, CountryRanking, DeviceShare, DecisionTime, LatestScan, periodChangePercent, periodTotals } from "./HomeSections.js";
+import { ComplianceChecks, PerformanceBand, CategoryOptIn, DecisionSplit, CountryRanking, DeviceShare, DecisionTime, LatestScan, AllDomainsAttention, periodChangePercent, periodTotals } from "./HomeSections.js";
 import { isLowDataCount, isLowDataRate } from "../../Functions/smallSample.js";
 import useDomainHealth from "../../Components/Shell/useDomainHealth.js";
 import { redirectToLogin } from "../../Functions/session.js";
@@ -486,7 +486,7 @@ export default function Dashboard(props) {
                                         <ComplianceChecks checks={complianceChecks} />
                                     </div>
                                 ) : (
-                                    <p className="tw-m-0 tw-text-sm tw-text-text-secondary">{t("Choose a domain to see what needs attention.")}</p>
+                                    <AllDomainsAttention platformId={id} workspace={activeWorkspace} />
                                 )}
                             </Card>
                             <QuickReport platformId={id} domain={hasDomain ? selectedDomain : null} fromDate={fromDate} toDate={toDate} />

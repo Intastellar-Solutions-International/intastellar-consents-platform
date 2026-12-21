@@ -14,6 +14,9 @@ import { fetchJsonWithTimeout } from "../../Functions/fetchWithTimeout.js";
 import { reportsPath } from "../../Functions/domainPathSegments.js";
 import { readCachedDomains, toUnicodeDomain } from "../../Functions/cachedDomains.js";
 import { t } from "../../i18n/index.js";
+import AttentionPanel from "../../Components/templates/AttentionPanel.js";
+import useAllDomainsCompliance, { allDomainsOf } from "../../Components/Shell/useAllDomainsCompliance.js";
+import { issueBreakdownText } from "../../Functions/transferCompliance.js";
 
 const { useState, useMemo, useEffect } = React;
 const Link = window.ReactRouterDOM.Link;
@@ -332,7 +335,11 @@ function RecentScans({ platformId, workspace }) {
                                 className="tw-flex tw-items-center tw-justify-between tw-gap-3 tw-h-10 tw-text-sm tw-no-underline tw-text-text-secondary hover:tw-text-text-primary focus-visible:tw-outline-none focus-visible:tw-shadow-focus tw-rounded-sm"
                             >
                                 <span className="tw-truncate">{toUnicodeDomain(s.domain)}</span>
-                                <span className="tw-shrink-0 tw-tabular-nums">{formatNumber(s.cookies_found)} cookie{s.cookies_found === 1 ? "" : "s"}</span>
+                                {/* Same number as the scans list and Compliance: cookies set before consent.
+                                    cookies_found (every cookie, also after "Accept") read 21 here and 3 there. */}
+                                <span className="tw-shrink-0 tw-tabular-nums" title={t("{total} cookies in total, including those set after consent", { total: formatNumber(s.cookies_found) })}>
+                                    {t("{count} before consent", { count: formatNumber(s.cookies) })}
+                                </span>
                             </Link>
                         </li>
                     ))}
@@ -399,4 +406,35 @@ export function LatestScan({ domain, scanSummary, scanResult, compliancePath, al
             </div>
         </Card>
     );
+}
+
+// How many domains the all-domains attention list names before "and N more"
+const ATTENTION_DOMAINS = 5;
+
+/**
+ * Home with "All domains" selected: the domains that need work, worst first,
+ * each linked to its Compliance page, and a link to the full overview. It
+ * said "Choose a domain to see what needs attention" while 10 were critical.
+ */
+export function AllDomainsAttention({ platformId, workspace }) {
+    const domains = useMemo(() => allDomainsOf(workspace), [workspace]);
+    const { summary, error } = useAllDomainsCompliance(platformId, domains);
+    const overview = reportsPath(platformId, null, "/compliance");
+    if (error) return <p className="tw-m-0 tw-text-sm tw-text-text-secondary">{t("Couldn't check your domains. Open Compliance to try again.")}</p>;
+    const open = (summary?.domains || []).filter((d) => d.level === "critical" || d.level === "attention");
+    const items = open.slice(0, ATTENTION_DOMAINS).map((d) => ({
+        id: d.domain,
+        severity: d.level === "critical" ? "danger" : "warning",
+        title: toUnicodeDomain(d.domain),
+        description: issueBreakdownText(d.breakdown),
+        action: { label: t("Open compliance"), to: reportsPath(platformId, toUnicodeDomain(d.domain), "/compliance") },
+    }));
+    if (open.length > ATTENTION_DOMAINS) {
+        items.push({
+            id: "more", severity: "info",
+            title: t("{count} more domains need work", { count: open.length - ATTENTION_DOMAINS }),
+            action: { label: t("See all domains"), to: overview },
+        });
+    }
+    return <AttentionPanel items={items} loading={!summary} title={t("Needs attention across your domains")} />;
 }
