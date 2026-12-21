@@ -52,7 +52,7 @@ import ShieldPrivacy from "./Pages/Shield/Privacy";
 import CreateUser from "./Pages/Settings/CreateUser";
 import AuthLogin from "./Login/AuthLogin";
 import { productFromPath, productHome } from "./Login/completeSignIn.js";
-import { loginPathFor } from "./Functions/session.js";
+import { loginPathFor, redirectToLogin } from "./Functions/session.js";
 import Experiments from "./Pages/Experiments/Experiments";
 import AuditReport from "./Pages/Reports/AuditReport";
 import MarketingReport from "./Pages/Reports/MarketingReport";
@@ -180,7 +180,6 @@ export default function App() {
     const [id, setId] = useState((localStorage.getItem("platform")) ? localStorage.getItem("platform") : null);
     // "none" = signed in but not part of any organisation yet → first-run setup.
     const [orgSetup, setOrgSetup] = useState(() => (getOrg() ? "ready" : "checking"));
-    const navigate = window.ReactRouterDOM.useHistory();
 
     useEffect(() => {
         const globals = appStorage.getItem("globals");
@@ -242,7 +241,7 @@ export default function App() {
             })).then((data) => {
                 if (data === "Err_Login_Expired") {
                     appStorage.removeItem("globals");
-                    navigate.push("/login");
+                    redirectToLogin();
                     return;
                 }
                 setOrganisations(data);
@@ -257,7 +256,7 @@ export default function App() {
             Fetch(subscriptionUrl, "GET", { ...API.Subscription.headers, Organisation: getOrg()?.id }).then((data) => {
                 if (data === "Err_Login_Expired") {
                     appStorage.removeItem("globals");
-                    navigate.push("/login");
+                    redirectToLogin();
                     return;
                 }
                 if (checkoutSessionId) {

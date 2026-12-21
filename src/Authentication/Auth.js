@@ -1,4 +1,5 @@
 import appStorage from '../Functions/storage.js';
+import { loginPathFor } from '../Functions/session.js';
 let DemoMode = false;
 const listeners = [];
 const Authentication = {
@@ -73,7 +74,8 @@ const Authentication = {
         appStorage.removeItem("organisation");
         localStorage.removeItem("domains");
         document.cookie = "inta_acc=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-        window.location.href = "/";
+        // The login of the product signed out from (/login/shield …).
+        window.location.href = loginPathFor();
     },
     getToken: function () {
         // Get token from query string
