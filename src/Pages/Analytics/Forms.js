@@ -13,6 +13,7 @@ import AnalyticsSiteGate from "./components/AnalyticsSiteGate.js";
 import ErrorState from "./components/ErrorState.js";
 import { TopFindings, periodLabel } from "./OverviewInsights.js";
 import { t } from "../../i18n/index.js";
+import { isSearchForm } from "./formKinds.js";
 
 function useFormsReport(domain, fromIso, toIso) {
     const [data,    setData]    = useState(null);
@@ -44,11 +45,7 @@ function useFormsReport(domain, fromIso, toIso) {
 // that don't carry a server-computed `label` (only the main per-form
 // breakdown does, via `f.label` — see its render below, where that richer,
 // provider-aware label is preferred over calling this directly).
-/** Site search, not a form to complete: by its id, class, label or action. */
-export function isSearchForm(f) {
-    return /(^|[^a-z])(search|s[oø]g(ning)?|suche|recherche|buscar|zoek|query)([^a-z]|$)/i
-        .test([f.formId, f.label, f.formAction].filter(Boolean).join(" "));
-}
+export { isSearchForm };
 
 function cleanFormId(id) {
     if (!id || id === "unknown" || id === "form") return "Unnamed form";
@@ -786,6 +783,8 @@ function buildFormsHeadline({ data, trendSubmissions }) {
 }
 
 export default function AnalyticsForms() {
+    // Without its own title the tab kept the CMP's "Intastellar Consents | CMP"
+    document.title = `${t("Forms")} | Intastellar Analytics`;
     const {
         domain,
         getLastDays, setLastDays,

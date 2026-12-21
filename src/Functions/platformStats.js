@@ -13,6 +13,18 @@ export function parseSiteDate(value) {
     return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/** A date from the domains API ("21. 12 2026", or an ISO/SQL timestamp), or null. */
+export function parseDomainDate(raw) {
+    const v = String(raw ?? "").trim();
+    if (!v || v === "Invalid Date" || v.startsWith("0000-00-00") || v === "null" || v === "undefined") return null;
+    // The domains API sends "21. 12 2026" (day. month year), which new Date()
+    // can't read: every domain showed "Not seen yet" and "Banner live 0 / 13"
+    // while the Platform page, which parses this format, showed them active.
+    if (/^\d{2}\. \d{2} \d{4}$/.test(v)) return parseSiteDate(v);
+    const d = new Date(v.includes("T") || v.endsWith("Z") ? v : v.replace(" ", "T"));
+    return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export function siteStatus(lastSeen, now = Date.now()) {
     if (!lastSeen) return "unknown";
     const days = (now - lastSeen.getTime()) / DAY_MS;

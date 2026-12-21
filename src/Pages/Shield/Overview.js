@@ -9,7 +9,7 @@ import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
 import DailyChart from "./DailyChart.js";
 import { AddSiteCard, NewKeysCard } from "./CreateSite.js";
-import { callShield, canManageKeys, fillDays, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
+import { callShield, canManageKeys, fillDays, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites, SitesLoadError, SHIELD_SYMBOL } from "./_shared.js";
 
 const blockRate = (passed, blocked) => (passed + blocked ? (blocked / (passed + blocked)) * 100 : null);
 
@@ -213,7 +213,7 @@ function fromFirstData(days, minDays = 7) {
 export default function ShieldOverview() {
     document.title = `${t("Overview")} | ${SHIELD_NAME}`;
     const { fromIso, toIso, titleProps } = useShieldRange();
-    const { sites, loading: sitesLoading, reload: reloadSites } = useShieldSites();
+    const { sites, loading: sitesLoading, reload: reloadSites, error: sitesError } = useShieldSites();
     const [scope, setScope] = useShieldScope();
     const [siteId, setSiteId] = useState("");
     const [created, setCreated] = useState(null); // first site's keys, shown before the dashboard
@@ -249,6 +249,17 @@ export default function ShieldOverview() {
                     <NewKeysCard site={created.site} secretKey={created.secretKey}
                         doneLabel={t("Go to the overview")} onDone={() => { setCreated(null); setAttempt((n) => n + 1); }} />
                 </div>
+            </div>
+        );
+    }
+
+    // The list failed to load: say so — never offer "Protect your first form"
+    // to someone whose sites just didn't arrive.
+    if (sitesError) {
+        return (
+            <div style={{ flex: 1, minWidth: 0 }}>
+                {title}
+                <div className="dashboard-content tw-pb-8"><SitesLoadError error={sitesError} onRetry={reloadSites} /></div>
             </div>
         );
     }

@@ -50,3 +50,11 @@ test("reachableHost: falls back to www only when the bare name doesn't resolve",
     const flaky = async () => { throw Object.assign(new Error("t"), { code: "ETIMEOUT" }); };
     assert.strictEqual(await reachableHost("example.com", flaky), "example.com");
 });
+
+test("banner-geo: country and region from Vercel's headers, nothing else", async () => {
+    const { bannerGeo } = await import("../api/banner-geo.js");
+    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "US", "x-vercel-ip-country-region": "CA" }), { country: "US", region_code: "CA" });
+    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "dk", "x-vercel-ip-country-region": "84" }), { country: "DK", region_code: "84" });
+    assert.deepStrictEqual(bannerGeo({}), { country: null, region_code: null });
+    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "<script>", "x-vercel-ip-country-region": "x".repeat(20) }), { country: null, region_code: null });
+});

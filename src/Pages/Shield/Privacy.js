@@ -1,8 +1,8 @@
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
-import { Badge, Card, EmptyState } from "../../Components/ui/index.js";
+import { Badge, Card } from "../../Components/ui/index.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
-import { CopyButton, ScopeSelect, siteName, SitePicker, useShieldSites, useSitePick, SHIELD_SYMBOL } from "./_shared.js";
+import { CopyButton, ScopeSelect, siteName, SitePicker, useShieldSites, SitesLoadError, useSitePick, SHIELD_SYMBOL } from "./_shared.js";
 
 // Kept in step with api/_shield.js (SHIELD_RETENTION_DAYS,
 // SHIELD_NOT_SPAM_RETENTION_DAYS, TOKEN_TTL_S, CHALLENGE_TTL_S) and the
@@ -47,7 +47,7 @@ const RETENTION = [
 /** What Shield collects on one site, how long it's kept, and text for its privacy policy. */
 export default function ShieldPrivacy() {
     document.title = `${t("Privacy")} | ${SHIELD_NAME}`;
-    const { sites, loading } = useShieldSites();
+    const { sites, reload, error: sitesError } = useShieldSites();
     const [siteId, setSiteId, site] = useSitePick(sites);
     const text = policyText(site);
     const toolbar = <span className="shield-toolbar"><ScopeSelect /><SitePicker sites={sites} value={siteId} onChange={setSiteId} /></span>;
@@ -56,9 +56,14 @@ export default function ShieldPrivacy() {
         <div style={{ flex: 1, minWidth: 0 }}>
             <StickyPageTitle title={t("Privacy")} titleLogo={SHIELD_SYMBOL} toolbar={toolbar} />
             <div className="dashboard-content tw-pb-8">
-                {!loading && !sites.length ? <EmptyState icon="shield-check" title={t("No sites yet")} message={t("Add one under Sites & keys.")} /> : <>
+                {/* What's collected doesn't depend on a site, so it shows without
+                    one too; only the policy text names the site's domains. */}
+                {sitesError && <div className="tw-mb-4"><SitesLoadError error={sitesError} onRetry={reload} /></div>}
+                <>
                     <p className="settings-subpage__intro">
-                        {t("What {product} collects on {site}, how long it's kept, and text for your privacy policy.", { product: SHIELD_NAME, site: siteName(site) })}
+                        {site
+                            ? t("What {product} collects on {site}, how long it's kept, and text for your privacy policy.", { product: SHIELD_NAME, site: siteName(site) })
+                            : t("What {product} collects, how long it's kept, and text for your privacy policy.", { product: SHIELD_NAME })}
                     </p>
                     <div className="tw-flex tw-flex-wrap tw-gap-2 tw-mb-4">
                         {NOT_COLLECTED.map((x) => <Badge key={x} tone="success" icon="check-circle">{t(x)}</Badge>)}
@@ -94,7 +99,7 @@ export default function ShieldPrivacy() {
                             <div><CopyButton value={text} label={t("Copy text")} /></div>
                         </div>
                     </Card>
-                </>}
+                </>
             </div>
         </div>
     );

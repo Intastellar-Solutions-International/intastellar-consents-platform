@@ -59,6 +59,52 @@ public IActionResult Submit(ContactModel model)
     …
 }`;
 
+// Same contract as the PHP library (integrations/shield-php/IntaShield.php):
+// fail open when Shield can't be reached, so an outage never costs a message.
+const NODE_SNIPPET = `// Node 18+ (e.g. Express with express.urlencoded())
+async function shieldPasses(body) {
+  try {
+    const r = await fetch("${VERIFY_URL}", {
+      method: "POST",
+      headers: {
+        Authorization: \`Bearer \${process.env.INTA_SHIELD_SECRET}\`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        response: body["inta-shield-response"],
+        fields: { name: body.name, email: body.email, message: body.message },
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return (await r.json()).success === true;
+  } catch {
+    return true; // Shield unreachable: accept rather than lose a real message
+  }
+}
+
+app.post("/contact", async (req, res) => {
+  if (!(await shieldPasses(req.body))) return res.status(400).send("Spam check failed");
+  // … handle the message
+});`;
+
+const PYTHON_SNIPPET = `# Python 3 with requests (e.g. in a Flask or Django view)
+import os, requests
+
+def shield_passes(form):
+    try:
+        r = requests.post(
+            "${VERIFY_URL}",
+            headers={"Authorization": f"Bearer {os.environ['INTA_SHIELD_SECRET']}"},
+            json={
+                "response": form.get("inta-shield-response"),
+                "fields": {k: form.get(k) for k in ("name", "email", "message")},
+            },
+            timeout=5,
+        )
+        return r.json().get("success") is True
+    except (requests.RequestException, ValueError):
+        return True  # Shield unreachable: accept rather than lose a real message`;
+
 const CURL_SNIPPET = `curl -X POST ${VERIFY_URL} \\
   -H "Authorization: Bearer $INTA_SHIELD_SECRET" \\
   -d "response=$TOKEN"`;
@@ -69,6 +115,8 @@ const token = await IntaShield.execute(form);   // also fills the hidden field
 await fetch('/contact.php', { method: 'POST', body: new FormData(form) });`;
 
 const ACTION_SNIPPET = `<div class="inta-shield" data-sitekey="shk_…" data-action="contact"></div>`;
+
+const FAIL_OPEN_NOTE = () => t("Send only the fields worth checking, never passwords or card numbers. If Intastellar Shield can't be reached, the example accepts the submission (fails open), as the PHP library and the WordPress plugin do, so an outage never costs you a real message.");
 
 // Public test keys (TEST_SITE_KEYS / TEST_SECRETS in api/_shield.js).
 const TEST_KEYS = [
@@ -103,7 +151,7 @@ export function InstallSteps({ siteKey }) {
             <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
                 <span className="tw-font-semibold tw-text-text-primary">{t("2. On your server, before you accept the submission")}</span>
                 <Tabs idPrefix="shield-server" label={t("Server check")} value={server} onChange={setServer}
-                    tabs={[{ id: "php", label: t("PHP library") }, { id: "umbraco", label: "Umbraco" }, { id: "api", label: t("API (any language)") }]} />
+                    tabs={[{ id: "php", label: t("PHP library") }, { id: "umbraco", label: "Umbraco" }, { id: "node", label: "Node.js" }, { id: "python", label: "Python" }, { id: "api", label: t("API (any language)") }]} />
                 <TabPanel idPrefix="shield-server" id="php" active={server === "php"}>
                     <div className="tw-grid tw-gap-2">
                         <Code>{PHP_SNIPPET}</Code>
@@ -118,6 +166,18 @@ export function InstallSteps({ siteKey }) {
                         <span><Button size="sm" icon="link" href={UMBRACO_DOCS} target="_blank" rel="noopener noreferrer">{t("Package docs")}</Button></span>
                         <p className="tw-m-0 tw-text-xs">{t("Umbraco 17 or newer. The tag helper replaces step 1: it adds the script and the div to the form.")}</p>
                         <p className="tw-m-0 tw-text-xs">{t("With Umbraco Forms there's nothing to code: add the Intastellar Shield field to the form. Member login and registration are switched on in appsettings.json.")}</p>
+                    </div>
+                </TabPanel>
+                <TabPanel idPrefix="shield-server" id="node" active={server === "node"}>
+                    <div className="tw-grid tw-gap-2">
+                        <Code>{NODE_SNIPPET}</Code>
+                        <p className="tw-m-0 tw-text-xs">{FAIL_OPEN_NOTE()}</p>
+                    </div>
+                </TabPanel>
+                <TabPanel idPrefix="shield-server" id="python" active={server === "python"}>
+                    <div className="tw-grid tw-gap-2">
+                        <Code>{PYTHON_SNIPPET}</Code>
+                        <p className="tw-m-0 tw-text-xs">{FAIL_OPEN_NOTE()}</p>
                     </div>
                 </TabPanel>
                 <TabPanel idPrefix="shield-server" id="api" active={server === "api"}>

@@ -2260,6 +2260,9 @@ const nb = {
     "Visitors & consent": "Besøkende & samtykke",
     "chart tab": "diagramfane",
     "{n} of {total} cards": "{n} av {total} kort",
+    "Couldn't load your sites": "Nettstedene dine kunne ikke lastes inn",
+    "What {product} collects, how long it's kept, and text for your privacy policy.": "Hva {product} samler inn, hvor lenge det lagres, og tekst til personvernerklæringen din.",
+    "Send only the fields worth checking, never passwords or card numbers. If Intastellar Shield can't be reached, the example accepts the submission (fails open), as the PHP library and the WordPress plugin do, so an outage never costs you a real message.": "Send bare feltene som er verdt å sjekke, aldri passord eller kortnumre. Hvis Intastellar Shield ikke kan nås, godtar eksempelet innsendingen (fail-open), slik PHP-biblioteket og WordPress-utvidelsen gjør, så et brudd aldri koster deg en ekte melding.",
 };
 
 export default nb;

@@ -7,6 +7,7 @@ import { fetchJsonWithTimeout } from "../../Functions/fetchWithTimeout.js";
 import appStorage from "../../Functions/storage.js";
 import { redirectToLogin } from "../../Functions/session.js";
 import { t } from "../../i18n/index.js";
+import { parseDomainDate } from "../../Functions/platformStats.js";
 
 const { useState, useEffect } = React;
 
@@ -16,12 +17,7 @@ const onLoginExpired = () => {
 };
 
 /** A date the PHP API sends ("2026-07-29 20:34:46", "0000-00-00…", "Invalid Date") → Date or null. */
-export function parseDomainDate(raw) {
-    const v = String(raw ?? "").trim();
-    if (!v || v === "Invalid Date" || v.startsWith("0000-00-00") || v === "null" || v === "undefined") return null;
-    const d = new Date(v.includes("T") || v.endsWith("Z") ? v : v.replace(" ", "T"));
-    return Number.isNaN(d.getTime()) ? null : d;
-}
+export { parseDomainDate };
 
 export default function useDomainList(platform) {
     const [list, setList] = useState(null);

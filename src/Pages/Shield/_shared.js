@@ -3,7 +3,7 @@ import API from "../../API/api.js";
 import Authentication from "../../Authentication/Auth";
 import { DateRangeContext } from "../../App.js";
 import { readJsonResult, errorMessage } from "../../Functions/apiResult.js";
-import { Button } from "../../Components/ui/index.js";
+import { Button, ErrorState } from "../../Components/ui/index.js";
 import { getOrg } from "../../Functions/storage.js";
 import shieldSymbol from "../../icons/shield-icon.svg";
 
@@ -164,6 +164,14 @@ export const siteName = (site) => (site ? site.label || site.domains?.[0] || t("
 
 export function isShieldAdmin() {
     return ["admin", "super-admin"].includes(Authentication.getCurrentOrganisationRole());
+}
+
+/**
+ * Shown instead of "No sites yet" when the site list couldn't be loaded: an
+ * empty list after a failed request told customers with keys they had none.
+ */
+export function SitesLoadError({ error, onRetry }) {
+    return <ErrorState title={t("Couldn't load your sites")} message={t(errorMessage(error, "The spam protection request failed."))} onRetry={onRetry} />;
 }
 
 /** The current scope's Shield sites (with their 30-day counts). */

@@ -5,7 +5,7 @@ import { errorMessage } from "../../Functions/apiResult.js";
 import { formatDate } from "../../Functions/format.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
-import { callShield, canManageKeys, ScopeSelect, siteName, SitePicker, useShieldScope, useShieldSites, useSitePick, SHIELD_SYMBOL } from "./_shared.js";
+import { callShield, canManageKeys, ScopeSelect, siteName, SitePicker, useShieldScope, useShieldSites, SitesLoadError, useSitePick, SHIELD_SYMBOL } from "./_shared.js";
 
 const TYPES = {
     ip: { label: "IP address", placeholder: "203.0.113.7 or 203.0.113.0/24", hint: "Your office or a test machine. An IPv4 range is written like 203.0.113.0/24." },
@@ -21,7 +21,7 @@ const TYPES = {
  */
 export default function ShieldRules() {
     document.title = `${t("Allow & block")} | ${SHIELD_NAME}`;
-    const { sites, loading: sitesLoading } = useShieldSites();
+    const { sites, loading: sitesLoading, reload: reloadSites, error: sitesError } = useShieldSites();
     const [scope] = useShieldScope();
     const [siteId, setSiteId, site] = useSitePick(sites);
     const [rules, setRules] = useState(null);
@@ -79,11 +79,13 @@ export default function ShieldRules() {
     }
 
     const toolbar = <span className="shield-toolbar"><ScopeSelect /><SitePicker sites={sites} value={siteId} onChange={setSiteId} /></span>;
-    if (!sitesLoading && !sites.length) {
+    if (sitesError || (!sitesLoading && !sites.length)) {
         return (
             <div style={{ flex: 1, minWidth: 0 }}>
                 <StickyPageTitle title={t("Allow & block")} titleLogo={SHIELD_SYMBOL} toolbar={toolbar} />
-                <div className="dashboard-content tw-pb-8"><EmptyState icon="shield-ban" title={t("No sites yet")} message={t("Add one under Sites & keys.")} /></div>
+                <div className="dashboard-content tw-pb-8">{sitesError
+                    ? <SitesLoadError error={sitesError} onRetry={reloadSites} />
+                    : <EmptyState icon="shield-ban" title={t("No sites yet")} message={t("Add one under Sites & keys.")} />}</div>
             </div>
         );
     }

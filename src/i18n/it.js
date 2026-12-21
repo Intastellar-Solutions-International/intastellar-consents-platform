@@ -2260,6 +2260,9 @@ const it = {
     "Visitors & consent": "Visitatori e consenso",
     "chart tab": "scheda del grafico",
     "{n} of {total} cards": "{n} di {total} schede",
+    "Couldn't load your sites": "Impossibile caricare i tuoi siti",
+    "What {product} collects, how long it's kept, and text for your privacy policy.": "Cosa raccoglie {product}, per quanto tempo viene conservato e un testo per la tua informativa sulla privacy.",
+    "Send only the fields worth checking, never passwords or card numbers. If Intastellar Shield can't be reached, the example accepts the submission (fails open), as the PHP library and the WordPress plugin do, so an outage never costs you a real message.": "Invia solo i campi che vale la pena controllare, mai password o numeri di carta. Se Intastellar Shield non è raggiungibile, l'esempio accetta l'invio (fail-open), come la libreria PHP e il plugin WordPress, così un'interruzione non ti costa mai un messaggio reale.",
 };
 
 export default it;

@@ -4,7 +4,7 @@ import { Button, Card, EmptyState } from "../../Components/ui/index.js";
 import { errorMessage } from "../../Functions/apiResult.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
-import { callShield, canManageKeys, ScopeSelect, siteName, SitePicker, useShieldScope, useShieldSites, useSitePick, SHIELD_SYMBOL } from "./_shared.js";
+import { callShield, canManageKeys, ScopeSelect, siteName, SitePicker, useShieldScope, useShieldSites, SitesLoadError, useSitePick, SHIELD_SYMBOL } from "./_shared.js";
 
 const EXAMPLE_EMAILS = "you@example.com, team@example.com";
 
@@ -15,7 +15,7 @@ const EXAMPLE_EMAILS = "you@example.com, team@example.com";
  */
 export default function ShieldAlerts() {
     document.title = `${t("Alerts")} | ${SHIELD_NAME}`;
-    const { sites, loading, reload } = useShieldSites();
+    const { sites, loading, reload, error: sitesError } = useShieldSites();
     const [scope] = useShieldScope();
     const [siteId, setSiteId, site] = useSitePick(sites);
     const [emails, setEmails] = useState("");
@@ -63,7 +63,7 @@ export default function ShieldAlerts() {
         <div style={{ flex: 1, minWidth: 0 }}>
             <StickyPageTitle title={t("Alerts")} titleLogo={SHIELD_SYMBOL} toolbar={toolbar} />
             <div className="dashboard-content tw-pb-8">
-                {!loading && !sites.length ? <EmptyState icon="bell" title={t("No sites yet")} message={t("Add one under Sites & keys.")} /> : (
+                {sitesError ? <SitesLoadError error={sitesError} onRetry={reload} /> : !loading && !sites.length ? <EmptyState icon="bell" title={t("No sites yet")} message={t("Add one under Sites & keys.")} /> : (
                     <Card title={t("Email alerts for {site}", { site: siteName(site) })} description={t("Checked every hour.")}>
                         <form onSubmit={save} className="tw-grid tw-gap-4 tw-max-w-2xl">
                             {check(stopped, setStopped, t("The server stops checking"),

@@ -5,7 +5,7 @@ import { errorMessage } from "../../Functions/apiResult.js";
 import { formatNumber } from "../../Functions/format.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
-import { callShield, canManageKeys, requireView, ScopeSelect, siteName, SitePicker, useShieldRange, useShieldScope, useShieldSites, useSitePick, SHIELD_SYMBOL } from "./_shared.js";
+import { callShield, canManageKeys, requireView, ScopeSelect, siteName, SitePicker, useShieldRange, useShieldScope, useShieldSites, SitesLoadError, useSitePick, SHIELD_SYMBOL } from "./_shared.js";
 
 // Matches api/_shield.js (PASS_SCORE, MIN_/MAX_PASS_SCORE).
 const DEFAULT_PASS = 0.5;
@@ -72,7 +72,7 @@ function Distribution({ bins, pass }) {
 export default function ShieldScores() {
     document.title = `${t("Scores")} | ${SHIELD_NAME}`;
     const { fromIso, toIso, titleProps } = useShieldRange();
-    const { sites, loading: sitesLoading, reload } = useShieldSites();
+    const { sites, loading: sitesLoading, reload, error: sitesError } = useShieldSites();
     const [scope] = useShieldScope();
     const [siteId, setSiteId, site] = useSitePick(sites);
     const [action, setAction] = useState(""); // "" = the whole site
@@ -140,12 +140,14 @@ export default function ShieldScores() {
         </span>
     );
 
-    if (!sitesLoading && !sites.length) {
+    if (sitesError || (!sitesLoading && !sites.length)) {
         return (
             <div style={{ flex: 1, minWidth: 0 }}>
                 <StickyPageTitle title={t("Scores")} titleLogo={SHIELD_SYMBOL} {...titleProps} toolbar={toolbar} />
                 <div className="dashboard-content tw-pb-8">
-                    <EmptyState icon="bar-chart" title={t("No sites yet")} message={t("Add one under Sites & keys.")} />
+                    {sitesError
+                        ? <SitesLoadError error={sitesError} onRetry={reload} />
+                        : <EmptyState icon="bar-chart" title={t("No sites yet")} message={t("Add one under Sites & keys.")} />}
                 </div>
             </div>
         );

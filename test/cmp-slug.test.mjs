@@ -60,3 +60,11 @@ test("domain verification: loaded from the server for every page, not only Works
     const app2 = app;
     assert.match(app2, /<Route path="\/:id\/domains\/verify" exact>/);
 });
+
+test("parseHandleFromPath: organisation-wide analytics pages aren't domains", async () => {
+    const { parseHandleFromPath } = await import("../src/Functions/pathHandle.js");
+    for (const page of ["getting-started", "digest", "ad-spend", "marketing", "forms"]) assert.equal(parseHandleFromPath(`/analytics/${page}`), null, page);
+    assert.equal(parseHandleFromPath("/analytics/cykelfaergen%2Einfo"), "cykelfaergen%2Einfo");
+    assert.equal(parseHandleFromPath("/analytics/cykelfaergen%2Einfo/audience"), "cykelfaergen%2Einfo");
+    assert.equal(parseHandleFromPath("/analytics/cykelfaergen.info"), "cykelfaergen.info");
+});

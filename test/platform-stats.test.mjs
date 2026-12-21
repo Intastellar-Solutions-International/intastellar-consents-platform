@@ -48,3 +48,19 @@ test("platform: installs are grouped by month and end with this month", () => {
     assert.deepStrictEqual([months[10].count, months[11].count], [1, 1]);
     assert.strictEqual(months.reduce((n, m) => n + m.count, 0), 2);
 });
+
+test("parseDomainDate reads the domains API's '21. 12 2026' format (Domains page showed 0 live)", async () => {
+    const { parseDomainDate } = await import("../src/Functions/platformStats.js");
+    assert.equal(parseDomainDate("21. 12 2026")?.toISOString(), "2026-12-21T00:00:00.000Z");
+    assert.equal(parseDomainDate("2026-12-21 10:00:00")?.getUTCFullYear(), 2026);
+    for (const none of ["", null, "0000-00-00 00:00:00", "Invalid Date", "garbage"]) assert.equal(parseDomainDate(none), null, String(none));
+});
+
+test("compliance: GTM and cookieless Intastellar Analytics before consent aren't Critical; GA still is", async () => {
+    const { complianceFindings, complianceStatus } = await import("../api/_transfer-compliance.js");
+    const v = (vendor, category) => ({ vendor, category, consentPhase: "pre", region: "eu", hosts: [{ host: "x", consentPhase: "pre" }] });
+    const exempt = complianceFindings([v("Google Tag Manager", "analytics"), v("Intastellar Analytics", "analytics")], {}, { phaseKnown: true });
+    assert.equal(exempt.filter((f) => f.kind === "consent").length, 0);
+    const ga = complianceFindings([v("Google Analytics", "analytics")], {}, { phaseKnown: true });
+    assert.equal(complianceStatus(ga).level, "critical");
+});

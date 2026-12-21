@@ -30,6 +30,17 @@ const client = {
         context: ['/api'],
         target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:3000',
         changeOrigin: true,
+        // Without the local API the proxy answered a bare 504, which looked
+        // like an API bug (e.g. on the Spam protection pages).
+        onError(err, req, res) {
+          const target = process.env.API_PROXY_TARGET || 'http://127.0.0.1:3000';
+          const hint = err.code === 'ECONNREFUSED'
+            ? `The local API isn't running. Start it with: npm run dev:api (or set SHIELD_API=remote to use the live API for Spam protection).`
+            : `The local API at ${target} failed: ${err.message}`;
+          console.error(`[dev proxy] ${req.method} ${req.url} → ${target}: ${err.code || err.message}`);
+          if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: hint }));
+        },
       },
     ],
   },

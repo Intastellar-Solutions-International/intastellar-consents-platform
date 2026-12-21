@@ -199,10 +199,24 @@ function isDevOrLocalHost(host) {
 function extractPathnameLoose(rawUrl) {
     const str = String(rawUrl || "");
     if (/^https?:\/\//i.test(str)) {
-        try { return new URL(str).pathname.slice(0, 2000); } catch {}
+        try { return redactPathIds(new URL(str).pathname).slice(0, 2000); } catch {}
     }
-    return ("/" + str.replace(/^\//, "")).slice(0, 2000);
+    return redactPathIds("/" + str.replace(/^\//, "")).slice(0, 2000);
 }
+
+// Booking, order and session IDs in paths (/my-booking/bookings/<uuid>/receipt)
+// are personal data analytics doesn't need, and they split one page into a row
+// per booking. UUIDs (anywhere) and path segments that are long hex tokens
+// become ":id" before anything is stored.
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+export function redactPathIds(path) {
+    return String(path || "")
+        .replace(UUID_RE, ":id")
+        .split("/")
+        .map((seg) => (/^[0-9a-f]{20,}$/i.test(seg) ? ":id" : seg))
+        .join("/");
+}
+const redactQueryIds = (search) => String(search || "").replace(UUID_RE, ":id");
 
 // ── Tables (auto-created / migrated on first use) ────────────────────────────
 async function ensureTables(db) {
@@ -1079,7 +1093,7 @@ var dlRules=null,dlInstalled=false;
 // value, tried when a rule's own path finds nothing. Still only these fixed
 // slots — a rule can never read an arbitrary field (e.g. an email) out of a push.
 var DL_VALUE=['ecommerce.value','value','ecommerce.purchase.actionField.revenue','ecommerce.refund.actionField.revenue'];
-var DL_CURRENCY=['ecommerce.currency','currency','ecommerce.currencyCode'];
+var DL_CURRENCY=['ecommerce.currency','currency','ecommerce.currencyCode','ecommerce.purchase.currencyCode'];
 var DL_TXN=['ecommerce.transaction_id','transaction_id','ecommerce.purchase.actionField.id','ecommerce.refund.actionField.id'];
 var DL_ITEMS=['ecommerce.items','items','ecommerce.purchase.products','ecommerce.checkout.products','ecommerce.add.products','ecommerce.remove.products','ecommerce.detail.products','ecommerce.refund.products','ecommerce.products'];
 function firstPath(entry,own,fallbacks,pick){
@@ -2619,7 +2633,7 @@ export default async function handler(req, res) {
     if (isCustomEvent) {
         if (!eventName || typeof eventName !== "string") return respond(400, "rejected", "Event name (n) is missing.");
 
-        const evPathname = ("/" + String(rawUrl).replace(/^\//, "")).slice(0, 2000);
+        const evPathname = redactPathIds("/" + String(rawUrl).replace(/^\//, "")).slice(0, 2000);
         const valueCents = typeof eventValue === "number" && isFinite(eventValue)
             ? Math.round(eventValue * 100)
             : null;
@@ -2820,7 +2834,7 @@ export default async function handler(req, res) {
     if (isClickBatch) {
         if (!sid || !Array.isArray(ck) || !ck.length) return respond(400, "rejected", "Click batch needs a session id and at least one click.");
 
-        const ckPathname = ("/" + String(rawUrl).replace(/^\//, "")).slice(0, 2000);
+        const ckPathname = redactPathIds("/" + String(rawUrl).replace(/^\//, "")).slice(0, 2000);
         const sessionId  = String(sid).slice(0, 64);
         const pageH      = Number(ph) || null;
 
@@ -2898,14 +2912,14 @@ export default async function handler(req, res) {
     let pathname, urlColumn;
     if (isMinimal) {
         // rawUrl is already a pathname (e.g. /pricing)
-        pathname  = ("/" + String(rawUrl).replace(/^\//, "")).slice(0, 2000);
+        pathname  = redactPathIds("/" + String(rawUrl).replace(/^\//, "")).slice(0, 2000);
         urlColumn = pathname;
     } else {
         let parsedUrl;
         try { parsedUrl = new URL(rawUrl); }
         catch { return respond(400, "rejected", "Full pageview URL (u) isn't a valid absolute URL."); }
-        pathname  = parsedUrl.pathname.slice(0, 2000);
-        urlColumn = (parsedUrl.pathname + parsedUrl.search).slice(0, 2000);
+        pathname  = redactPathIds(parsedUrl.pathname).slice(0, 2000);
+        urlColumn = (pathname + redactQueryIds(parsedUrl.search)).slice(0, 2000);
     }
 
     let pageviewInsertFailed = false;

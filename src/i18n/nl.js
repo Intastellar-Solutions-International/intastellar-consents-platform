@@ -2260,6 +2260,9 @@ const nl = {
     "Visitors & consent": "Bezoekers & toestemming",
     "chart tab": "grafiektab",
     "{n} of {total} cards": "{n} van {total} kaarten",
+    "Couldn't load your sites": "Je websites konden niet worden geladen",
+    "What {product} collects, how long it's kept, and text for your privacy policy.": "Wat {product} verzamelt, hoe lang het wordt bewaard en tekst voor je privacybeleid.",
+    "Send only the fields worth checking, never passwords or card numbers. If Intastellar Shield can't be reached, the example accepts the submission (fails open), as the PHP library and the WordPress plugin do, so an outage never costs you a real message.": "Stuur alleen de velden die het controleren waard zijn, nooit wachtwoorden of kaartnummers. Als Intastellar Shield niet bereikbaar is, accepteert het voorbeeld de inzending (fail-open), net als de PHP-bibliotheek en de WordPress-plug-in, zodat een storing je nooit een echt bericht kost.",
 };
 
 export default nl;

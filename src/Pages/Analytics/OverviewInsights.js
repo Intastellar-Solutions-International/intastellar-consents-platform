@@ -9,6 +9,7 @@ import {
 } from "./Icons.js";
 import { appLocale } from "../../Functions/format.js";
 import { t } from "../../i18n/index.js";
+import { isSearchForm } from "./formKinds.js";
 
 const MAX_INSIGHTS = 6;
 // The top of the page leads with the first insight and lists the next ones;
@@ -59,11 +60,15 @@ export function buildInsights({ data, prevData, conversions, prevConversions, pa
             if (r.events >= 10 && delta >= 10 && (!riser || delta > riser.delta)) riser = { ...r, prev, delta };
         }
         const curBy = new Map((data.referrers || []).map(r => [r.referrer, r.events]));
+        // A source has to have mattered before: 21 events dropping to 0 read as
+        // "fell 100%" and wasn't worth anyone's attention. The biggest loss in
+        // events wins, not the biggest percentage, which small sources always win.
         for (const r of prevData.referrers) {
-            if (r.events < 20) continue;
+            if (r.events < 50) continue;
             const cur = curBy.get(r.referrer) || 0;
             const change = pctChange(cur, r.events);
-            if (change <= -40 && (!faller || change < faller.change)) faller = { referrer: r.referrer, cur, prev: r.events, change };
+            const lost = r.events - cur;
+            if (change <= -40 && lost >= 25 && (!faller || lost > faller.prev - faller.cur)) faller = { referrer: r.referrer, cur, prev: r.events, change };
         }
         if (riser) {
             const change = pctChange(riser.events, riser.prev);
@@ -151,8 +156,11 @@ export function buildInsights({ data, prevData, conversions, prevConversions, pa
     }
 
     // ── Worst form ─────────────────────────────────────────────────────────
+    // Same forms the Forms page judges: submitted at least once (a "form" that's
+    // only ever started is a filter or picker — cykelfaergen's timetable bar
+    // .tt__bar: 193 started, 0 submitted — not a lead form) and no search boxes.
     const weakForm = (data.formFunnel || [])
-        .filter(f => f.started >= 10 && f.completionRate != null && f.completionRate < 40)
+        .filter(f => f.started >= 10 && f.submitted >= 1 && !isSearchForm(f) && f.completionRate != null && f.completionRate < 40)
         .sort((a, b) => a.completionRate - b.completionRate)[0];
     if (weakForm) {
         out.push({

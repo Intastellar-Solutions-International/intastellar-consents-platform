@@ -98,3 +98,10 @@ test("schema once: the tracker and ab-test-active don't run DDL per request", ()
         assert.match(fn, /return failed;/, file);
     }
 });
+
+test("tracker: booking IDs in paths are redacted before storing", async () => {
+    const { redactPathIds } = await import("../api/a.js");
+    assert.equal(redactPathIds("/my-booking/bookings/3f2b8c1e-9a4d-4e2b-8f1a-0c5d6e7f8a9b/receipt-payment-onpay"), "/my-booking/bookings/:id/receipt-payment-onpay");
+    assert.equal(redactPathIds("/order/a3f9b2c4d5e6f7a8b9c0d1e2"), "/order/:id");
+    for (const keep of ["/", "/new-booking/contact", "/anmeldelser", "/product/blue-shirt-2024", "/2026/12/21/news", "/deadbeef"]) assert.equal(redactPathIds(keep), keep);
+});

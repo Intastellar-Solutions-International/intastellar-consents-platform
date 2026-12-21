@@ -2260,6 +2260,9 @@ const sv = {
     "Visitors & consent": "Besökare & samtycke",
     "chart tab": "diagramflik",
     "{n} of {total} cards": "{n} av {total} kort",
+    "Couldn't load your sites": "Dina webbplatser kunde inte läsas in",
+    "What {product} collects, how long it's kept, and text for your privacy policy.": "Vad {product} samlar in, hur länge det sparas och text till din integritetspolicy.",
+    "Send only the fields worth checking, never passwords or card numbers. If Intastellar Shield can't be reached, the example accepts the submission (fails open), as the PHP library and the WordPress plugin do, so an outage never costs you a real message.": "Skicka bara de fält som är värda att kontrollera, aldrig lösenord eller kortnummer. Om Intastellar Shield inte kan nås accepterar exemplet inskicket (fail-open), precis som PHP-biblioteket och WordPress-tillägget, så ett avbrott kostar dig aldrig ett riktigt meddelande.",
 };
 
 export default sv;
