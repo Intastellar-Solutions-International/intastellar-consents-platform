@@ -11,7 +11,9 @@ const TYPES = {
     ip: { label: "IP address", placeholder: "203.0.113.7 or 203.0.113.0/24", hint: "Your office or a test machine. An IPv4 range is written like 203.0.113.0/24." },
     "email-domain": { label: "Email domain", placeholder: "partner.com", hint: "Any email address in the form's fields at this domain or its subdomains." },
     phrase: { label: "Phrase", placeholder: "guest post offer", hint: "Anywhere in the form's fields, upper or lower case. Block only." },
+    network: { label: "Network (ASN)", placeholder: "AS16509", hint: "Every visitor on this provider's network, e.g. a hosting company bots run from. Intastellar Analytics lists them under Bots → Suspicious traffic. Block only." },
 };
+const BLOCK_ONLY = new Set(["phrase", "network"]);
 
 /**
  * The owner's own allow and block lists for one site. Block wins over
@@ -47,7 +49,7 @@ export default function ShieldRules() {
     }, [siteId, attempt, scope]);
 
     // Phrases can only be blocked.
-    useEffect(() => { if (list === "allow" && type === "phrase") setType("ip"); }, [list, type]);
+    useEffect(() => { if (list === "allow" && BLOCK_ONLY.has(type)) setType("ip"); }, [list, type]);
 
     async function add(e) {
         e.preventDefault();
@@ -110,7 +112,7 @@ export default function ShieldRules() {
                             <label className="tw-grid tw-gap-1 tw-text-sm">
                                 <span>{t("Type")}</span>
                                 <select className="settings-subpage__select shield-compact" value={type} onChange={(e) => setType(e.target.value)}>
-                                    {Object.entries(TYPES).filter(([k]) => !(list === "allow" && k === "phrase"))
+                                    {Object.entries(TYPES).filter(([k]) => !(list === "allow" && BLOCK_ONLY.has(k)))
                                         .map(([k, v]) => <option key={k} value={k}>{t(v.label)}</option>)}
                                 </select>
                             </label>
@@ -142,7 +144,7 @@ export default function ShieldRules() {
                                 ? <Badge tone="success" icon="check-circle">{t("Allow")}</Badge>
                                 : <Badge tone="danger" icon="x-circle">{t("Block")}</Badge> },
                             { key: "type", header: t("Type"), render: (r) => t(TYPES[r.type]?.label || r.type) },
-                            { key: "value", header: t("Value"), render: (r) => <code className="tw-break-all">{r.value}</code> },
+                            { key: "value", header: t("Value"), render: (r) => <code className="tw-break-all">{r.type === "network" ? `AS${r.value}` : r.value}</code> },
                             { key: "note", header: t("Note"), hideOnMobile: true, render: (r) => r.note || "—" },
                             { key: "created", header: t("Added"), hideOnMobile: true, render: (r) => <span className="tw-whitespace-nowrap">{formatDate(r.createdAt, { dateStyle: "medium" })}</span> },
                             { key: "remove", header: "", align: "right", render: (r) => canEdit

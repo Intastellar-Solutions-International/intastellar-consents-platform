@@ -5,6 +5,7 @@ import botsLogo from "../../Components/Header/icons/bots.svg";
 import { authHeaders, useAnalyticsPageChrome, KpiCard, MiniBar, useCompareRange } from "./_shared.js";
 import { IconBot, IconGlobe, IconDocument, IconRadio, IconAlertTriangle } from "./Icons.js";
 import { appLocale } from "../../Functions/format.js";
+import { callShield, useShieldSites } from "../Shield/_shared.js";
 import "./Analytics.css";
 
 const BOTS_URL = `${ScannerHost}/api/analytics-bots`;
@@ -125,6 +126,39 @@ function DominantBot({ bot }) {
     );
 }
 
+// The Shield site protecting forms on this domain (Intastellar Shield), if any
+const bare = (d) => String(d || "").toLowerCase().replace(/^\*\./, "").replace(/^www\./, "");
+function useShieldSiteFor(domain) {
+    const { sites } = useShieldSites();
+    return useMemo(() => {
+        const want = bare(domain);
+        if (!want) return null;
+        return sites.find((s) => (s.domains || []).some((d) => { const b = bare(d); return b === want || want.endsWith("." + b); })) || null;
+    }, [sites, domain]);
+}
+
+/**
+ * Blocks form submissions from a network in Intastellar Shield. Page views
+ * still arrive (Shield checks forms, not visits), which the button says.
+ */
+function BlockNetworkButton({ site, asn, org }) {
+    const [state, setState] = useState("idle");
+    if (!site || !asn) return null;
+    if (state === "done") return <span className="sa-muted" style={{ fontSize: "0.74rem" }}>Blocked in Shield</span>;
+    const block = () => {
+        setState("busy");
+        callShield({ body: { action: "rule-add", id: site.id, list: "block", type: "network", value: `AS${asn}`, note: `${org || "Network"} (from Bots)`.slice(0, 120) } })
+            .then(() => setState("done"))
+            .catch(() => setState("error"));
+    };
+    return (
+        <button type="button" className="sa-btn sa-btn--sm sa-btn--ghost" disabled={state === "busy"} onClick={block}
+            title={`Intastellar Shield will block form submissions from AS${asn}. Page views from it still count as hosting traffic here.`}>
+            {state === "error" ? "Couldn't block, retry" : state === "busy" ? "Blocking…" : "Block forms"}
+        </button>
+    );
+}
+
 export default function AnalyticsBots() {
     document.title = "Bots | Intastellar Analytics";
 
@@ -137,9 +171,8 @@ export default function AnalyticsBots() {
     const bots       = usePager(data?.topBots,             domain, fromIso, toIso);
     const asns       = usePager(data?.topAsns,              domain, fromIso, toIso);
     const suspicious = usePager(data?.suspicious?.byOrg,    domain, fromIso, toIso);
+    const shieldSite = useShieldSiteFor(domain);
     const pages      = usePager(data?.topPages,             domain, fromIso, toIso);
-
-    console.log(data);
 
     const maxCategory = useMemo(() => Math.max(...(data?.byCategory || []).map(c => c.n), 1), [data]);
     const maxBot       = useMemo(() => Math.max(...(data?.topBots    || []).map(b => b.n), 1), [data]);
@@ -299,6 +332,7 @@ export default function AnalyticsBots() {
                                             <th>Hosting provider</th>
                                             <th className="sa-table__num">Hits</th>
                                             <th className="sa-table__bar" />
+                                            {shieldSite && <th><span className="tw-sr-only">Intastellar Shield</span></th>}
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -309,10 +343,11 @@ export default function AnalyticsBots() {
                                                 <td className="sa-table__bar">
                                                     <MiniBar value={o.n} max={maxSuspicious} color="rgba(240,138,93,0.6)" />
                                                 </td>
+                                                {shieldSite && <td><BlockNetworkButton site={shieldSite} asn={o.asn} org={o.org} /></td>}
                                             </tr>
                                         ))}
                                         {!data.suspicious.byOrg.length && (
-                                            <tr><td colSpan={3} style={{ color: "rgba(130,130,130,0.55)", fontSize: "0.8rem" }}>No suspicious hosting-IP traffic detected</td></tr>
+                                            <tr><td colSpan={shieldSite ? 4 : 3} style={{ color: "rgba(130,130,130,0.55)", fontSize: "0.8rem" }}>No suspicious hosting-IP traffic detected</td></tr>
                                         )}
                                     </tbody>
                                 </table>

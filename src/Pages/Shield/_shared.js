@@ -121,6 +121,7 @@ export const REASONS = {
     "block-ip": "On your block list: IP",
     "block-email-domain": "On your block list: email domain",
     "block-phrase": "On your block list: phrase",
+    "block-network": "On your block list: network",
     "honeypot": "Filled in the hidden trap field",
     "webdriver": "Automated browser",
     "too-fast": "Sent within 2 seconds",
