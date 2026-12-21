@@ -18,6 +18,15 @@ const { useState, useRef, useEffect } = React;
 // removal hides it here, in this browser, until it's used to sign in again.
 const HIDDEN_ACCOUNTS_KEY = "int_login_hidden_accounts";
 
+// Whether the last check on this device found one account (shown as the
+// account row), so the loading state can take the same space and the card
+// doesn't jump when the check finishes.
+const EXPECT_ACCOUNT_KEY = "int_login_expect_account";
+
+function readExpectAccount() {
+    try { return localStorage.getItem(EXPECT_ACCOUNT_KEY) === "1"; } catch { return false; }
+}
+
 function readHiddenAccounts() {
     try {
         const list = JSON.parse(localStorage.getItem(HIDDEN_ACCOUNTS_KEY) || "[]");
@@ -229,6 +238,13 @@ export default function Login() {
     const visibleUsers = users.filter((user) => !hiddenAccounts.includes(emailKey(user.email)));
     const firstUser = visibleUsers.length === 1 ? visibleUsers[0] : null;
 
+    // Read once: what this load expects while the check runs.
+    const [expectAccount] = useState(readExpectAccount);
+    useEffect(() => {
+        if (isLoading) return;
+        try { localStorage.setItem(EXPECT_ACCOUNT_KEY, firstUser ? "1" : "0"); } catch { /* private mode */ }
+    }, [isLoading, Boolean(firstUser)]);
+
     // "Welcome back" only for someone with a signed-in Intastellar account.
     // Until the check finishes we don't know yet, so the heading stays
     // invisible (its space kept) instead of flashing the wrong text.
@@ -341,7 +357,9 @@ export default function Login() {
                     // The arc stops once we've stopped expecting an answer.
                     <AccountIdentity user={firstUser} state={popupStalled ? "idle" : "signing"} />
                 ) : isLoading ? (
-                    <AccountIdentity state="checking" />
+                    // Only where an account row is expected; otherwise the
+                    // placeholder would vanish and the card shrink.
+                    expectAccount ? <AccountIdentity state="checking" /> : null
                 ) : firstUser ? (
                     <AccountIdentity user={firstUser} onRemove={() => removeAccount(firstUser)} removeLabel={t.removeAccount} />
                 ) : null}
@@ -430,8 +448,9 @@ export default function Login() {
                                     {t.cancel}
                                 </button>
                             </p>
-                        ) : !isLoading && (
+                        ) : (
                             // What the button does, and what this site gets from it.
+                            // Shown while checking too, so the card keeps its height.
                             <p className="int-login__hint">
                                 <Icon name="shield-check" size={16} />
                                 <span>
@@ -443,7 +462,12 @@ export default function Login() {
                             </p>
                         )}
 
-                        {visibleUsers.length > 0 && !isLoading && !popupOpen && (
+                        {isLoading && expectAccount ? (
+                            // Holds the link's space until the check finishes.
+                            <p className="int-login__switch" style={{ visibility: "hidden" }} aria-hidden="true">
+                                <span className="int-login__link">{t.useAnother}</span>
+                            </p>
+                        ) : visibleUsers.length > 0 && !isLoading && !popupOpen && (
                             <p className="int-login__switch">
                                 <a
                                     href={otherAccountUrl(product)}
