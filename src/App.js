@@ -184,7 +184,8 @@ export default function App() {
         const globals = appStorage.getItem("globals");
         const path = window.location.pathname;
         const isApiRoute = path === "/api" || path.startsWith("/api/");
-        if (!globals && path !== "/login" && path !== "/" && !isApiRoute && !isStyleguideRoute()) {
+        // /auth-login signs in from Intastellar Accounts' ?token=, so it's open signed out.
+        if (!globals && path !== "/login" && path !== "/" && path !== "/auth-login" && !isApiRoute && !isStyleguideRoute()) {
             window.location.replace("/login");
         }
     }, []);
@@ -1075,6 +1076,11 @@ export default function App() {
                 <Switch>
                     <Route path="/login" exact>
                         <Login />
+                    </Route>
+                    <Route path="/auth-login" exact>
+                        <ErrorBoundary>
+                            <AuthLogin />
+                        </ErrorBoundary>
                     </Route>
                     <Route path="/" exact>
                         <ErrorBoundary>

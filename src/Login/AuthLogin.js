@@ -1,64 +1,75 @@
-const useLocation = window.ReactRouterDOM.useLocation;
-const { useState, useEffect, useRef, useContext } = React;
-import API from "../API/api";
-import appStorage from '../Functions/storage.js';
-import { consumeReturnTo } from "../Functions/session.js";
+// Where Intastellar Accounts sends people back with ?token= (after creating
+// an account from the login page's "Create an account"). Verifies the token
+// with Intastellar Accounts, then finishes signing in like the login page.
+import "./LoginPage.css";
+import logo from "../Components/Header/logo.svg";
+import logoAnalytics from "../Components/Header/logo-analytics.svg";
+import AppBackdrop from "./AppBackdrop.js";
+import { Icon } from "../Components/ui/icons.js";
+import { TRANSLATIONS } from "./loginTranslations.js";
+import { useLanguage } from "../i18n/index.js";
+import { accountFromToken, completeSignIn, readProduct } from "./completeSignIn.js";
+
+const { useState, useEffect } = React;
+
 export default function AuthLogin() {
-    const location = useLocation();
-    const query = new URLSearchParams(location.search);
-    const rawToken = query.get("token");
-    const token = rawToken ? decodeURIComponent(rawToken) : null;
+    const t = TRANSLATIONS[useLanguage()];
+    const [product] = useState(readProduct);
+    // Translation key of what went wrong; null while signing in.
+    const [error, setError] = useState(null);
 
-    if (!token) {
-        window.location.href = "/login";
-        return null;
-    }
-
-    // (Token is not logged: it's a credential, and the console is visible
-    // to browser extensions and screen-shares.)
-    const parsedToken = token ? JSON.parse(token) : null;
-
-    fetch(API.Login.url, {
-        withCredentials: false,
-        method: "POST",
-        headers: {
-            'LoginType': 'oauth',
-            'Content-Type': 'application/json; charset=utf-8'
-        },
-        body: JSON.stringify({
-            email: parsedToken?.user?.email,
-            account_domain: parsedToken?.account_domain,
-        })
-    }).then((response) => {
-        return response.json();
-    }).then(response => {
-        if (response === "Err_Logon_Fail") {
-            console.error("Error logging in");
+    useEffect(() => {
+        const token = new URLSearchParams(window.location.search).get("token");
+        // The token is a credential: out of the address bar and history.
+        window.history.replaceState(window.history.state, "", "/auth-login");
+        if (!token) {
+            window.location.replace("/login");
             return;
         }
+        accountFromToken(token)
+            .catch((err) => { err.signInStep = "token"; throw err; })
+            .then((account) => completeSignIn(account, product))
+            .catch((err) => {
+                console.error("Error during login:", err);
+                setError(err?.signInStep === "token" ? "linkFailed"
+                    : err?.name === "AbortError" ? "signInTimedOut" : "lookupFailed");
+            });
+    }, []);
 
-        appStorage.setItem("organisation", response.organisation);
-        appStorage.setItem("globals", JSON.stringify(response));
+    useEffect(() => {
+        document.title = (product === "analytics" && t.documentTitle_analytics) || t.documentTitle;
+    }, [t, product]);
 
-        // Back to the page the session expired on, if there is one.
-        const returnTo = consumeReturnTo();
-        if (returnTo) {
-            window.location.href = returnTo;
-        } else if (localStorage.getItem("platform") === null || localStorage.getItem("platform") === undefined) {
-            window.location.href = "/dashboard";
-        } else {
-            window.location.href = "/" + localStorage.getItem("platform") + "/dashboard";
-        }
-    }).catch((error) => {
-        console.error("Error during login:", error);
-        // Optionally redirect to login page or show an error message
-    })
-
-    //{"token":"eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3NDQyNzA1MDUsIm5iZiI6MTc0NDI2NjkwNSwiaXNzIjoiSW50YXN0ZWxsYXIgU29sdXRpb25zLCBJbnRlcm5hdGlvbmFsIiwiUEFZTE9BRCI6ImZlbGl4LnNjaHVsdHpAaW50YXN0ZWxsYXIuY29tIn0.OTF0SGMwTERtQ0x3MDM2YWlOYmNNX29aRDVIc2dNcERwRG1xeUlZMVVBNkhWTWhtZlJxeFh6UG5CMUJrNXRBaGlpWmVac0cyNEN6eGFjaEVOQ0oxaXc","status":"super-admin","access":{"type":{"":{"type":null,"uri":null}},"user_access":[null]},"organisation":"{\"id\":\"1\",\"name\":\"Intastellar Solutions, International\"}","profile":{"name":{"first_name":"Felix A.","last_name":"Schultz"},"email":"felix.schultz@intastellar.com","image":"https://scontent-uc-d2c-7.intastellaraccounts.com/a/s/ul/p/avtr46-img/felix.schultz@intastellar.com/profile/shg64x73usd8gai3a0p1b3tz59jgcjvzjgxvl6w5zo7cpp0l49qw51d5pjb4cgx7e8n8xlkntns3enoxxbmjb3510qcydnnrhwmxhtebnplhntdqu0r4j5yiyiacms82t83rlgh5wjjdean1wcv53dq2d0evvhfzkc3856qoyv5pbg1l3j3tejfnntxpq5kyk3pruanl.jpg"}}
-
-
-    // You can now use the token in your application logic
-    // For example, you might want to store it in local storage or use it to authenticate a user
-
-    return null;
+    return (
+        <main className="int-login">
+            <AppBackdrop product={product} />
+            <section className="int-login__card" role="dialog" aria-labelledby="int-login-heading">
+                <img
+                    src={product === "analytics" ? logoAnalytics : logo}
+                    alt={product === "analytics" ? "Intastellar Analytics" : "Intastellar Consents"}
+                    className="int-login__logo"
+                    decoding="async"
+                />
+                <h1 id="int-login-heading" className="int-login__headline">
+                    {error ? t.signIn : t.signingIn}
+                </h1>
+                {error ? (
+                    <>
+                        <p className="int-login__error int-login__error--spaced" role="alert">
+                            <Icon name="alert-triangle" size={16} />
+                            <span>{t[error]}</span>
+                        </p>
+                        <a href="/login" className="int-login__signin-btn">
+                            <span className="int-login__signin-btn-inner">{t.tryAgain}</span>
+                        </a>
+                    </>
+                ) : (
+                    <p className="int-login__lede int-login__lede--busy" aria-live="polite">
+                        <span className="int-login__signin-spinner int-login__signin-spinner--muted" aria-hidden="true" />
+                        {t.checking}
+                    </p>
+                )}
+            </section>
+        </main>
+    );
 }

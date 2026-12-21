@@ -945,3 +945,27 @@
     .int-backdrop__row { grid-template-columns: 1fr; }
     .int-backdrop__pill--wide { display: none; }
 }
+
+/* ── /auth-login (AuthLogin.js): signing in after creating an account ── */
+
+.int-login__lede--busy {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    margin-bottom: 0;
+}
+
+.int-login__signin-spinner--muted {
+    border-color: rgb(var(--c-white) / 0.2);
+    border-top-color: var(--color-accent-strong);
+}
+
+.int-login__error--spaced {
+    margin-top: var(--space-4);
+}
+
+/* The main button as a link (back to /login). */
+a.int-login__signin-btn {
+    text-decoration: none;
+}

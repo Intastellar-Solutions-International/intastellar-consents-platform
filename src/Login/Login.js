@@ -8,17 +8,13 @@ import AppBackdrop from "./AppBackdrop.js";
 import API from "../API/api.js";
 import { useIntastellar } from "@intastellar/signin-sdk-react";
 import appStorage from '../Functions/storage.js';
-import { fetchUserOrganisations, storeUserOrganisations } from "../Functions/organisations.js";
+import { CLIENT_ID, completeSignIn, PRODUCTS, PRODUCT_KEY, readProduct } from "./completeSignIn.js";
 import { Icon } from "../Components/ui/icons.js";
 import { TRANSLATIONS } from "./loginTranslations.js";
 import { useLanguage, setLanguage } from "../i18n/index.js";
 import LanguageMenu from "../Components/ui/LanguageMenu.js";
-import { consumeReturnTo } from "../Functions/session.js";
 
 const { useState, useRef, useEffect } = React;
-
-// This app's Intastellar Accounts client.
-const CLIENT_ID = "d2eefd7f1564fa4c9714000456183a6b0f51e8c9519e1089ec41ce905ffc0c453dfac91ae8645c41ebae9c59e7a6e5233b1339e41a15723a9ba6d934bbb3e92d";
 
 // Accounts removed from this login page. Intastellar Accounts keeps the
 // account signed in on its own domain (we can't clear its cookies), so
@@ -48,55 +44,24 @@ function clearSignInCookie() {
     }
 }
 
-// How long the organisation lookup after sign-in may take.
-const SIGN_IN_TIMEOUT_MS = 30000;
 // How long to wait on the popup before offering to try again.
 const POPUP_STALL_MS = 90000;
 
-// The two products the login page can open; the last choice is remembered
-// on this device.
-const PRODUCTS = [
-    { id: "cmp", icon: "shield-check" },
-    { id: "analytics", icon: "bar-chart" },
-];
-const PRODUCT_KEY = "login_product";
-
-function readProduct() {
-    try {
-        const saved = localStorage.getItem(PRODUCT_KEY);
-        return PRODUCTS.some((p) => p.id === saved) ? saved : "cmp";
-    } catch { return "cmp"; }
-}
-
-// Looks up the account's organisations, stores the session and opens the
-// chosen product (CMP dashboard or Analytics). Rejects when the account can't be signed in — with
-// err.name "AbortError" when it took longer than SIGN_IN_TIMEOUT_MS — so the
-// page can say so instead of sitting on the loading state.
-function handleLogin(account, product = "cmp") {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), SIGN_IN_TIMEOUT_MS);
-    return fetchUserOrganisations(account?.user?.email, controller.signal)
-    .then((organisations) => {
-        localStorage.setItem("platform", "consents");
-        // No organisation yet is fine — App shows the first-run setup.
-        storeUserOrganisations(account, organisations);
-
-        // Back to the page the session expired on, if there is one.
-        const returnTo = consumeReturnTo();
-        if (returnTo) {
-            window.location.href = returnTo;
-            return;
-        }
-        const platform = localStorage.getItem("platform");
-        if (product === "analytics") {
-            window.location.href = "/analytics";
-        } else if (platform == null || platform === undefined) {
-            window.location.href = "/dashboard";
-        } else {
-            window.location.href = `/${platform}/dashboard`;
-        }
-    })
-    .finally(() => clearTimeout(timer));
+// Intastellar Accounts' account creation; afterwards it sends the new
+// account back to /auth-login with its token.
+function signupUrl() {
+    const params = new URLSearchParams({
+        service: "Intastellar Consents",
+        continue: `${window.location.host}/auth-login`,
+        entryFlow: btoa("profile"),
+        key: CLIENT_ID,
+        access_id: window.location.hostname,
+        passive: "true",
+        flowName: "GeneralOAuthFlow",
+        Entry: "webauthsignin",
+        scope: "profile",
+    });
+    return `https://www.intastellaraccounts.com/Signup/?${params}`;
 }
 
 // Icons for the three selling points; their text is in loginTranslations.js.
@@ -222,7 +187,7 @@ export default function Login() {
         // Signing in with a removed account brings it back.
         const signedIn = emailKey(account.user?.email);
         if (hiddenAccounts.includes(signedIn)) writeHiddenAccounts(hiddenAccounts.filter((e) => e !== signedIn));
-        handleLogin(account, product).catch((error) => {
+        completeSignIn(account, product).catch((error) => {
             console.error("Error during login:", error);
             setSigningIn(null);
             setLoginError(error?.name === "AbortError" ? "signInTimedOut" : "lookupFailed");
@@ -471,13 +436,9 @@ export default function Login() {
                         <p className="int-login__signup">
                             {tp("newHere")}{" "}
                             {/* Account creation at Intastellar Accounts, with the same
-                                parameters the SDK sends, so it comes back to this site. */}
-                            <a
-                                href={`https://www.intastellaraccounts.com/SignUp/?service=Intastellar+Consents&continue=${encodeURIComponent(window.location.host)}&entryFlow=cHJvZmlsZQ%3D%3D&key=${CLIENT_ID}&access_id=${encodeURIComponent(window.location.hostname)}&passive=true&flowName=GeneralOAuthFlow&Entry=webauthsignin&scope=profile`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="int-login__link"
-                            >
+                                parameters the SDK sends. In this tab, so it comes back to
+                                /auth-login with ?token= and the account is signed in. */}
+                            <a href={signupUrl()} className="int-login__link">
                                 {t.createAccount}
                             </a>
                         </p>
