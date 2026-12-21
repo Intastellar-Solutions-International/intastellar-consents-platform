@@ -56,9 +56,11 @@
 .int-login__logo {
     animation: int-login-fade-in 0.25s ease;
     display: block;
+    /* One box for every product's logo: they differ in shape (Shield's is
+       wider), so a fixed height alone made the card jump on switching. */
     height: 42px;
+    width: 200px;
     max-width: 100%;
-    width: auto;
     object-fit: contain;
     margin: 0 auto var(--space-4);
 }
@@ -686,9 +688,9 @@
     text-decoration: underline;
 }
 
-/* Short windows: keep the selling-point titles, drop their second line. */
+/* Short windows: keep each selling point's explanation, drop its icon. */
 @media (max-height: 820px) and (min-width: 641px) {
-    .int-login__point-text {
+    .int-login__point-icon {
         display: none;
     }
 }
@@ -1015,4 +1017,11 @@ a.int-login__signin-btn {
     height: 100%;
     border-radius: inherit;
     background: rgb(var(--c-data-3));
+}
+
+/* What the selected product is, under the switcher. */
+.int-login__product-hint {
+    margin: var(--space-2) 0 0;
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
 }

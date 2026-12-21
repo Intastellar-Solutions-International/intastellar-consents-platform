@@ -367,8 +367,6 @@ export default function Login() {
                     <>
                         {/* Where to go after signing in. Locked once the popup is open. */}
                         <fieldset className="int-login__product" disabled={popupOpen}>
-                            {/* The descriptions are for screen readers; the selling
-                                points below describe each product. */}
                             <legend className="int-login__product-label">{t.productLabel}</legend>
                             <div className="int-login__product-options">
                                 {PRODUCTS.map((p) => (
@@ -385,10 +383,11 @@ export default function Login() {
                                         />
                                         <Icon name={p.icon} size={16} className="int-login__product-icon" />
                                         <span className="int-login__product-name">{t[`product_${p.id}`]}</span>
-                                        <span className="int-login__sr-only">{t[`product_${p.id}Hint`]}</span>
                                     </label>
                                 ))}
                             </div>
+                            {/* What the selected product is; read out with the choice. */}
+                            <p className="int-login__product-hint" aria-live="polite">{t[`product_${product}Hint`]}</p>
                         </fieldset>
 
                         <button
