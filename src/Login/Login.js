@@ -17,6 +17,9 @@ import { consumeReturnTo } from "../Functions/session.js";
 
 const { useState, useRef, useEffect } = React;
 
+// This app's Intastellar Accounts client.
+const CLIENT_ID = "d2eefd7f1564fa4c9714000456183a6b0f51e8c9519e1089ec41ce905ffc0c453dfac91ae8645c41ebae9c59e7a6e5233b1339e41a15723a9ba6d934bbb3e92d";
+
 // Accounts removed from this login page. Intastellar Accounts keeps the
 // account signed in on its own domain (we can't clear its cookies), so
 // removal hides it here, in this browser, until it's used to sign in again.
@@ -227,7 +230,7 @@ export default function Login() {
     };
 
     const { isLoading, signin, users, error: sdkError } = useIntastellar({
-        clientId: "d2eefd7f1564fa4c9714000456183a6b0f51e8c9519e1089ec41ce905ffc0c453dfac91ae8645c41ebae9c59e7a6e5233b1339e41a15723a9ba6d934bbb3e92d",
+        clientId: CLIENT_ID,
         appName: "Intastellar Consents",
         loginCallback: (account) => onLogin.current(account),
         scopes: "profile",
@@ -455,7 +458,7 @@ export default function Login() {
                         {visibleUsers.length > 0 && !isLoading && !popupOpen && (
                             <p className="int-login__switch">
                                 <a
-                                    href={`https://www.intastellaraccounts.com/signin/v2/ws/identifier?service=Intastellar+Consents+%7C+CMP&continue=${window.location.host}&authuser=1&entryFlow=cHJvZmlsZQ%3D%3D&key=d2eefd7f1564fa4c9714000456183a6b0f51e8c9519e1089ec41ce905ffc0c453dfac91ae8645c41ebae9c59e7a6e5233b1339e41a15723a9ba6d934bbb3e92d&access_id=${window.location.hostname}&passive=true&flowName=GeneralOAuthFlow&Entry=webauthsignin&scope=profile`}
+                                    href={`https://www.intastellaraccounts.com/signin/v2/ws/identifier?service=Intastellar+Consents+%7C+CMP&continue=${window.location.host}&authuser=1&entryFlow=cHJvZmlsZQ%3D%3D&key=${CLIENT_ID}&access_id=${window.location.hostname}&passive=true&flowName=GeneralOAuthFlow&Entry=webauthsignin&scope=profile`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="int-login__link"
@@ -467,7 +470,16 @@ export default function Login() {
 
                         <p className="int-login__signup">
                             {tp("newHere")}{" "}
-                            <a href="https://intastellar.eu/#get-started" className="int-login__link">{t.createAccount}</a>
+                            {/* Account creation at Intastellar Accounts, with the same
+                                parameters the SDK sends, so it comes back to this site. */}
+                            <a
+                                href={`https://www.intastellaraccounts.com/Signup/?service=Intastellar+Consents&continue=${encodeURIComponent(window.location.host)}&entryFlow=cHJvZmlsZQ%3D%3D&key=${CLIENT_ID}&access_id=${encodeURIComponent(window.location.hostname)}&passive=true&flowName=GeneralOAuthFlow&Entry=webauthsignin&scope=profile`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="int-login__link"
+                            >
+                                {t.createAccount}
+                            </a>
                         </p>
                     </>
                 )}
