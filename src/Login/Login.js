@@ -3,9 +3,8 @@ import logo from "../Components/Header/logo.svg";
 // Same brand lockup as logo.svg ("Intastellar Consents") with ANALYTICS
 // as the product name; the header shows it in Analytics mode too.
 import logoAnalytics from "../Components/Header/logo-analytics.svg";
-// "Abstract golden bokeh lights on dark background" by Philipp Hubert,
-// Unsplash License (free, no attribution required). Cropped and compressed.
-import background from "./login-background.jpg";
+// The app, blurred, behind the sign-in dialog.
+import AppBackdrop from "./AppBackdrop.js";
 import API from "../API/api.js";
 import { useIntastellar } from "@intastellar/signin-sdk-react";
 import appStorage from '../Functions/storage.js';
@@ -116,7 +115,8 @@ function initialsOf(user) {
 //   "idle"     — recognised account, waiting for Continue
 //   "checking" — shimmering placeholder while the SDK looks for an account
 //   "signing"  — gold arc circling the photo while the dashboard loads
-// onRemove: a cross on the photo's corner, labelled removeLabel ("Remove
+// One compact row: photo, then name over email. onRemove: a cross at the
+// row's end, labelled removeLabel ("Remove
 // this account") for screen readers and as its tooltip; idle state only.
 function AccountIdentity({ user, state = "idle", onRemove, removeLabel }) {
     if (state === "checking") {
@@ -136,20 +136,20 @@ function AccountIdentity({ user, state = "idle", onRemove, removeLabel }) {
                 {user?.image
                     ? <img src={user.image} alt="" className="int-login__avatar-image" />
                     : <span className="int-login__avatar-initials" aria-hidden="true">{initialsOf(user)}</span>}
-                {onRemove && state === "idle" && (
-                    <button
-                        type="button"
-                        className="int-login__remove"
-                        onClick={onRemove}
-                        aria-label={removeLabel}
-                        title={removeLabel}
-                    >
-                        <Icon name="x" size={16} />
-                    </button>
-                )}
             </span>
             <p className="int-login__account-name">{name || user?.email}</p>
             {name && <p className="int-login__account-email">{user.email}</p>}
+            {onRemove && state === "idle" && (
+                <button
+                    type="button"
+                    className="int-login__remove"
+                    onClick={onRemove}
+                    aria-label={removeLabel}
+                    title={removeLabel}
+                >
+                    <Icon name="x" size={14} />
+                </button>
+            )}
         </div>
     );
 }
@@ -318,10 +318,13 @@ export default function Login() {
     const errorMessage = loginError ? t[loginError] : sdkError;
 
     return (
-        <main className="int-login" style={{ "--login-background": `url(${background})` }}>
+        <main className="int-login">
+            <AppBackdrop product={product} />
             <LanguageMenu value={lang} onChange={changeLanguage} label={t.language} className="int-login__language" />
 
-            <section className="int-login__card" aria-labelledby="int-login-heading">
+            {/* A dialog over the (blurred) app. Not aria-modal: the language
+                menu and footer links beside it stay usable. */}
+            <section className="int-login__card" role="dialog" aria-labelledby="int-login-heading">
                 {/* Follows the product choice, like the header does; the key
                     remounts it so the swap fades in. */}
                 <img
