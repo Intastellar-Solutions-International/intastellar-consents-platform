@@ -16,6 +16,15 @@ const CATEGORY_RISK = {
 const CONSENT_RISK_CATEGORIES = ["advertising", "fingerprinting", "social", "analytics"];
 export const isTrackingCategory = (category) => CONSENT_RISK_CATEGORIES.includes(category);
 
+// Load before consent without being a consent issue, so they never make a
+// domain "Critical": Google Tag Manager's container is a loader that sets no
+// cookies (the tags it fires are scanned as their own vendors — GA, Google
+// Ads — and judged there), and Intastellar Analytics runs cookieless with no
+// identifiers until the visitor consents. Cookies are judged separately.
+export const NO_CONSENT_NEEDED_BEFORE = new Set(["Google Tag Manager", "Intastellar Analytics"]);
+/** Whether this vendor loading before consent is a consent finding. */
+export const needsConsent = (service, category) => isTrackingCategory(category) && !NO_CONSENT_NEEDED_BEFORE.has(service);
+
 export const RISK_RANK = { high: 3, medium: 2, low: 1, none: 0 };
 
 /** "eu-hosted": a non-EU company serving this host from the EU. */
@@ -78,7 +87,7 @@ export function vendorTotals(vendors) {
         hosts: vendors.reduce((n, v) => n + v.hosts.length, 0),
         outsideEu: vendors.filter((v) => v.region === "non-eu" || v.region === "mixed").length,
         preConsent: vendors.filter((v) => v.consentPhase === "pre").length,
-        preConsentTracking: vendors.filter((v) => v.consentPhase === "pre" && isTrackingCategory(v.category)).length,
+        preConsentTracking: vendors.filter((v) => v.consentPhase === "pre" && needsConsent(v.vendor, v.category)).length,
         byCategory,
     };
 }
@@ -146,7 +155,7 @@ export function complianceFindings(vendors, records, { phaseKnown = false } = {}
     for (const v of vendors) {
         const chapter = vendorChapterV(v, records?.[v.vendor]);
         const add = (kind, title, hosts = v.hosts.length) => findings.push({ kind, vendor: v.vendor, category: v.category, hosts, title });
-        if (phaseKnown && v.consentPhase === "pre" && isTrackingCategory(v.category)) {
+        if (phaseKnown && v.consentPhase === "pre" && needsConsent(v.vendor, v.category)) {
             const hosts = v.hosts.filter((h) => h.consentPhase === "pre").length;
             add("consent", `${v.vendor} loads ${hosts} host${hosts === 1 ? "" : "s"} before consent`, hosts);
         }
