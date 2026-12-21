@@ -73,9 +73,9 @@ async function handler(req, res) {
             isHosting: network.isHosting,
             recentSolves: solves,
         });
-        // The owner's IP rules: only the widget's own requests see the
-        // visitor's IP, so they're applied here and ride along in the token.
-        const ipRules = ruleReasons(await loadRules(db, challenge.s, ["ip"]), { ip });
+        // The owner's IP and network rules: only the widget's own requests see
+        // the visitor's IP, so they're applied here and ride along in the token.
+        const ipRules = ruleReasons(await loadRules(db, challenge.s, ["ip", "network"]), { ip, asn: network.asn });
         if (ipRules.length) {
             const reasons = [...result.reasons, ...ipRules];
             const blocked = reasons.some((r) => HARD_REASONS.has(r));

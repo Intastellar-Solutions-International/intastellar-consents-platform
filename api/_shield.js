@@ -45,7 +45,7 @@ export const SHIELD_NOT_SPAM_RETENTION_DAYS = 365;
 export const HARD_REASONS = new Set([
     "webdriver", "honeypot", "too-fast", "bot-ua", "spam-content", "known-spam",
     // The site owner's own block list (shield_rules).
-    "block-ip", "block-email-domain", "block-phrase",
+    "block-ip", "block-email-domain", "block-phrase", "block-network",
 ]);
 // The owner's allow list: passes whatever Shield's own checks said, unless a
 // block rule matched too (block wins).
@@ -241,7 +241,10 @@ export const testSecretMode = (key) => TEST_SECRETS[String(key || "")] || null;
 
 // ── Allow and block lists ────────────────────────────────────────────────
 export const RULE_LISTS = ["allow", "block"];
-export const RULE_TYPES = ["ip", "email-domain", "phrase"];
+export const RULE_TYPES = ["ip", "email-domain", "phrase", "network"];
+// Whole provider networks can only be blocked: allowing one would wave through
+// everyone on, say, a hosting provider or a national ISP.
+export const BLOCK_ONLY_TYPES = new Set(["phrase", "network"]);
 export const MAX_RULES_PER_SITE = 200;
 
 function ipv4ToInt(ip) {
@@ -273,6 +276,12 @@ export function cleanRuleValue(type, raw) {
         const p = v.replace(/\s+/g, " ");
         return p.length >= 3 && p.length <= 200 ? { value: p } : { error: "A phrase is 3 to 200 characters." };
     }
+    if (type === "network") {
+        // An autonomous system number, as "AS16509" or "16509"; stored as digits
+        const m = /^(?:AS)?\s*(\d{1,10})$/i.exec(v);
+        const n = m ? Number(m[1]) : NaN;
+        return Number.isInteger(n) && n > 0 && n < 4294967296 ? { value: String(n) } : { error: "Enter a network number like AS16509." };
+    }
     return { error: "Unknown rule type" };
 }
 
@@ -298,10 +307,10 @@ export function emailDomainsIn(fields) {
 const domainCovers = (rule, domain) => domain === rule || domain.endsWith("." + rule);
 
 /**
- * Reasons from the owner's rules. `ip` at solve time (the visitor's IP is
- * only seen by the widget's requests), `fields` at siteverify.
+ * Reasons from the owner's rules. `ip` and `asn` (the visitor's network) at
+ * solve time (only the widget's requests see the visitor), `fields` at siteverify.
  */
-export function ruleReasons(rules, { ip = null, fields = null, text = "" } = {}) {
+export function ruleReasons(rules, { ip = null, asn = null, fields = null, text = "" } = {}) {
     const reasons = new Set();
     const domains = fields ? emailDomainsIn(fields) : [];
     const lower = String(text || "").toLowerCase();
@@ -310,6 +319,7 @@ export function ruleReasons(rules, { ip = null, fields = null, text = "" } = {})
         if (r.type === "ip") hit = ipMatches(ip, r.value);
         else if (r.type === "email-domain") hit = domains.some((d) => domainCovers(r.value, d));
         else if (r.type === "phrase") hit = lower.includes(r.value.toLowerCase());
+        else if (r.type === "network") hit = asn != null && String(asn) === r.value;
         if (hit) reasons.add(`${r.list}-${r.type}`);
     }
     return [...reasons];

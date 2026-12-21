@@ -3,7 +3,7 @@ import { getPool } from "./_db.js";
 import { requireMember, requireAccount } from "./_member-auth.js";
 import {
     ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors, BASE_PENALTY, SOFT_PENALTY,
-    HARD_REASONS, PASS_SCORE, cleanPassScore, cleanAction, cleanRuleValue, RULE_LISTS, RULE_TYPES, MAX_RULES_PER_SITE,
+    HARD_REASONS, PASS_SCORE, cleanPassScore, cleanAction, cleanRuleValue, RULE_LISTS, RULE_TYPES, BLOCK_ONLY_TYPES, MAX_RULES_PER_SITE,
 } from "./_shield.js";
 import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shield-learn.js";
 
@@ -28,7 +28,7 @@ import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shiel
  * GET ?view=export (activity's filters) → text/csv, no personal data
  * POST { action: "settings", id, passScore, actionScores: { name: score | null } } → { site }
  * POST { action: "alerts", id, emails, spike, stopped } → { site }
- * POST { action: "rule-add", id, list: allow|block, type: ip|email-domain|phrase, value, note? } → { rule }
+ * POST { action: "rule-add", id, list: allow|block, type: ip|email-domain|phrase|network, value, note? } → { rule }
  * POST { action: "rule-remove", id, ruleId } → { ok }
  * POST { action: "feedback", eventId, label: "spam" | "not-spam" | null } → { id, spamAt, notSpamAt }
  * POST { action: "not-spam", eventId, undo? }   → { id, notSpamAt }   (blocked submissions only)
@@ -667,7 +667,7 @@ async function handler(req, res) {
 
     if (body.action === "rule-add") {
         if (!RULE_LISTS.includes(body.list) || !RULE_TYPES.includes(body.type)) return res.status(400).json({ error: "Choose allow or block, and a type." });
-        if (body.list === "allow" && body.type === "phrase") return res.status(400).json({ error: "Phrases can only be blocked." });
+        if (body.list === "allow" && BLOCK_ONLY_TYPES.has(body.type)) return res.status(400).json({ error: body.type === "network" ? "Networks can only be blocked." : "Phrases can only be blocked." });
         const parsed = cleanRuleValue(body.type, body.value);
         if (parsed.error) return res.status(400).json({ error: parsed.error });
         const { rows: [site] } = await db.query(

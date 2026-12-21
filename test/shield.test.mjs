@@ -384,3 +384,18 @@ test("shield alerts: a stopped integration once per incident, a spike at most da
     assert.ok(!spikeDue({ checked: 12, blocked: 9, baseChecked: 0, baseBlocked: 0 }, now), "too few");
     assert.ok(!spikeDue({ checked: 30, blocked: 20, baseChecked: 200, baseBlocked: 20, alertedAt: "2026-12-12T01:00:00Z" }, now));
 });
+
+test("shield rules: networks (ASN) are blocked by number, block-only", async () => {
+    const { cleanRuleValue, ruleReasons, HARD_REASONS, BLOCK_ONLY_TYPES, RULE_TYPES } = await import("../api/_shield.js");
+    assert.ok(RULE_TYPES.includes("network"));
+    assert.deepEqual(cleanRuleValue("network", "AS16509"), { value: "16509" });
+    assert.deepEqual(cleanRuleValue("network", " as 14061 "), { value: "14061" });
+    assert.deepEqual(cleanRuleValue("network", "16509"), { value: "16509" });
+    for (const bad of ["", "AS", "AS-1", "Amazon", "AS0", "99999999999"]) assert.ok(cleanRuleValue("network", bad).error, bad);
+    const rules = [{ list: "block", type: "network", value: "16509" }];
+    assert.deepEqual(ruleReasons(rules, { asn: 16509 }), ["block-network"]);
+    assert.deepEqual(ruleReasons(rules, { asn: 14061 }), []);
+    assert.deepEqual(ruleReasons(rules, {}), [], "no network known, no match");
+    assert.ok(HARD_REASONS.has("block-network"));
+    assert.ok(BLOCK_ONLY_TYPES.has("network") && BLOCK_ONLY_TYPES.has("phrase"));
+});
