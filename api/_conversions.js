@@ -114,10 +114,23 @@ export const formIdSql = (alias) => `(CASE
         ELSE ${alias}.extra_data->>'formId'
     END)`;
 
-/** true when the row's form is marked "not a lead" for its site. */
+// Forms that are never leads unless a site says so: signing in, resetting a
+// password, uploading a file, searching. Matched on the form id and action.
+// Same pattern as NOT_A_LEAD_RE in src/Pages/Analytics/formKinds.js (kept in
+// sync by hand; test/conversions-sql.test.mjs checks they agree).
+export const NOT_A_LEAD_PATTERN = "(^|[^a-z])(log-?in|log-?on|sign-?in|password|passwort|adgangskode|upload|search|s[oø]g(ning)?|suche|recherche|buscar|zoek)([^a-z]|$)";
+
+/**
+ * true when the row's form doesn't count as a lead: marked "not a lead" for
+ * its site, or a sign-in / password / upload / search form nobody has marked
+ * as a lead (NOT_A_LEAD_PATTERN).
+ */
 export function excludedFormSql(alias) {
-    return `EXISTS (SELECT 1 FROM analytics_form_goals fg
-        WHERE fg.site_id = ${alias}.site_id AND fg.form_id = ${formIdSql(alias)} AND fg.counts = false)`;
+    const goal = (cond) => `EXISTS (SELECT 1 FROM analytics_form_goals fg
+        WHERE fg.site_id = ${alias}.site_id AND fg.form_id = ${formIdSql(alias)} AND ${cond})`;
+    return `(${goal("fg.counts = false")} OR (
+        (COALESCE(${alias}.extra_data->>'formId', '') || ' ' || COALESCE(${alias}.extra_data->>'action', '')) ~* '${NOT_A_LEAD_PATTERN}'
+        AND NOT ${goal("fg.counts = true")}))`;
 }
 
 /** The lead type ("Demo", "Trial") of a form_submit's form, else NULL. */

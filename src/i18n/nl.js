@@ -2263,6 +2263,20 @@ const nl = {
     "Couldn't load your sites": "Je websites konden niet worden geladen",
     "What {product} collects, how long it's kept, and text for your privacy policy.": "Wat {product} verzamelt, hoe lang het wordt bewaard en tekst voor je privacybeleid.",
     "Send only the fields worth checking, never passwords or card numbers. If Intastellar Shield can't be reached, the example accepts the submission (fails open), as the PHP library and the WordPress plugin do, so an outage never costs you a real message.": "Stuur alleen de velden die het controleren waard zijn, nooit wachtwoorden of kaartnummers. Als Intastellar Shield niet bereikbaar is, accepteert het voorbeeld de inzending (fail-open), net als de PHP-bibliotheek en de WordPress-plug-in, zodat een storing je nooit een echt bericht kost.",
+    "Submitted without choosing an option": "Verzonden zonder een optie te kiezen",
+    "Submitted without ticking a required box": "Verzonden zonder een verplicht vakje aan te vinken",
+    "Required field left empty": "Verplicht veld leeg gelaten",
+    "Not a valid email address": "Geen geldig e-mailadres",
+    "Not in the expected format": "Niet in het verwachte formaat",
+    "Too short": "Te kort",
+    "Too long": "Te lang",
+    "Below the minimum allowed": "Onder het toegestane minimum",
+    "Above the maximum allowed": "Boven het toegestane maximum",
+    "Not a value the field accepts": "Geen waarde die het veld accepteert",
+    "Rejected by the site's own check": "Afgewezen door de eigen controle van de site",
+    "The browser's message, e.g. \"{message}\" ({count} languages)": "Melding van de browser, bijv. \"{message}\" ({count} talen)",
+    "The browser's message: \"{message}\"": "Melding van de browser: \"{message}\"",
+    "{counted} from visitors who consented, the rest estimated": "{counted} van bezoekers die toestemming gaven, de rest geschat",
 };
 
 export default nl;

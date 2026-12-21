@@ -157,6 +157,25 @@ async function handler(req, res) {
     const totals = totalsRes.rows[0] || {};
     const suspiciousTotal = Number(suspiciousTotalRes.rows[0]?.total || 0);
 
+    // One crawler behind most of the bot traffic (Meta-Webindexer: 69k of 77k
+    // hits, looping over review pages) — which pages it keeps fetching, so the
+    // page can say so instead of leaving it as one row in a table.
+    const lead = botsRes.rows[0];
+    let dominantBot = null;
+    if (lead && Number(totals.total) > 0 && Number(lead.n) >= 1000 && Number(lead.n) / Number(totals.total) >= 0.5) {
+        const { rows } = await db.query(
+            `SELECT page_host, pathname, COUNT(*) AS n
+             FROM analytics_bot_visits
+             WHERE site_id = $1 AND received_at >= $2 AND received_at < $3 AND bot_name = $4
+             GROUP BY 1, 2 ORDER BY n DESC LIMIT 5`,
+            [siteId, fromDate, toDateExclusive, lead.bot_name]
+        ).catch(() => ({ rows: [] }));
+        dominantBot = {
+            name: lead.bot_name, n: Number(lead.n), share: Number(lead.n) / Number(totals.total),
+            pages: rows.map((r) => ({ host: r.page_host, pathname: r.pathname, n: Number(r.n) })),
+        };
+    }
+
     return res.status(200).json({
         siteId,
         domain,
@@ -175,6 +194,7 @@ async function handler(req, res) {
             n: Number(r.n || 0), lastSeen: r.last_seen,
             hosts: r.hosts || [],
         })),
+        dominantBot,
         topPages: pagesRes.rows.map(r => ({
             pathname: r.pathname, n: Number(r.n || 0),
         })),

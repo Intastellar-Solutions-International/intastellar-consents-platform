@@ -2263,6 +2263,20 @@ const da = {
     "Couldn't load your sites": "Dine websites kunne ikke indlæses",
     "What {product} collects, how long it's kept, and text for your privacy policy.": "Hvad {product} indsamler, hvor længe det gemmes, og tekst til din privatlivspolitik.",
     "Send only the fields worth checking, never passwords or card numbers. If Intastellar Shield can't be reached, the example accepts the submission (fails open), as the PHP library and the WordPress plugin do, so an outage never costs you a real message.": "Send kun de felter, der er værd at tjekke, aldrig adgangskoder eller kortnumre. Kan Intastellar Shield ikke nås, accepterer eksemplet indsendelsen (fail-open), ligesom PHP-biblioteket og WordPress-pluginnet, så et nedbrud aldrig koster dig en rigtig besked.",
+    "Submitted without choosing an option": "Sendt uden at vælge en mulighed",
+    "Submitted without ticking a required box": "Sendt uden at sætte et påkrævet flueben",
+    "Required field left empty": "Påkrævet felt efterladt tomt",
+    "Not a valid email address": "Ikke en gyldig e-mailadresse",
+    "Not in the expected format": "Ikke i det forventede format",
+    "Too short": "For kort",
+    "Too long": "For langt",
+    "Below the minimum allowed": "Under det tilladte minimum",
+    "Above the maximum allowed": "Over det tilladte maksimum",
+    "Not a value the field accepts": "Ikke en værdi, feltet accepterer",
+    "Rejected by the site's own check": "Afvist af sidens egen kontrol",
+    "The browser's message, e.g. \"{message}\" ({count} languages)": "Browserens besked, fx \"{message}\" ({count} sprog)",
+    "The browser's message: \"{message}\"": "Browserens besked: \"{message}\"",
+    "{counted} from visitors who consented, the rest estimated": "{counted} fra besøgende, der gav samtykke, resten anslået",
 };
 
 export default da;

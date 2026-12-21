@@ -466,6 +466,21 @@ export function CustomizePanel({ currentCards, defaultCards, onSave, onClose, re
 // When nothing crosses an insight threshold it falls back to a plain recap
 // in sessions (not events, which mostly track page views), with the trend
 // clause dropped when there's no previous-period baseline.
+// The session count Overview shows: modelled (consenting visitors plus an
+// estimate of those who declined, as on the Consent page) when the report has
+// it, else consenting sessions only. Same figure for the card, the headline and
+// the trend, so they can't disagree.
+export function shownSessions(d) {
+    return d?.modelled?.sessions ?? d?.totals?.uniqueSessions ?? null;
+}
+// Compare like with like: modelled against modelled, else counted against counted
+function sessionsTrend(data, prevData) {
+    const both = data?.modelled && prevData?.modelled;
+    return both
+        ? pctChange(data.modelled.sessions, prevData.modelled.sessions)
+        : pctChange(data?.totals?.uniqueSessions, prevData?.totals?.uniqueSessions);
+}
+
 function buildOverviewHeadline({ data, prevData, insights, trendSessions }) {
     if (insights.length) {
         const [first, ...rest] = insights.slice(0, TOP_FINDINGS);
@@ -479,7 +494,7 @@ function buildOverviewHeadline({ data, prevData, insights, trendSessions }) {
 
     const vars = {
         users: data.totals.engagedUsers.toLocaleString(appLocale()),
-        sessions: data.totals.uniqueSessions.toLocaleString(appLocale()),
+        sessions: shownSessions(data).toLocaleString(appLocale()),
         change: formatPercent(Math.abs(trendSessions ?? 0)),
     };
     const hasTrend = trendSessions != null && Number.isFinite(trendSessions);
@@ -639,17 +654,23 @@ function buildKpiCardMeta({ data, siteConfig, trendEngaged, trendEvents, trendSe
             trend: trendEvents, hasDaily: true,
             renderChart: (daily) => <AreaChart daily={daily} />,
         },
-        sessions: {
-            icon: <IconUsers />, label: t("Unique sessions"), value: data.totals.uniqueSessions.toLocaleString(appLocale()),
-            sub: t("consent-gated sessions only"), trend: trendSessions,
-            // dailyRes now carries unique_sessions per day alongside the
-            // existing minimal/full columns — one extra column, same query.
-            hasDaily: true,
-            renderChart: (daily) => (
-                <SingleValueChart daily={daily} valueOf={d => d.uniqueSessions}
-                    gradientId="sa-grad-sessions" />
-            ),
-        },
+        sessions: (() => {
+            const m = data.modelled;
+            // Per-day modelled sessions (consentImpact.dailyEstimates) for the chart
+            const est = m ? new Map((data.consentImpact?.dailyEstimates || []).map((d) => [d.date, d.estimated])) : null;
+            return {
+                icon: <IconUsers />, label: t("Sessions"), value: shownSessions(data).toLocaleString(appLocale()),
+                sub: m
+                    ? t("{counted} from visitors who consented, the rest estimated", { counted: m.observedSessions.toLocaleString(appLocale()) })
+                    : t("consent-gated sessions only"),
+                trend: trendSessions,
+                hasDaily: true,
+                renderChart: (daily) => (
+                    <SingleValueChart daily={daily} valueOf={d => (est ? (est.get(d.date) ?? d.uniqueSessions) : d.uniqueSessions)}
+                        gradientId="sa-grad-sessions" />
+                ),
+            };
+        })(),
         consent: {
             icon: <IconShieldCheck />, label: t(STATISTICS_CONSENT.label), value: formatPercent(consentPct),
             sub: t(STATISTICS_CONSENT.hint),
@@ -856,7 +877,7 @@ export default function SiteAnalytics() {
 
     const trendEngaged  = useMemo(() => pctChange(data?.totals?.engagedUsers,   prevData?.totals?.engagedUsers),   [data, prevData]);
     const trendEvents   = useMemo(() => pctChange(data?.totals?.total,          prevData?.totals?.total),          [data, prevData]);
-    const trendSessions = useMemo(() => pctChange(data?.totals?.uniqueSessions, prevData?.totals?.uniqueSessions), [data, prevData]);
+    const trendSessions = useMemo(() => sessionsTrend(data, prevData), [data, prevData]);
     const trendConsent  = useMemo(() => pctChange(data?.totals?.consentRate,    prevData?.totals?.consentRate),    [data, prevData]);
 
     const bounceRate     = useMemo(() => data?.totals?.uniqueSessions > 0 ? (data.totals.uniqueSessions - data.totals.engagedUsers) / data.totals.uniqueSessions * 100 : null, [data]);

@@ -70,3 +70,31 @@ if (!POSTGRES_URL) {
         }
     });
 }
+
+test("forms: sign-in, password, upload and search forms aren't leads by default", async () => {
+    const { NOT_A_LEAD_PATTERN, excludedFormSql } = await import("../api/_conversions.js");
+    const { NOT_A_LEAD_RE, isNotALeadByDefault } = await import("../src/Pages/Analytics/formKinds.js");
+    assert.equal(NOT_A_LEAD_RE.source, NOT_A_LEAD_PATTERN, "client and server patterns must match");
+    for (const f of [{ formId: "#login-form" }, { formId: "signin" }, { formId: "form", formAction: "/account/sign-in" },
+        { formId: ".upload-cv" }, { formId: "lost-password" }, { formId: ".search" }, { formId: "#søg" }]) assert.ok(isNotALeadByDefault(f), JSON.stringify(f));
+    for (const f of [{ formId: "#contact" }, { formId: "newsletter" }, { formId: ".tt__bar", formAction: "/fahrplan" }, { formId: "#researcher-signup" }, { formId: "blogin-teaser" }])
+        assert.ok(!isNotALeadByDefault(f), JSON.stringify(f));
+    const sql = excludedFormSql("ace");
+    assert.match(sql, /fg\.counts = false/);
+    assert.match(sql, /NOT EXISTS[\s\S]*fg\.counts = true/, "an explicit 'lead' overrides the default");
+    assert.ok(!NOT_A_LEAD_PATTERN.includes("'"), "pattern is inlined in SQL");
+});
+
+test("forms: raw ids get readable names", async () => {
+    const { formLabel } = await import("../src/Pages/Analytics/formKinds.js");
+    const cases = {
+        ".tt__bar": "Tt Bar", ".search": "Search", "#login-form": "Login Form", "contact_form": "Contact Form",
+        "omnisend-form-6530eac3c6d9c8e0e6cbcad8-step-0-submit-form": "Omnisend form", "wpforms-form-412": "WPForms form",
+        "gform_3": "Gravity Forms form", "._form_1ozv1_297": "Unnamed form", "/signin/v1/pwd": "/signin/v1/pwd",
+        "form": "Unnamed form", "": "Unnamed form", "newsletter-a3f9b2c4d5e6f7a8": "Newsletter",
+    };
+    for (const [id, want] of Object.entries(cases)) assert.equal(formLabel(id), want, id);
+    assert.equal(formLabel("hs-85f3a603", "hubspot"), "HubSpot form");
+    const { humanizeFormLabel } = await import("../api/analytics-forms.js");
+    assert.equal(humanizeFormLabel(".search"), "Search");
+});

@@ -3950,6 +3950,26 @@
         "pages pages recent     recent";
 }
 
+.sa-bots-dominant {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px 24px;
+    align-items: start;
+    margin-bottom: 12px;
+}
+.sa-bots-dominant__text p { margin: 0 0 8px; font-size: 0.85rem; }
+.sa-bots-dominant__code {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--color-bg-sunken);
+    font-size: 0.8rem;
+    white-space: pre;
+}
+@media (max-width: 900px) {
+    .sa-bots-dominant { grid-template-columns: 1fr; }
+}
+
 .sa-bots-kpi1       { grid-area: kpi1;       }
 .sa-bots-kpi2       { grid-area: kpi2;       }
 .sa-bots-category   { grid-area: category;   }

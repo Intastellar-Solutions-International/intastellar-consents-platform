@@ -212,7 +212,7 @@ test("form goals: a form marked 'not a lead' stops counting; lead types name the
     assert.equal(classifyTier("form_submit", null, { excludedForm: true }), "micro");
     assert.equal(classifyTier("booked", "lead", { excludedForm: true }), "lead", "only form submits are affected");
     const sql = tierCaseSql("ace", "d");
-    assert.match(sql, /'form_submit'\) AND NOT EXISTS \(SELECT 1 FROM analytics_form_goals fg/);
+    assert.match(sql, /'form_submit'\) AND NOT \(EXISTS \(SELECT 1 FROM analytics_form_goals fg/);
     assert.match(sql, /fg\.counts = false/);
     // Same form id normalisation as the Forms report, so goals match its rows
     const forms = readFileSync(new URL("../api/analytics-forms.js", import.meta.url), "utf8");

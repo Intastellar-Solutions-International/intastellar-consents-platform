@@ -300,12 +300,17 @@ async function _handler(req, res) {
            pageEngagementRes, newVsReturningRes, lastTouchByChannelRes,
            revenueRes, dailyEngagedRes, funnelRes, channelsRes] = await Promise.all([
 
+        // Sessions count consenting visitors only (consent_level 'full'). Rows
+        // without consent carried a session id until 2026-11-12 and don't since,
+        // so counting them made any comparison across that date fall (-59%)
+        // while page views rose. The Sessions card shows the modelled figure
+        // (modelled.sessions), which adds the visitors who declined.
         db.query(`
             SELECT
                 COUNT(*)                                                        AS total,
                 COUNT(*) FILTER (WHERE consent_level = 'minimal')              AS minimal,
                 COUNT(*) FILTER (WHERE consent_level = 'full')                 AS full_count,
-                COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL) AS unique_sessions,
+                COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL AND consent_level = 'full') AS unique_sessions,
                 COUNT(*) FILTER (WHERE consent_stat = true)                    AS stat_yes,
                 COUNT(*) FILTER (WHERE consent_stat = false OR consent_stat IS NULL) AS stat_no
             FROM analytics_events
@@ -318,7 +323,7 @@ async function _handler(req, res) {
                 TO_CHAR(DATE_TRUNC('day', received_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
                 COUNT(*) FILTER (WHERE consent_level = 'minimal')  AS minimal,
                 COUNT(*) FILTER (WHERE consent_level = 'full')     AS full_count,
-                COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL) AS unique_sessions
+                COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL AND consent_level = 'full') AS unique_sessions
             FROM analytics_events
             WHERE site_id = $1 AND received_at >= $2 AND received_at < $3 ${segAnd}
             GROUP BY 1 ORDER BY 1`,
@@ -335,7 +340,7 @@ async function _handler(req, res) {
                 page_host,
                 pathname,
                 COUNT(*)                                                          AS views,
-                COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL) AS sessions
+                COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL AND consent_level = 'full') AS sessions
             FROM analytics_events
             WHERE site_id = $1 AND received_at >= $2 AND received_at < $3 ${segAnd}
               AND pathname !~* '^/api/'
@@ -407,7 +412,7 @@ async function _handler(req, res) {
             SELECT CASE WHEN COALESCE(referrer_host, '') = '' OR ${SELF_REFERRAL} OR ${NOISE_REFERRAL}
                         THEN '(direct)' ELSE referrer_host END AS referrer,
                    COUNT(*)                                                          AS events,
-                   COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL)  AS sessions
+                   COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL AND consent_level = 'full')  AS sessions
             FROM analytics_events
             WHERE site_id = $1
               AND received_at >= $2 AND received_at < $3 ${segAnd}
@@ -427,7 +432,7 @@ async function _handler(req, res) {
         db.query(`
             SELECT COALESCE(page_host, '(unknown)') AS host,
                    COUNT(*)                                                          AS events,
-                   COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL)  AS sessions
+                   COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL AND consent_level = 'full')  AS sessions
             FROM analytics_events
             WHERE site_id = $1 AND received_at >= $2 AND received_at < $3
             GROUP BY host ORDER BY events DESC LIMIT 20`,
@@ -821,7 +826,7 @@ async function _handler(req, res) {
             SELECT
                 ${CHANNEL_CASE} AS channel,
                 COUNT(*)                                                          AS events,
-                COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL)  AS sessions
+                COUNT(DISTINCT session_id) FILTER (WHERE session_id IS NOT NULL AND consent_level = 'full')  AS sessions
             FROM analytics_events
             WHERE site_id = $1 AND received_at >= $2 AND received_at < $3 ${segAnd}
             GROUP BY channel ORDER BY events DESC`,

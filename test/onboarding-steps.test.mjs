@@ -50,3 +50,11 @@ test("onboarding: without Analytics on the plan its track is locked and not coun
 test("onboarding: every step links inside the platform or to a section of the page", () => {
     for (const s of plan({}).steps) assert.ok(s.to.startsWith("/") || s.to.startsWith("#"), s.id);
 });
+
+test("onboarding facts: a source that failed keeps its last good value", async () => {
+    const { withLastGood } = await import("../src/Functions/onboardingSteps.js");
+    assert.deepEqual(withLastGood({ records: null, scans: 3, sites: null, adConnections: 0 }, { records: 120, sites: [{ domain: "a.dk" }] }),
+        { records: 120, scans: 3, sites: [{ domain: "a.dk" }], adConnections: 0 });
+    assert.deepEqual(withLastGood({ records: null, scans: null, sites: null, adConnections: null }, {}), { records: 0, scans: 0, sites: [], adConnections: 0 });
+    assert.equal(withLastGood({ records: 0 }, { records: 50 }).records, 0, "a value that loaded wins, even 0");
+});

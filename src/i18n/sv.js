@@ -2263,6 +2263,20 @@ const sv = {
     "Couldn't load your sites": "Dina webbplatser kunde inte läsas in",
     "What {product} collects, how long it's kept, and text for your privacy policy.": "Vad {product} samlar in, hur länge det sparas och text till din integritetspolicy.",
     "Send only the fields worth checking, never passwords or card numbers. If Intastellar Shield can't be reached, the example accepts the submission (fails open), as the PHP library and the WordPress plugin do, so an outage never costs you a real message.": "Skicka bara de fält som är värda att kontrollera, aldrig lösenord eller kortnummer. Om Intastellar Shield inte kan nås accepterar exemplet inskicket (fail-open), precis som PHP-biblioteket och WordPress-tillägget, så ett avbrott kostar dig aldrig ett riktigt meddelande.",
+    "Submitted without choosing an option": "Skickat utan att välja ett alternativ",
+    "Submitted without ticking a required box": "Skickat utan att kryssa i en obligatorisk ruta",
+    "Required field left empty": "Obligatoriskt fält lämnat tomt",
+    "Not a valid email address": "Inte en giltig e-postadress",
+    "Not in the expected format": "Inte i förväntat format",
+    "Too short": "För kort",
+    "Too long": "För långt",
+    "Below the minimum allowed": "Under tillåtet minimum",
+    "Above the maximum allowed": "Över tillåtet maximum",
+    "Not a value the field accepts": "Inte ett värde som fältet accepterar",
+    "Rejected by the site's own check": "Avvisat av webbplatsens egen kontroll",
+    "The browser's message, e.g. \"{message}\" ({count} languages)": "Webbläsarens meddelande, t.ex. \"{message}\" ({count} språk)",
+    "The browser's message: \"{message}\"": "Webbläsarens meddelande: \"{message}\"",
+    "{counted} from visitors who consented, the rest estimated": "{counted} från besökare som samtyckte, resten uppskattat",
 };
 
 export default sv;

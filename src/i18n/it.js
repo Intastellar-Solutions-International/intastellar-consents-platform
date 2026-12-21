@@ -2263,6 +2263,20 @@ const it = {
     "Couldn't load your sites": "Impossibile caricare i tuoi siti",
     "What {product} collects, how long it's kept, and text for your privacy policy.": "Cosa raccoglie {product}, per quanto tempo viene conservato e un testo per la tua informativa sulla privacy.",
     "Send only the fields worth checking, never passwords or card numbers. If Intastellar Shield can't be reached, the example accepts the submission (fails open), as the PHP library and the WordPress plugin do, so an outage never costs you a real message.": "Invia solo i campi che vale la pena controllare, mai password o numeri di carta. Se Intastellar Shield non è raggiungibile, l'esempio accetta l'invio (fail-open), come la libreria PHP e il plugin WordPress, così un'interruzione non ti costa mai un messaggio reale.",
+    "Submitted without choosing an option": "Inviato senza scegliere un'opzione",
+    "Submitted without ticking a required box": "Inviato senza spuntare una casella obbligatoria",
+    "Required field left empty": "Campo obbligatorio lasciato vuoto",
+    "Not a valid email address": "Indirizzo email non valido",
+    "Not in the expected format": "Non nel formato previsto",
+    "Too short": "Troppo corto",
+    "Too long": "Troppo lungo",
+    "Below the minimum allowed": "Sotto il minimo consentito",
+    "Above the maximum allowed": "Sopra il massimo consentito",
+    "Not a value the field accepts": "Valore non accettato dal campo",
+    "Rejected by the site's own check": "Rifiutato dal controllo del sito",
+    "The browser's message, e.g. \"{message}\" ({count} languages)": "Messaggio del browser, ad es. \"{message}\" ({count} lingue)",
+    "The browser's message: \"{message}\"": "Messaggio del browser: \"{message}\"",
+    "{counted} from visitors who consented, the rest estimated": "{counted} da visitatori che hanno dato il consenso, il resto stimato",
 };
 
 export default it;

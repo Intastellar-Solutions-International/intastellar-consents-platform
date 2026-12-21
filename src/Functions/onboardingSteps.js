@@ -40,3 +40,9 @@ export function onboardingSteps(facts, platform, opts = {}) {
         total: counted.length,
     };
 }
+
+/** For useOnboardingFacts: loaded values win; a source that failed (null) falls back to its last good value, else 0 / []. */
+export function withLastGood(loaded, previous) {
+    const pick = (k, empty) => (loaded[k] != null ? loaded[k] : previous[k] != null ? previous[k] : empty);
+    return { records: pick("records", 0), scans: pick("scans", 0), sites: pick("sites", []), adConnections: pick("adConnections", 0) };
+}

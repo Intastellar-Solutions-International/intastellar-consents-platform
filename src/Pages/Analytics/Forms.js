@@ -13,7 +13,7 @@ import AnalyticsSiteGate from "./components/AnalyticsSiteGate.js";
 import ErrorState from "./components/ErrorState.js";
 import { TopFindings, periodLabel } from "./OverviewInsights.js";
 import { t } from "../../i18n/index.js";
-import { isSearchForm } from "./formKinds.js";
+import { isSearchForm, isNotALeadByDefault, formLabel } from "./formKinds.js";
 
 function useFormsReport(domain, fromIso, toIso) {
     const [data,    setData]    = useState(null);
@@ -47,16 +47,7 @@ function useFormsReport(domain, fromIso, toIso) {
 // provider-aware label is preferred over calling this directly).
 export { isSearchForm };
 
-function cleanFormId(id) {
-    if (!id || id === "unknown" || id === "form") return "Unnamed form";
-    return id
-        .replace(/[-_]+/g, " ")
-        .trim()
-        .split(" ")
-        .filter(Boolean)
-        .map(w => w[0].toUpperCase() + w.slice(1))
-        .join(" ");
-}
+const cleanFormId = (id) => formLabel(id);
 
 // Reads extra_data.formClass and returns the first meaningful class token as
 // ".className" if the formId itself looks like a bare fallback (path or "form").
@@ -113,14 +104,16 @@ export function useFormGoals(domain) {
     return { ...state, reload: load };
 }
 
-// Every form submit is a lead by default; here a form gets a lead type
-// ("Demo", "Trial") so reports tell them apart, or is marked "not a lead"
-// (a newsletter) so it stops counting as a conversion anywhere.
-export function FormGoalPicker({ domain, formId, goal, leadTypes, onSaved }) {
+// Every form submit is a lead by default, except sign-in, password, upload and
+// search forms (isNotALeadByDefault). Here a form gets a lead type ("Demo",
+// "Trial") so reports tell them apart, or is marked "not a lead" (a newsletter)
+// so it stops counting as a conversion anywhere.
+export function FormGoalPicker({ domain, formId, formAction, goal, leadTypes, onSaved }) {
+    const notByDefault = isNotALeadByDefault({ formId, formAction });
     const [adding, setAdding] = useState(false);
     const [draft, setDraft] = useState("");
     const [saving, setSaving] = useState(false);
-    const value = !goal ? "lead" : !goal.counts ? "none" : goal.leadType ? `type:${goal.leadType}` : "lead";
+    const value = !goal ? (notByDefault ? "none" : "lead") : !goal.counts ? "none" : goal.leadType ? `type:${goal.leadType}` : "lead";
 
     const save = (next) => {
         setSaving(true);
@@ -132,8 +125,9 @@ export function FormGoalPicker({ domain, formId, goal, leadTypes, onSaved }) {
     };
     const onChange = (v) => {
         if (v === "new") { setAdding(true); return; }
-        if (v === "lead") save(null);
-        else if (v === "none") save({ counts: false });
+        // Back to the default when that's what was picked; otherwise store it
+        if (v === "lead") save(notByDefault ? { counts: true } : null);
+        else if (v === "none") save(notByDefault ? null : { counts: false });
         else save({ counts: true, leadType: v.slice(5) });
     };
 
@@ -225,7 +219,7 @@ function FormsTable({ forms, abandonMap, domain, formGoals }) {
                                     : "—"}
                             </td>
                             <td>
-                                <FormGoalPicker domain={domain} formId={f.formId} goal={formGoals.goals.get(f.formId)}
+                                <FormGoalPicker domain={domain} formId={f.formId} formAction={f.formAction} goal={formGoals.goals.get(f.formId)}
                                     leadTypes={formGoals.leadTypes} onSaved={formGoals.reload} />
                             </td>
                         </tr>
@@ -506,6 +500,28 @@ function GeoBreakdownTable({ geoBreakdown }) {
     );
 }
 
+// What the browser refused, in Intastellar Analytics' words: its own message is
+// in each visitor's language ("Vælg et punkt på listen", "Wähle ein Element…").
+function validationReason(e) {
+    const choice = e.fieldType === "select-one" || e.fieldType === "select-multiple" || e.fieldType === "radio";
+    switch (e.reason) {
+        case "valueMissing":
+            if (choice) return t("Submitted without choosing an option");
+            if (e.fieldType === "checkbox") return t("Submitted without ticking a required box");
+            return t("Required field left empty");
+        case "typeMismatch":    return e.fieldType === "email" ? t("Not a valid email address") : t("Not in the expected format");
+        case "patternMismatch": return t("Not in the expected format");
+        case "tooShort":        return t("Too short");
+        case "tooLong":         return t("Too long");
+        case "rangeUnderflow":  return t("Below the minimum allowed");
+        case "rangeOverflow":   return t("Above the maximum allowed");
+        case "stepMismatch":
+        case "badInput":        return t("Not a value the field accepts");
+        case "customError":     return t("Rejected by the site's own check");
+        default:                return null;
+    }
+}
+
 function FormErrorsTable({ errors }) {
     if (!errors || !errors.length) {
         return <p className="sa-notice">No form errors recorded yet. Deploy the updated embed script to start capturing validation, network, and server errors.</p>;
@@ -538,11 +554,18 @@ function FormErrorsTable({ errors }) {
                             <td><span className={`sa-error-type sa-error-type--${e.errorType}`}>{e.errorType}</span></td>
                             <td>{e.field ? <code className="sa-field-name">{e.field}</code> : <span className="sa-muted">—</span>}</td>
                             <td>
-                                <span title={e.message || ""}>{
-                                    e.message
-                                        ? (e.message.length > 60 ? e.message.slice(0, 59) + "…" : e.message)
-                                        : "—"
-                                }</span>
+                                {(() => {
+                                    const reason = e.errorType === "validation" ? validationReason(e) : null;
+                                    const browserSaid = e.message
+                                        ? (e.messages > 1
+                                            ? t("The browser's message, e.g. \"{message}\" ({count} languages)", { message: e.message, count: e.messages })
+                                            : t("The browser's message: \"{message}\"", { message: e.message }))
+                                        : "";
+                                    const text = reason || e.message;
+                                    return <span title={reason ? browserSaid : (e.message || "")}>{
+                                        text ? (text.length > 60 ? text.slice(0, 59) + "…" : text) : "—"
+                                    }</span>;
+                                })()}
                                 {codeDesc && (
                                     <span className="sa-http-desc">{codeDesc}</span>
                                 )}

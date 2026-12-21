@@ -1,4 +1,5 @@
 import { getPool } from "./_db.js";
+import { formLabel } from "./_form-label.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
 
 // Dedup key for form_started/form_submit rows — see docs/analytics-audit-plan.md
@@ -31,31 +32,9 @@ export const FORM_ID_CASE = `
         ELSE extra_data->>'formId'
     END`;
 
-// Known embedded-widget providers whose formId is a GUID-like value the
-// widget generated (e.g. "hs-85f3a603-46b0-4e64-8338-1e4dae0aecf8") — not
-// meaningful to a human, and unlike a real HTML form, these never have a
-// usable `action` path to fall back to either (the widget intercepts
-// submission entirely; see api/a.js's postMessage handlers). Mirrors the
-// provider tags api/a.js's embedded-form listeners set.
-const PROVIDER_LABELS = { hubspot: "HubSpot", typeform: "Typeform", calendly: "Calendly", tally: "Tally" };
-
-// Human-readable form label — see docs/analytics-audit-plan.md item 7.
-// cleanFormId() in src/Pages/Analytics/Forms.js used to be a literal no-op,
-// showing whatever raw id the client resolved (often a GUID for widget
-// forms). Resolved here instead of client-side since `provider` only
-// exists in this query's result, not in the plain formId string the old
-// function received.
-export function humanizeFormLabel(formId, provider) {
-    if (provider && PROVIDER_LABELS[provider]) return `${PROVIDER_LABELS[provider]} form`;
-    if (!formId || formId === "unknown" || formId === "form") return "Unnamed form";
-    return formId
-        .replace(/[-_]+/g, " ")
-        .trim()
-        .split(" ")
-        .filter(Boolean)
-        .map(w => w[0].toUpperCase() + w.slice(1))
-        .join(" ");
-}
+// Readable form names (widget GUIDs, builder ids, CSS-module hashes) — see
+// api/_form-label.js, shared with the dashboard.
+export const humanizeFormLabel = formLabel;
 /**
  * GET /api/analytics-forms?domain=<domain>&from=<YYYY-MM-DD>&to=<YYYY-MM-DD>
  *
@@ -342,21 +321,39 @@ async function handler(req, res) {
             LIMIT 30
         `, [siteId, fromDate, toDate]),
 
-        // Form errors — validation, network, and server errors
+        // Form errors — validation, network, and server errors. A validation
+        // message is the browser's own text in the visitor's language, so one
+        // problem ("from" left empty) arrived as a row per language; those group
+        // by form + field + reason, with one message kept as an example.
         db.query(`
-            SELECT
-                COALESCE(extra_data->>'formId', 'unknown')       AS form_id,
-                COALESCE(extra_data->>'formClass', '')            AS form_class,
-                COALESCE(extra_data->>'errorType', 'validation')  AS error_type,
-                extra_data->>'field'                              AS field,
-                extra_data->>'message'                            AS message,
-                COUNT(*)                                          AS occurrences
-            FROM analytics_custom_events
-            WHERE site_id = $1
-              AND received_at >= $2::date
-              AND received_at <  $3::date + interval '1 day'
-              AND name = 'form_error'
-            GROUP BY 1, 2, 3, 4, 5
+            WITH e AS (
+                SELECT
+                    COALESCE(extra_data->>'formId', 'unknown')       AS form_id,
+                    COALESCE(extra_data->>'formClass', '')            AS form_class,
+                    COALESCE(extra_data->>'errorType', 'validation')  AS error_type,
+                    extra_data->>'field'                              AS field,
+                    extra_data->>'fieldType'                          AS field_type,
+                    -- Older trackers sent no reason; a list, box or radio can only fail "required"
+                    COALESCE(extra_data->>'reason',
+                        CASE WHEN extra_data->>'errorType' = 'validation'
+                              AND extra_data->>'fieldType' IN ('select-one', 'select-multiple', 'checkbox', 'radio')
+                             THEN 'valueMissing' END)                AS reason,
+                    extra_data->>'message'                            AS message
+                FROM analytics_custom_events
+                WHERE site_id = $1
+                  AND received_at >= $2::date
+                  AND received_at <  $3::date + interval '1 day'
+                  AND name = 'form_error'
+            )
+            SELECT form_id, form_class, error_type, field,
+                   MAX(field_type)                                      AS field_type,
+                   MAX(reason)                                          AS reason,
+                   MODE() WITHIN GROUP (ORDER BY message)               AS message,
+                   COUNT(DISTINCT message)                              AS messages,
+                   COUNT(*)                                             AS occurrences
+            FROM e
+            GROUP BY form_id, form_class, error_type, field,
+                     CASE WHEN error_type = 'validation' THEN COALESCE(field_type, '') || '|' || COALESCE(reason, '') ELSE message END
             ORDER BY occurrences DESC
             LIMIT 50
         `, [siteId, fromDate, toDate]),
@@ -750,7 +747,10 @@ async function handler(req, res) {
             formClass:   r.form_class || null,
             errorType:   r.error_type || 'validation',
             field:       r.field || null,
+            fieldType:   r.field_type || null,
+            reason:      r.reason || null,
             message:     r.message || null,
+            messages:    parseInt(r.messages, 10) || 0,
             occurrences: parseInt(r.occurrences, 10) || 0,
         })),
         fieldErrors: fieldErrorsRes.rows.map(r => ({

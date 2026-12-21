@@ -54,14 +54,15 @@ export async function handleFormGoals(db, member, method, query, body) {
         const { rows: forms } = await db.query(`
             SELECT ${formIdSql("ace")} AS form_id,
                    COUNT(*) FILTER (WHERE ace.name = 'form_submit') AS submits,
-                   MODE() WITHIN GROUP (ORDER BY ace.pathname) AS page
+                   MODE() WITHIN GROUP (ORDER BY ace.pathname) AS page,
+                   MAX(split_part(ace.extra_data->>'action', '?', 1)) AS form_action
               FROM analytics_custom_events ace
              WHERE ace.site_id = $1 AND ace.received_at > NOW() - INTERVAL '90 days'
                AND ace.name IN ('form_submit', 'form_started')
              GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 50`, [siteId]).catch(() => ({ rows: [] }));
         return {
             status: 200,
-            body: { goals, leadTypes, forms: forms.map((f) => ({ formId: f.form_id, submits: Number(f.submits) || 0, page: f.page })) },
+            body: { goals, leadTypes, forms: forms.map((f) => ({ formId: f.form_id, submits: Number(f.submits) || 0, page: f.page, formAction: f.form_action || null })) },
         };
     }
     if (method === "PUT") {

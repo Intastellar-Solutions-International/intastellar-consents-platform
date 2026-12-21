@@ -87,6 +87,44 @@ function useBotReport(domain, fromIso, toIso) {
     return { data, loading, error };
 }
 
+// One crawler behind most bot hits — say so, show what it keeps fetching and
+// how to slow or stop it, instead of leaving it as the first row of a table.
+function DominantBot({ bot }) {
+    const share = Math.round(bot.share * 100);
+    const agent = bot.name.toLowerCase();
+    return (
+        <section className="sa-panel sa-bots-dominant" aria-label={`${bot.name} is most of your bot traffic`}>
+            <div className="sa-bots-dominant__text">
+                <h3 className="sa-panel__title"><IconAlertTriangle className="sa-icon" /> {bot.name} is {share}% of your bot traffic</h3>
+                <p>
+                    {bot.n.toLocaleString(appLocale())} hits in this period, mostly the same few pages again and again.
+                    Intastellar Analytics already keeps these hits out of your visitor numbers, but your server still answers every one.
+                </p>
+                <p>
+                    If this crawler brings you nothing, stop it in your site's <code>robots.txt</code>. Well-behaved crawlers read
+                    it, and the hits should fall within a few days:
+                </p>
+                <pre className="sa-bots-dominant__code">{`User-agent: ${agent}\nDisallow: /`}</pre>
+            </div>
+            <table className="sa-table sa-bots-dominant__pages">
+                <thead>
+                    <tr><th>Page it fetches most</th><th className="sa-table__num">Hits</th></tr>
+                </thead>
+                <tbody>
+                    {bot.pages.map((p) => (
+                        <tr key={p.host + p.pathname}>
+                            <td className="sa-table__path" title={`${p.host || ""}${p.pathname}`}>
+                                {p.pathname}{p.host && <span className="sa-muted"> · {p.host}</span>}
+                            </td>
+                            <td className="sa-table__num">{p.n.toLocaleString(appLocale())}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </section>
+    );
+}
+
 export default function AnalyticsBots() {
     document.title = "Bots | Intastellar Analytics";
 
@@ -147,6 +185,7 @@ export default function AnalyticsBots() {
                         <p className="sa-notice">No known bot/crawler or suspicious hosting-IP traffic detected in this period — real visitor numbers elsewhere are unaffected either way.</p>
                     )}
 
+                    {showData && data.dominantBot && <DominantBot bot={data.dominantBot} />}
                     {showData && (
                         <div className="sa-bots-grid">
 

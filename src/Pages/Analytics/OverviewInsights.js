@@ -9,7 +9,7 @@ import {
 } from "./Icons.js";
 import { appLocale } from "../../Functions/format.js";
 import { t } from "../../i18n/index.js";
-import { isSearchForm } from "./formKinds.js";
+import { isSearchForm, formLabel } from "./formKinds.js";
 
 const MAX_INSIGHTS = 6;
 // The top of the page leads with the first insight and lists the next ones;
@@ -167,7 +167,7 @@ export function buildInsights({ data, prevData, conversions, prevConversions, pa
             id: "form",
             tone: "bad",
             score: 48 + (40 - weakForm.completionRate) / 2,
-            title: t("Only {rate} complete form \"{form}\"", { rate: formatPercent(weakForm.completionRate), form: weakForm.formId }),
+            title: t("Only {rate} complete form \"{form}\"", { rate: formatPercent(weakForm.completionRate), form: weakForm.label || formLabel(weakForm.formId) }),
             detail: t("{started} started, {submitted} submitted.", { started: fmt(weakForm.started), submitted: fmt(weakForm.submitted) }),
             to: paths.forms, cta: t("Open Forms"),
         });

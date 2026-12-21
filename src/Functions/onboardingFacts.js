@@ -1,7 +1,9 @@
 // Facts for the shared Getting started checklist (onboardingSteps.js), from
-// both products. Every source loads in parallel; one that fails counts as
-// "not done yet" instead of breaking the page — the checklist is guidance,
-// and each step's own page shows the real error.
+// both products. Every source loads in parallel; one that fails doesn't break
+// the page — the checklist is guidance, and each step's own page shows the
+// real error. A failed source keeps the last value it loaded (lastGood): a
+// slow records count timing out used to drop finished steps back to "not
+// done", so the same account read "6 of 7" on one page and "2 of 7" on another.
 import API from "../API/api";
 import Authentication from "../Authentication/Auth";
 import { ScannerHost } from "../API/host.js";
@@ -9,6 +11,7 @@ import { readCachedDomains } from "./cachedDomains.js";
 import { isDomainVerified } from "./domainVerification.js";
 import { loadAuditReportIndex } from "./auditReportsStorage";
 import { fetchJsonWithTimeout } from "./fetchWithTimeout.js";
+import { withLastGood } from "./onboardingSteps.js";
 
 const { useState, useEffect, useCallback, useMemo } = React;
 
@@ -36,6 +39,19 @@ async function countScans(platform, domains) {
 
 function scannerHeaders() {
     return { Authorization: Authentication.getToken(), Organisation: String(Authentication.getOrganisation() ?? ""), "Content-Type": "application/json" };
+}
+
+// Last value each source loaded, per organisation (finished steps rarely go back to not done)
+const LAST_GOOD_KEY = "onboarding_facts_last_good";
+function lastGood(orgId) {
+    try { return JSON.parse(localStorage.getItem(LAST_GOOD_KEY) || "{}")[orgId] || {}; } catch { return {}; }
+}
+function rememberGood(orgId, values) {
+    try {
+        const all = JSON.parse(localStorage.getItem(LAST_GOOD_KEY) || "{}");
+        all[orgId] = { ...(all[orgId] || {}), ...values };
+        localStorage.setItem(LAST_GOOD_KEY, JSON.stringify(all));
+    } catch { /* storage full or blocked */ }
 }
 
 async function loadAnalyticsSites() {
@@ -69,7 +85,11 @@ export function useOnboardingFacts(platform) {
             settle(countAdConnections()),
         ]).then(([records, scans, sites, adConnections]) => {
             if (!active) return;
-            setState({ loading: false, records: records || 0, scans: scans || 0, sites: sites || [], adConnections: adConnections || 0 });
+            const orgId = String(Authentication.getOrganisation() ?? "");
+            const loaded = { records, scans, sites, adConnections };
+            const fresh = Object.fromEntries(Object.entries(loaded).filter(([, v]) => v != null));
+            if (orgId) rememberGood(orgId, fresh);
+            setState({ loading: false, ...withLastGood(loaded, orgId ? lastGood(orgId) : {}) });
         });
         return () => { active = false; };
     }, [platform, domains, tick]);

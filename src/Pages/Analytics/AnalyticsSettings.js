@@ -4,6 +4,7 @@ import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { authHeaders, useAnalyticsPageChrome, useCompareRange, useShowsRevenue, useAnalyticsReport } from "./_shared.js";
 import ConversionsPanel from "./Conversions.js";
 import { useFormGoals, FormGoalPicker } from "./Forms.js";
+import { formLabel } from "./formKinds.js";
 import { t } from "../../i18n/index.js";
 import { SkeletonRows } from "./components/Skeleton.js";
 import "./Analytics.css";
@@ -93,11 +94,11 @@ function GoalsSection({ domain, fromIso, toIso }) {
                     <tbody>
                         {formGoals.forms.map((f) => (
                             <tr key={f.formId}>
-                                <td className="sa-table__path" title={f.formId}>{f.formId}</td>
+                                <td className="sa-table__path" title={f.formId}>{formLabel(f.formId)}</td>
                                 <td className="sa-table__path" title={f.page || ""}>{f.page || "—"}</td>
                                 <td className="sa-table__num">{f.submits.toLocaleString(appLocale())}</td>
                                 <td>
-                                    <FormGoalPicker domain={domain} formId={f.formId} goal={formGoals.goals.get(f.formId)}
+                                    <FormGoalPicker domain={domain} formId={f.formId} formAction={f.formAction} goal={formGoals.goals.get(f.formId)}
                                         leadTypes={formGoals.leadTypes} onSaved={formGoals.reload} />
                                 </td>
                             </tr>
