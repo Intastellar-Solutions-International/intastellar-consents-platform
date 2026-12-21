@@ -62,7 +62,15 @@ export default async function handler(req, res) {
     }
 
     // Normalise to [{ domain, companyName }]
-    const source = Array.isArray(rawList) ? rawList : (rawList?.domains ?? rawList?.data ?? []);
+    const source = Array.isArray(rawList) ? rawList : (rawList?.domains ?? rawList?.data ?? null);
+    // The accounts API refuses a login with 200 and a string such as
+    // "Err_Login_Expired". Read as "no domains", that made the nightly scan a
+    // silent no-op for months (0–10 scans a week); it's an error.
+    if (!Array.isArray(source)) {
+        const got = JSON.stringify(rawList)?.slice(0, 80);
+        console.error(`[cron-scan-domains] CMP API returned no domain list: ${got} — check DOMAINS_API_KEY`);
+        return res.status(502).json({ error: `CMP API returned no domain list: ${got}` });
+    }
     const allEntries = source
         .map(item => ({
             domain: ((typeof item === "string" ? item : item?.domain) || "")

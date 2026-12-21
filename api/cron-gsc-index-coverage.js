@@ -28,6 +28,10 @@ import { getPool } from "./_db.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
 import { ensureExtraPropertiesColumn, gscProperties, propertyForUrl } from "./_gsc-properties.js";
 
+// Stop starting new work after this (maxDuration is 180 s in vercel.json).
+// URLs are checked stalest-first, so whatever is left goes on the next run.
+const BUDGET_MS = 140_000;
+const FETCH_TIMEOUT_MS = 15_000;
 const BATCH_SIZE = Math.min(parseInt(process.env.GSC_INDEX_BATCH_SIZE || "50", 10) || 50, 500);
 
 async function ensureTable(db) {
@@ -66,7 +70,7 @@ function extractLocs(xmlText) {
 async function fetchSitemapUrls(sitemapUrl, depth = 0) {
     if (depth > 2) return [];
     try {
-        const resp = await fetch(sitemapUrl);
+        const resp = await fetch(sitemapUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
         if (!resp.ok) return [];
         const text = await resp.text();
         const locs = extractLocs(text);
@@ -88,7 +92,7 @@ async function discoverSiteUrls(accessToken, siteUrl) {
     try {
         const resp = await fetch(
             `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/sitemaps`,
-            { headers: { Authorization: `Bearer ${accessToken}` } }
+            { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }
         );
         if (!resp.ok) return [];
         const data = await resp.json().catch(() => null);
@@ -133,8 +137,11 @@ async function handler(req, res) {
         ORDER BY organisation_id, domain
     `);
 
+    const started = Date.now();
+    const overBudget = () => Date.now() - started > BUDGET_MS;
     const results = [];
     for (const rawConn of connections) {
+        if (overBudget()) { results.push({ domain: rawConn.domain, skipped: "time budget" }); continue; }
         const conn = { ...rawConn };
         const tag = `[gsc-index-coverage] ${conn.domain}`;
 
@@ -182,6 +189,7 @@ async function handler(req, res) {
 
         let inspected = 0;
         for (const { url } of batch) {
+            if (overBudget()) break;
             const siteUrl = propertyForUrl(properties, url);
             const result = siteUrl ? await inspectGscUrl(conn.access_token, siteUrl, url) : null;
             await db.query(
