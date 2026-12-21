@@ -356,18 +356,19 @@ export default function AdSpend() {
     const domainsHeaderValue = useMemo(() => toDomainsApiHeader(resolvedDomain), [resolvedDomain]);
     const domainLabel = isCombined ? null : String(resolvedDomain || "").trim().toLowerCase();
 
-    // Views: the platforms' claims vs. your tracking (one domain), and Spend.
-    // All domains together: Spend only.
+    // Views: the platforms' claims vs. your tracking, and Spend — for one
+    // domain or all of them (the comparison then adds up every domain with an
+    // ad connection, api/analytics-ad-compare.js).
     const params = new URLSearchParams(location.search);
     const viewParam = params.get("view");
-    const view = !domainLabel ? "spend" : AD_VIEWS.some((v) => v.key === viewParam) ? viewParam : "overview";
+    const view = AD_VIEWS.some((v) => v.key === viewParam) ? viewParam : "overview";
     const openView = (key) => {
         const qs = new URLSearchParams(location.search);
         if (key === "overview") qs.delete("view"); else qs.set("view", key);
         const q = qs.toString();
         history.push(`${location.pathname}${q ? `?${q}` : ""}`);
     };
-    // Platform filter (one domain): ?platforms= lists the shown ones; absent = all
+    // Platform filter: ?platforms= lists the shown ones; absent = all
     const platformsParam = params.get("platforms") || "";
     const setShownPlatforms = (list, all) => {
         const qs = new URLSearchParams(location.search);
@@ -406,25 +407,24 @@ export default function AdSpend() {
         useCampaignReport(null, fromIso, toIso, displayCurrency, tick);
     // One domain: every tab uses the comparison (Spend for conversions per
     // campaign); Spend also compares each campaign's spend with the previous period.
-    // Every platform connected to this domain, whatever the filter
+    // Every platform connected (to this domain, or any), whatever the filter
     const allPlatforms = useMemo(() => {
-        if (!domainLabel) return [];
         const set = new Set([
             ...(data?.sync || []).map((s) => s.platform),
             ...(data?.platforms || []).map((p) => p.platform),
         ]);
         return [...set].sort((a, b) => PLATFORM_ORDER(a) - PLATFORM_ORDER(b));
-    }, [domainLabel, data]);
+    }, [data]);
     const shownPlatforms = useMemo(() => {
         const wanted = platformsParam.split(",").filter((p) => allPlatforms.includes(p));
         return wanted.length ? wanted : allPlatforms;
     }, [platformsParam, allPlatforms]);
-    const filtering = domainLabel && shownPlatforms.length < allPlatforms.length;
+    const filtering = shownPlatforms.length < allPlatforms.length;
     const togglePlatform = (p) => {
         const next = shownPlatforms.includes(p) ? shownPlatforms.filter((x) => x !== p) : allPlatforms.filter((x) => x === p || shownPlatforms.includes(x));
         if (next.length) setShownPlatforms(next, allPlatforms);
     };
-    const adCompare = useAdCompare(domainLabel, fromIso, toIso, attrWindow, displayCurrency, tick, filtering ? shownPlatforms.join(",") : "");
+    const adCompare = useAdCompare(domainLabel || (isCombined ? "combined view" : null), fromIso, toIso, attrWindow, displayCurrency, tick, filtering ? shownPlatforms.join(",") : "");
     const { data: prevCampaigns } = useCampaignReport(view === "spend" ? domainLabel : null, prevRange.fromIso, prevRange.toIso, displayCurrency, tick);
 
     // Every amount is in displayCurrency (the API converts), so totals and
@@ -488,8 +488,9 @@ export default function AdSpend() {
                 setCompareWindowEnd={compare.setCompareWindowEnd}
                 toolbar={data && !data.noConnections ? (
                     <div className="ap-toolbar">
-                        {domainLabel && <PageTabs tabs={AD_VIEWS} active={view} onSelect={openView} label={t("Ad platform views")} />}
-                        {domainLabel && <PlatformFilter platforms={allPlatforms} shown={shownPlatforms} onToggle={togglePlatform} />}
+                        <PageTabs tabs={AD_VIEWS} active={view} onSelect={openView} label={t("Ad platform views")} />
+                        {/* All domains' Spend tab adds up every platform; the filter is for the comparison */}
+                        {(domainLabel || view !== "spend") && <PlatformFilter platforms={allPlatforms} shown={shownPlatforms} onToggle={togglePlatform} />}
                         <label className="ap-currency" title={t("Show amounts in")}>
                             <span className="ap-sr">{t("Show amounts in")}</span>
                             <select value={displayCurrency} onChange={(e) => changeCurrency(e.target.value)}>

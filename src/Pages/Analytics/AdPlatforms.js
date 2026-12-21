@@ -223,7 +223,7 @@ function CampaignRows({ campaigns, currency, limit }) {
                         <th scope="row" className="gc-rowhead">
                             {i + 1} · {c.name}
                             <span className="ap-sub">
-                                <PlatformLabel platform={c.platform}>{t("{platform} · {claimed} claimed, {ours} yours", { platform: platformName(c.platform), claimed: fmtNum(c.claimed), ours: fmtInt(c.ours) })}</PlatformLabel>
+                                <PlatformLabel platform={c.platform}>{t("{platform} · {claimed} claimed, {ours} yours", { platform: platformName(c.platform), claimed: fmtNum(c.claimed), ours: fmtInt(c.ours) })}{c.domain ? ` · ${c.domain}` : ""}</PlatformLabel>
                                 {c.claimed > 0 && c.viewThrough / c.claimed > 0.4 ? ` · ${t("mostly view-through")}` : ""}
                             </span>
                         </th>
@@ -463,7 +463,7 @@ function SentBackDetails({ d, domain }) {
                 {s.failedReasons.length > 0 && (
                     <p className="gc-note" style={{ marginTop: "var(--space-3)" }}>
                         {t("Most failures are settings: a missing conversion action or pixel.")}{" "}
-                        <Link to={`/settings/ad-connections?site=${encodeURIComponent(domain)}`}>{t("Open ad connections →")}</Link>
+                        <Link to={domain ? `/settings/ad-connections?site=${encodeURIComponent(domain)}` : "/settings/ad-connections"}>{t("Open ad connections →")}</Link>
                     </p>
                 )}
             </section>
@@ -493,6 +493,73 @@ function SentBackDetails({ d, domain }) {
 }
 
 /** The comparison views; the Spend view stays on the Ad spend page itself. */
+// Where a Google conversion action's numbers come from (fetchGoogleAdsConversionsByAction)
+const ACTION_SOURCES = {
+    upload: () => t("Sent by Intastellar Analytics"),
+    website_tag: () => t("Google tag on your site"),
+    ga4: () => t("Imported from Google Analytics 4"),
+    calls: () => t("Phone calls"),
+    google: () => t("Measured by Google"),
+    floodlight: () => t("Floodlight"),
+    other: () => t("Other"),
+};
+const humanEnum = (v) => (v ? v.charAt(0) + v.slice(1).toLowerCase().replace(/_/g, " ") : "—");
+// A "purchase" worth exactly 1 per conversion is a goal without a real value
+const placeholderPurchase = (a) => a.category === "PURCHASE" && a.conversions >= 5 && Math.abs(a.value - a.conversions) <= 0.5;
+
+/** What Google's claimed number is made of, one row per conversion action. */
+export function ConversionActionsPanel({ actions }) {
+    if (!actions?.length) return null;
+    const total = actions.reduce((n, a) => n + a.conversions, 0);
+    const imported = actions.filter((a) => !a.ours).reduce((n, a) => n + a.conversions, 0);
+    const suspect = actions.find(placeholderPurchase);
+    const manyDomains = new Set(actions.map((a) => a.domain).filter(Boolean)).size > 1;
+    return (
+        <section className="sa-panel" aria-labelledby="ap-actions-h">
+            <h3 id="ap-actions-h" className="sa-panel__title">{t("What Google counts as a conversion")}</h3>
+            <p className="gc-note">
+                {imported > 0
+                    ? t("{imported} of Google's {total} conversions come from actions Intastellar Analytics doesn't send. Those count whatever the action measures (a Google Analytics 4 key event, a tag on a page), so your tracking can't match them one for one.", { imported: fmtNum(imported), total: fmtNum(total) })
+                    : t("All of Google's conversions come from the action Intastellar Analytics sends, so they can match your tracking.")}
+            </p>
+            <div className="sa-table-scroll">
+                <table className="sa-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">{t("Conversion action")}</th>
+                            <th scope="col">{t("Source")}</th>
+                            <th scope="col">{t("Category")}</th>
+                            <th scope="col">{t("In the Conversions column")}</th>
+                            <th scope="col" className="sa-table__num">{t("Conversions")}</th>
+                            <th scope="col" className="sa-table__num">{t("Value")}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {actions.map((a) => (
+                            <tr key={`${a.domain || ""}:${a.id}`}>
+                                <td>
+                                    {a.name}{a.ours && <span className="sa-muted"> · {t("yours")}</span>}
+                                    {manyDomains && a.domain && <span className="sa-muted"> · {a.domain}</span>}
+                                </td>
+                                <td>{(ACTION_SOURCES[a.source] || ACTION_SOURCES.other)()}</td>
+                                <td>{humanEnum(a.category)}</td>
+                                <td>{a.primary == null ? "—" : a.primary ? t("Yes (primary)") : t("No (secondary)")}</td>
+                                <td className="sa-table__num">{fmtNum(a.conversions)}</td>
+                                <td className="sa-table__num">{fmtNum(a.value)}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            {suspect && (
+                <p className="gc-note">
+                    {t("\"{name}\" counts as a purchase worth 1 each, so it's probably not a real sale. In Google Ads, check which event it imports, and make it secondary if it isn't a purchase.", { name: suspect.name })}
+                </p>
+            )}
+        </section>
+    );
+}
+
 export function AdCompareView({ d, view, openView, domain }) {
     if (view === "campaigns") return <CampaignsPanel d={d} />;
     if (view === "sent") return <SentBackDetails d={d} domain={domain} />;
@@ -503,6 +570,7 @@ export function AdCompareView({ d, view, openView, domain }) {
             <Tiles d={d} />
             <CampaignsPanel d={d} limit={7} onMore={() => openView("campaigns")} />
             <PlatformTable d={d} />
+            <ConversionActionsPanel actions={d.conversionActions?.google_ads} />
             <div className="gc-grid-3">
                 <section className="sa-panel gc-span-2" aria-labelledby="ap-ratio-h">
                     <h3 id="ap-ratio-h" className="sa-panel__title">{t("How much each platform overstates, week by week")}</h3>
