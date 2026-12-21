@@ -25,7 +25,7 @@
 import { waitUntil } from "@vercel/functions";
 import { getPool } from "./_db.js";
 import { NOT_FIRST_VISIT, scanRegion, ensureScanColumns } from "./_scan-schema.js";
-import { normalizeBannerDomain } from "./_banner-domain.js";
+import { normalizeBannerDomain, isScannableHost } from "./_banner-domain.js";
 // _scan-core.js (which bundles Chromium/Puppeteer) is loaded dynamically so
 // it doesn't bloat the cold-start module graph for the common happy path.
 let tableReady = false;
@@ -84,6 +84,7 @@ const BANNER_CATEGORIES = ["necessary", "security", "analytics", "marketing", "f
 // Same freshness window as cookie-banner-scan.js and cron-scan-domains.js.
 const RESCAN_AFTER_DAYS = 7;
 const RETRY_FAILED_AFTER_HOURS = 6;
+const FIRST_SCAN_RETRY_MINUTES = 60;
 
 // Shared data-processing: turns raw transfers + cookies arrays into the
 // grouped categories object the banner consumes.
@@ -225,6 +226,7 @@ async function loadOverrides(db, domain) {
 }
 
 async function runBackgroundScan(domain, db, scanCore) {
+    if (!isScannableHost(domain)) return;
     // Skip if a scan is already running for this domain, or failed recently
     const { rows: active } = await db.query(
         `SELECT id FROM pre_consent_scans
@@ -359,6 +361,33 @@ export default async function handler(req, res) {
                 domain,
                 status:  "scan_in_progress",
                 message: "A scan is already running. Re-call this endpoint in ~30 seconds.",
+            });
+        }
+
+        // Not a site we can scan ("$", Tag Manager's preview host, …)
+        if (!isScannableHost(domain)) {
+            res.setHeader("Cache-Control", "public, s-maxage=3600");
+            return res.status(404).json({ domain, status: "not_scannable" });
+        }
+
+        // Never scanned successfully and the last try failed: don't start
+        // another Chromium run for every visitor (cht.com.tw: 66 failed scans in
+        // 7 minutes). Retried after FIRST_SCAN_RETRY_MINUTES.
+        const { rows: failedRecently } = await db.query(
+            `SELECT error_message FROM pre_consent_scans
+              WHERE domain = $1 AND status = 'failed' AND ${NOT_FIRST_VISIT}
+                AND scanned_at > NOW() - INTERVAL '${FIRST_SCAN_RETRY_MINUTES} minutes'
+              ORDER BY scanned_at DESC
+              LIMIT 1`,
+            [domain]
+        );
+        if (failedRecently.length) {
+            res.setHeader("Cache-Control", "public, s-maxage=300");
+            return res.status(503).json({
+                domain,
+                status:  "scan_failed",
+                message: `The last scan failed; it is retried after ${FIRST_SCAN_RETRY_MINUTES} minutes.`,
+                error:   failedRecently[0].error_message,
             });
         }
 

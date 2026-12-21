@@ -58,6 +58,7 @@ async function ensureTable(db) {
 
 const DOMAIN_RE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
 const RESCAN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const FAILED_COOLDOWN_MS = 60 * 60 * 1000;
 const SCANNER_BASE = process.env.SCANNER_SELF_URL || "https://www.intastellarconsents.com";
 
 const SCAN_TASK_PATH = {
@@ -130,6 +131,17 @@ export default async function handler(req, res) {
         }
 
         const ageMs = Date.now() - new Date(latest.scanned_at).getTime();
+        // A failed scan has its own, shorter cooldown — without one, a site
+        // that can't be scanned could start a Chromium run on every request.
+        if (latest.status === "failed" && ageMs < FAILED_COOLDOWN_MS) {
+            return res.status(429).json({
+                domain:     cleanDomain,
+                location,
+                status:     "failed_recently",
+                message:    "The last scan of this domain failed. Try again later.",
+                scanned_at: latest.scanned_at,
+            });
+        }
         if (latest.status === "completed" && ageMs < RESCAN_COOLDOWN_MS) {
             return res.status(200).json({
                 domain:     cleanDomain,

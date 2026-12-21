@@ -5,6 +5,7 @@
 
 import chromium from "@sparticuz/chromium";
 import puppeteer from "puppeteer-core";
+import { lookup } from "node:dns/promises";
 
 // ── Tracker list ──────────────────────────────────────────────────────────────
 export const TRACKERS = [
@@ -1661,7 +1662,7 @@ const REJECT_PASS_LATEST_START_MS = 55000;
  * reloads, and reports what still loads. Never throws, so a failure here can
  * only cost this extra result, not the main scan.
  */
-async function scanAfterReject(browser, domain, startMs) {
+async function scanAfterReject(browser, domain, startMs, host = domain) {
     if (Date.now() - startMs > REJECT_PASS_LATEST_START_MS) return { available: false, reason: "time" };
     let context;
     try {
@@ -1678,7 +1679,7 @@ async function scanAfterReject(browser, domain, startMs) {
                 if (hosts && host.split(".").slice(-2).join(".") !== siteRoot) hosts.add(host);
             } catch {}
         });
-        const visit = () => page.goto(`https://${domain}`, { waitUntil: "networkidle2", timeout: 12000 }).catch(() => {});
+        const visit = () => page.goto(`https://${host}`, { waitUntil: "networkidle2", timeout: 12000 }).catch(() => {});
         await visit();
         const hasBanner = await page.waitForFunction(() => typeof IntaSaveNeccessary === "function", { timeout: 5000 }).then(() => true, () => false);
         if (!hasBanner) return { available: false, reason: "no-banner" };
@@ -1721,10 +1722,26 @@ export function cookieKey(c) {
     return `${c.name}|${c.domain}|${c.path}`;
 }
 
+/**
+ * The host to load for `domain`. Banner scans arrive without "www."
+ * (normalizeBannerDomain strips it), and some sites only answer on www —
+ * cht.com.tw doesn't resolve while www.cht.com.tw does — so every visitor's
+ * page load scanned a dead name and failed. Null when neither resolves, so
+ * the scan fails before launching Chromium at all.
+ */
+export async function reachableHost(domain, resolve = (h) => lookup(h)) {
+    const resolves = (h) => resolve(h).then(() => true, (e) => e?.code !== "ENOTFOUND" && e?.code !== "ENODATA");
+    if (await resolves(domain)) return domain;
+    if (!domain.startsWith("www.") && await resolves(`www.${domain}`)) return `www.${domain}`;
+    return null;
+}
+
 export async function scanDomain(domain, { rejectPass: runRejectPass = false, acceptBanner = true } = {}) {
     const startMs = Date.now();
     let browser;
     try {
+        const host = await reachableHost(domain);
+        if (!host) throw new Error(`net::ERR_NAME_NOT_RESOLVED at https://${domain}`);
         browser = await puppeteer.launch({
             args: chromium.args,
             defaultViewport: chromium.defaultViewport,
@@ -1810,11 +1827,11 @@ export async function scanDomain(domain, { rejectPass: runRejectPass = false, ac
         });
 
         try {
-            await page.goto(`https://${domain}`, { waitUntil: "networkidle2", timeout: 22000 });
+            await page.goto(`https://${host}`, { waitUntil: "networkidle2", timeout: 22000 });
         } catch (e) {
             if (!e.message.includes("timeout") && !e.message.includes("Navigation")) throw e;
         }
-        if (!documentLoaded) throw new Error(`https://${domain} did not load`);
+        if (!documentLoaded) throw new Error(`https://${host} did not load`);
 
         // If Intastellar Consents is present, call IntaAcceptAll() so GCM v2 signals
         // flip to "granted" and analytics cookies (GA etc.) are actually written.
@@ -1851,7 +1868,7 @@ export async function scanDomain(domain, { rejectPass: runRejectPass = false, ac
             // already granted from the start. Reload so GA initialises with the
             // IntastellarConsentSolution cookie already present and sets its cookies.
             try {
-                await page.goto(`https://${domain}`, { waitUntil: "networkidle2", timeout: 22000 });
+                await page.goto(`https://${host}`, { waitUntil: "networkidle2", timeout: 22000 });
             } catch (e) {
                 if (!e.message.includes("timeout") && !e.message.includes("Navigation")) throw e;
             }
@@ -1895,7 +1912,7 @@ export async function scanDomain(domain, { rejectPass: runRejectPass = false, ac
         // ─────────────────────────────────────────────────────────────────────
 
         const { cookies: rawCookies } = await cdpClient.send("Network.getAllCookies");
-        const rejectPass = runRejectPass ? await scanAfterReject(browser, domain, startMs) : null;
+        const rejectPass = runRejectPass ? await scanAfterReject(browser, domain, startMs, host) : null;
         await browser.close();
 
         // Classify all observed hosts; collect unrecognised roots for RDAP lookup

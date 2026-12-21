@@ -35,6 +35,6 @@ test("scanner block list leaves the site and the banner's own assets alone", () 
 
 test("scanDomain applies the block list before loading the page", () => {
     const blockAt = SRC.indexOf('send("Network.setBlockedURLs", { urls: CONSENT_RECORDING_URLS })');
-    const gotoAt = SRC.indexOf("await page.goto(`https://${domain}`");
+    const gotoAt = SRC.indexOf("await page.goto(`https://${host}`");
     assert.ok(blockAt !== -1 && gotoAt !== -1 && blockAt < gotoAt);
 });

@@ -29,3 +29,24 @@ test("originMatchesDomain rejects other sites, including same-suffix ones", () =
     assert.ok(!originMatchesDomain("https://evil.co.uk", "example.co.uk"));
     assert.ok(!originMatchesDomain("", "example.com"));
 });
+
+test("isScannableHost: real hostnames only, no tool hosts", async () => {
+    const { isScannableHost } = await import("../api/_banner-domain.js");
+    for (const ok of ["example.com", "shop.example.co.uk", "www.cht.com.tw", "xn--mgbh0fb.xn--kgbechtv", "a-b.dk"]) {
+        assert.strictEqual(isScannableHost(ok), true, ok);
+    }
+    for (const bad of ["$", "", "localhost", "-x.com", "x..com", "exa mple.com", "example.c", "gtm-msr.appspot.com", "site-com.translate.goog", "%2fprivacy.example.com"]) {
+        assert.strictEqual(isScannableHost(bad), false, bad);
+    }
+});
+
+test("reachableHost: falls back to www only when the bare name doesn't resolve", async () => {
+    const { reachableHost } = await import("../api/_scan-core.js");
+    const dns = (known) => async (h) => { if (!known.includes(h)) throw Object.assign(new Error("nf"), { code: "ENOTFOUND" }); };
+    assert.strictEqual(await reachableHost("cht.com.tw", dns(["www.cht.com.tw"])), "www.cht.com.tw");
+    assert.strictEqual(await reachableHost("example.com", dns(["example.com", "www.example.com"])), "example.com");
+    assert.strictEqual(await reachableHost("gone.example", dns([])), null);
+    // a DNS hiccup (not "not found") still lets the scan try the name as given
+    const flaky = async () => { throw Object.assign(new Error("t"), { code: "ETIMEOUT" }); };
+    assert.strictEqual(await reachableHost("example.com", flaky), "example.com");
+});

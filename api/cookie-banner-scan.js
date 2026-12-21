@@ -26,7 +26,7 @@
 import { scanDomain, BANNER_CATEGORY, categoryFromCookieName, describeCookie, vendorFromCookieName, reclassifyStoredTransfer } from "./_scan-core.js";
 import { getPool } from "./_db.js";
 import { NOT_FIRST_VISIT, scanRegion, ensureScanColumns } from "./_scan-schema.js";
-import { normalizeBannerDomain, originMatchesDomain } from "./_banner-domain.js";
+import { normalizeBannerDomain, isScannableHost, originMatchesDomain } from "./_banner-domain.js";
 let tableReady = false;
 async function ensureTable(db) {
     if (tableReady) return;
@@ -63,6 +63,8 @@ async function ensureTable(db) {
 const SCAN_MAX_AGE_DAYS = 7;
 const BANNER_CATEGORIES = ["necessary", "security", "analytics", "marketing", "functional", "unclassified"];
 
+const RETRY_FAILED_AFTER_HOURS = 6;
+
 export default async function handler(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
@@ -78,7 +80,7 @@ export default async function handler(req, res) {
 
     // Parse and normalise domain
     const domain = normalizeBannerDomain(req.query.domain);
-    if (!domain) {
+    if (!domain || !isScannableHost(domain)) {
         return res.status(400).json({ error: "domain query parameter is required" });
     }
 
@@ -134,6 +136,27 @@ export default async function handler(req, res) {
             return res.status(202).json({
                 status: "in_progress",
                 message: "A scan is already running for this domain. Retry in a moment.",
+            });
+        }
+
+        // After a failure, wait before trying again, as api/cookie-banner.js
+        // does: the banner calls this from every visitor's page load, so a site
+        // that can't be scanned started a new Chromium run each time (66 in
+        // 7 minutes for one site).
+        const { rows: failedRecently } = await db.query(
+            `SELECT 1 FROM pre_consent_scans
+              WHERE domain = $1
+                AND status = 'failed'
+                AND ${NOT_FIRST_VISIT}
+                AND scanned_at > NOW() - INTERVAL '${RETRY_FAILED_AFTER_HOURS} hours'
+              LIMIT 1`,
+            [domain]
+        );
+        if (failedRecently.length) {
+            res.setHeader("Cache-Control", "public, s-maxage=600");
+            return res.status(503).json({
+                status: "failed_recently",
+                message: `The last scan of this domain failed. It is retried after ${RETRY_FAILED_AFTER_HOURS} hours.`,
             });
         }
 

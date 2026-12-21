@@ -29,3 +29,18 @@ export function originMatchesDomain(originOrReferer, domain) {
     if (!host || !domain) return false;
     return host === domain || host.endsWith("." + domain) || domain.endsWith("." + host);
 }
+
+// Hosts the banner runs on that are tools, not the customer's site: Google
+// Tag Manager's preview, Google Translate and Google's cache proxies.
+const NOT_A_SITE = [/^gtm-msr\.appspot\.com$/, /\.translate\.goog$/, /\.googleusercontent\.com$/];
+const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
+
+/**
+ * Whether a normalised domain is worth a Chromium scan: a syntactically
+ * valid public hostname (punycode included) that isn't a tool's host.
+ * Scans had been started for "$" and gtm-msr.appspot.com.
+ */
+export function isScannableHost(domain) {
+    const d = String(domain || "");
+    return HOSTNAME.test(d) && !NOT_A_SITE.some((re) => re.test(d));
+}
