@@ -33,7 +33,9 @@ const PHP_PAGE_SNIPPET = `require __DIR__ . '/IntaShield.php';
 
 // At the top of every page (or in a shared header include):
 ob_start(function ($html) {
-    return IntaShield::protectPage($html, getenv('INTA_SHIELD_SECRET'));
+    return IntaShield::protectPage($html, getenv('INTA_SHIELD_SECRET'), array(
+        'badge' => 'footer', // "Protected by Intastellar Shield" in the footer
+    ));
 });
 
 // Or one address at a time:

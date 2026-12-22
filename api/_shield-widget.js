@@ -22,7 +22,11 @@
 // Test site keys (shk_test_always_pass / shk_test_always_block) work on any page.
 //
 // It also shows protected email addresses and phone numbers to people and not
-// to scrapers: see "Protected contacts" below and api/shield-reveal.js.
+// to scrapers: see "Protected contacts" below and api/shield-reveal.js. Each
+// one says it's protected: the Shield symbol while it waits for a click, and a
+// "Protected by Intastellar Shield" tooltip.
+// <div class="inta-shield-badge"></div> shows the form badge anywhere, for
+// pages that protect addresses but have no form (a footer, say).
 export const WIDGET_SCRIPT = `(function () {
   "use strict";
   if (window.IntaShield) return;
@@ -492,9 +496,34 @@ export const WIDGET_SCRIPT = `(function () {
     return contactGroups[sitekey] || (contactGroups[sitekey] = { queue: [], timer: null, click: false, busy: false });
   }
 
+  // The Shield symbol in front of a "Show email address" placeholder, in its
+  // own shadow root: the site's CSS can't reach it, and the symbol's gradient
+  // ids stay unique. Sized to the text and the placeholder's colour.
+  function contactIcon(el) {
+    if (el.__intaIcon && el.contains(el.__intaIcon)) return;
+    var host = document.createElement("span");
+    if (!host.attachShadow) return;
+    host.setAttribute("aria-hidden", "true");
+    host.attachShadow({ mode: "open" }).innerHTML =
+      "<style>:host{display:inline-block!important;vertical-align:-0.12em!important;margin-right:0.35em!important}" +
+      "svg{display:block;width:2.2em;height:1em}</style>" + SHIELD_ICON;
+    el.insertBefore(host, el.firstChild);
+    el.__intaIcon = host;
+  }
+
+  function dropContactIcon(el) {
+    if (el.__intaIcon && el.__intaIcon.parentNode) el.__intaIcon.parentNode.removeChild(el.__intaIcon);
+    el.__intaIcon = null;
+  }
+
   function setContactState(el, state) {
     el.setAttribute("data-state", state);
     var c = el.__intaContact;
+    // "Protected by Intastellar Shield" on hover, unless the site set a title.
+    if (c && !c.titled && !el.hasAttribute("title")) {
+      el.setAttribute("title", badgeText());
+      c.titled = true;
+    }
     if (state === "click") {
       if (!/^(A|BUTTON)$/.test(el.tagName)) {
         el.setAttribute("role", "button");
@@ -502,9 +531,13 @@ export const WIDGET_SCRIPT = `(function () {
       }
       el.style.cursor = "pointer";
       if (!el.textContent.trim()) el.textContent = SHOW_TEXT[pageLang()] || SHOW_TEXT.en;
-    } else if (c && c.addedRole && state === "shown") {
-      el.removeAttribute("role");
-      el.removeAttribute("tabindex");
+      contactIcon(el);
+    } else if (state === "shown") {
+      dropContactIcon(el);
+      if (c && c.addedRole) {
+        el.removeAttribute("role");
+        el.removeAttribute("tabindex");
+      }
     }
   }
 
@@ -628,6 +661,14 @@ export const WIDGET_SCRIPT = `(function () {
     for (var i = 0; i < els.length; i++) render(els[i]);
     var contacts = document.querySelectorAll(".inta-shield-contact[data-contact]");
     for (var j = 0; j < contacts.length; j++) renderContact(contacts[j]);
+    // Badges placed by the site. The badge's own element carries the same
+    // class and has a shadow root: skip it.
+    var badges = document.querySelectorAll(".inta-shield-badge");
+    for (var k = 0; k < badges.length; k++) {
+      var b = badges[k];
+      if (b.shadowRoot || (b.__intaBadge && b.contains(b.__intaBadge))) continue;
+      b.__intaBadge = renderBadge(b);
+    }
   }
 
   // Widgets added later (React/Next mounting, modals, steps of a wizard),

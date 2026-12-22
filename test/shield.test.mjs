@@ -458,6 +458,53 @@ test("shield contacts: the widget reveals .inta-shield-contact elements", () => 
     assert.doesNotThrow(() => new Function(WIDGET_SCRIPT));
 });
 
+test("shield contacts: say they're protected (symbol while waiting, tooltip), and badges go anywhere", async () => {
+    const vm = await import("node:vm");
+    const start = WIDGET_SCRIPT.indexOf("function contactIcon");
+    const end = WIDGET_SCRIPT.indexOf("function showContact");
+    assert.ok(start > 0 && end > start);
+    const node = (tag) => {
+        const attrs = {};
+        const el = {
+            tagName: tag, style: {}, children: [], parentNode: null, textContent: "",
+            getAttribute: (k) => (k in attrs ? attrs[k] : null), setAttribute: (k, v) => { attrs[k] = String(v); },
+            hasAttribute: (k) => k in attrs, removeAttribute: (k) => { delete attrs[k]; },
+            attachShadow: () => (el.shadowRoot = { innerHTML: "" }),
+            insertBefore: (c) => { el.children.unshift(c); c.parentNode = el; },
+            removeChild: (c) => { el.children = el.children.filter((x) => x !== c); c.parentNode = null; },
+            contains: (c) => el.children.includes(c), firstChild: null,
+        };
+        return el;
+    };
+    const ctx = vm.createContext({
+        document: { createElement: (t) => node(t.toUpperCase()) },
+        badgeText: () => "Protected by Intastellar Shield", pageLang: () => "en",
+        SHOW_TEXT: { en: "Show" }, SHIELD_ICON: "<svg></svg>",
+    });
+    const setState = vm.runInContext(WIDGET_SCRIPT.slice(start, end) + "; setContactState", ctx);
+
+    const a = node("A");
+    a.__intaContact = { addedRole: false };
+    setState(a, "click");
+    assert.strictEqual(a.getAttribute("title"), "Protected by Intastellar Shield");
+    assert.strictEqual(a.textContent, "Show");
+    assert.strictEqual(a.children.length, 1, "the symbol is in front of the placeholder");
+    assert.ok(a.children[0].shadowRoot.innerHTML.includes("<svg"));
+    setState(a, "click");
+    assert.strictEqual(a.children.length, 1, "only one symbol");
+    setState(a, "shown");
+    assert.strictEqual(a.children.length, 0, "the symbol goes once the address shows");
+    assert.strictEqual(a.getAttribute("title"), "Protected by Intastellar Shield");
+
+    const own = node("A");
+    own.setAttribute("title", "Write to us");
+    own.__intaContact = { addedRole: false };
+    setState(own, "waiting");
+    assert.strictEqual(own.getAttribute("title"), "Write to us", "a title the site set stays");
+
+    assert.ok(WIDGET_SCRIPT.includes('document.querySelectorAll(".inta-shield-badge")'));
+});
+
 test("shield: forms without data-action are named from the page", async () => {
     const vm = await import("node:vm");
     const start = WIDGET_SCRIPT.indexOf("// ── Form names");

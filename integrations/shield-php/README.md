@@ -131,11 +131,18 @@ IntaShield::protectPage($html, $secret, array(
     'emailText' => 'Vis e-mailadresse',
     'phoneText' => 'Vis telefonnummer',
     'script'    => false,   // you load the Shield script yourself
+    'badge'     => 'footer', // "Protected by Intastellar Shield" at the end of the last <footer>
 ));
 
 echo IntaShield::contact($secret, 'info@example.com');            // a link showing the address
 echo IntaShield::contact($secret, '+45 12 34 56 78', 'Call us');  // keeps its text
+echo IntaShield::badge();   // the badge, wherever you want it (under the contact details, say)
 ```
+
+Every protected address says so by itself: while it waits for a click it carries the Shield
+symbol, and on hover it shows "Protected by Intastellar Shield" (unless the link has its own
+`title`). For the badge as well, use `'badge' => 'footer'` or print `IntaShield::badge()`;
+without PHP it's `<div class="inta-shield-badge"></div>` on a page that loads the Shield script.
 
 Without PHP, make the code for one address under **Emails & phones** in the dashboard, or
 encrypt addresses from any backend:

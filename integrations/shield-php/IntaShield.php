@@ -162,11 +162,25 @@ class IntaShield
     }
 
     /**
+     * The "Protected by Intastellar Shield" badge, for wherever the page
+     * should say so: under the contact details in a footer, for example. The
+     * Shield script (on the page already when it has a form or a protected
+     * contact) draws it in the surrounding text colour.
+     */
+    public static function badge()
+    {
+        return '<div class="inta-shield-badge"></div>';
+    }
+
+    /**
      * The page with every mailto: and tel: link, and every email address in
      * its text, replaced by a protected contact; adds the Shield script when
      * the page doesn't load it yet. Addresses in <script>, <style>,
      * <textarea>, <head> and attributes other than href are left alone.
-     * $options: cacheDir, emailText, phoneText, script (false: don't add it).
+     * $options: cacheDir, emailText, phoneText, script (false: don't add it),
+     * badge ('footer': add the badge at the end of the page's last <footer>,
+     * or before </body> without one, when the page has protected contacts
+     * and no badge yet).
      */
     public static function protectPage($html, $secret, array $options = array())
     {
@@ -237,8 +251,17 @@ class IntaShield
         }
         $html = $out;
 
+        $protected = strpos($html, 'inta-shield-contact') !== false;
+        if ($protected && isset($options['badge']) && $options['badge'] === 'footer' && strpos($html, 'inta-shield-badge') === false) {
+            $pos = strripos($html, '</footer>');
+            if ($pos === false) {
+                $pos = strripos($html, '</body>');
+            }
+            $html = $pos === false ? $html . self::badge() : substr($html, 0, $pos) . self::badge() . substr($html, $pos);
+        }
+
         $addScript = !isset($options['script']) || $options['script'] !== false;
-        if ($addScript && strpos($html, 'inta-shield-contact') !== false && strpos($html, self::SCRIPT_URL) === false) {
+        if ($addScript && $protected && strpos($html, self::SCRIPT_URL) === false) {
             $tag = '<script src="' . self::SCRIPT_URL . '" async defer></script>';
             $pos = strripos($html, '</body>');
             $html = $pos === false ? $html . $tag : substr($html, 0, $pos) . $tag . substr($html, $pos);
