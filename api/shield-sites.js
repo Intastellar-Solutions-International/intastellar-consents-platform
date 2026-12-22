@@ -27,7 +27,12 @@ import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shiel
  * GET ?view=health[&site=<id>][&from=&to=]
  *      → { verifyMs: { p50, p95 }, verifies, tokens, expired, reused, missing, invalid }
  * GET ?view=export (activity's filters) → text/csv, no personal data
- * GET ?view=exposed&site=<id> → { pages: [{ hostname, path, lastSeenAt, items: [{ kind, sample, place }] }] }
+ * GET ?view=contacts[&site=<id>][&from=&to=]
+ *      → { totals: { shown, clicked, click, refused, lastAt }, daily: [{ date, shown, refused }],
+ *          reasons: [{ reason, count, refused }], exposed: { addresses, pages },
+ *          sites: [{ id, label, domains, shown, refused, lastAt, exposedAddresses, exposedPages }] }
+ *      protected contacts: page views that showed, asked a click for, or refused them
+ * GET ?view=exposed[&site=<id>] → { pages: [{ siteId, hostname, path, lastSeenAt, items: [{ kind, sample, place }] }] }
  *      addresses the widget still saw shown in the open (masked), newest first
  * GET ?view=reveals&site=<id> → { shown, click, blocked, reasons: [{ reason, count }] } (last 30 days)
  *      how often protected contacts were shown, turned into a click, or refused
@@ -215,6 +220,68 @@ export function dayRange(query, now = new Date()) {
     const days = (Date.parse(to) - Date.parse(from)) / 86400000;
     if (!Number.isFinite(days) || days < 0 || days > 366) return null;
     return { from, to };
+}
+
+/**
+ * Protected contacts (Emails & phones page, and the Overview card): page views
+ * that asked to show protected addresses ("reveal" events) in the range, and
+ * the addresses the widget still saw in the open (shield_exposed, last
+ * EXPOSED_DAYS, whatever the range: it's the pages' state now).
+ *   shown: addresses shown (clicked: of those, after a click)
+ *   click: asked to click first   refused: never shown
+ */
+export async function contactsView(db, scope, range, siteId) {
+    const params = [scope.value, range.from, range.to];
+    let siteFilter = "";
+    if (siteId) { params.push(siteId); siteFilter = `AND s.id = $4`; }
+    const from = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id`;
+    const where = `WHERE ${scope.cond(1)} AND e.kind = 'reveal' AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date ${siteFilter}`;
+    const exposedParams = siteId ? [scope.value, EXPOSED_DAYS, siteId] : [scope.value, EXPOSED_DAYS];
+    const exposedWhere = `WHERE ${scope.cond(1)} AND s.revoked_at IS NULL AND x.last_seen_at > NOW() - make_interval(days => $2) ${siteId ? "AND s.id = $3" : ""}`;
+    const [totals, daily, reasons, perSite, exposed] = await Promise.all([
+        db.query(`SELECT COUNT(*) FILTER (WHERE e.verdict = 'pass')::int AS shown,
+                         COUNT(*) FILTER (WHERE e.verdict = 'pass' AND 'reveal:click' = ANY(e.features))::int AS clicked,
+                         COUNT(*) FILTER (WHERE e.verdict = 'review')::int AS click,
+                         COUNT(*) FILTER (WHERE e.verdict = 'block')::int AS refused,
+                         MAX(e.created_at) AS last_at
+                    ${from} ${where}`, params),
+        db.query(`SELECT to_char(e.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date,
+                         COUNT(*) FILTER (WHERE e.verdict = 'pass')::int AS shown,
+                         COUNT(*) FILTER (WHERE e.verdict <> 'pass')::int AS refused
+                    ${from} ${where} GROUP BY 1 ORDER BY 1`, params),
+        db.query(`SELECT r AS reason, COUNT(*)::int AS count, COUNT(*) FILTER (WHERE e.verdict = 'block')::int AS refused
+                    ${from} CROSS JOIN LATERAL unnest(e.reasons) AS r
+                    ${where} AND e.verdict <> 'pass' GROUP BY 1 ORDER BY 2 DESC`, params),
+        db.query(`SELECT s.id, s.label, s.domains,
+                         COUNT(e.id) FILTER (WHERE e.verdict = 'pass')::int AS shown,
+                         COUNT(e.id) FILTER (WHERE e.verdict <> 'pass')::int AS refused,
+                         MAX(e.created_at) AS last_at
+                    FROM shield_sites s
+                    LEFT JOIN shield_events e ON e.site_id = s.id AND e.kind = 'reveal'
+                         AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date
+                   WHERE ${scope.cond(1)} AND s.revoked_at IS NULL ${siteFilter}
+                   GROUP BY s.id ORDER BY s.id`, params),
+        db.query(`SELECT x.site_id, COUNT(*)::int AS addresses, COUNT(DISTINCT x.hostname || x.path)::int AS pages
+                    FROM shield_exposed x JOIN shield_sites s ON s.id = x.site_id
+                    ${exposedWhere} GROUP BY 1`, exposedParams),
+    ]);
+    const exposedBySite = new Map(exposed.rows.map((r) => [String(r.site_id), r]));
+    const t = totals.rows[0];
+    return {
+        range,
+        totals: { shown: t.shown, clicked: t.clicked, click: t.click, refused: t.refused, lastAt: t.last_at },
+        daily: daily.rows,
+        reasons: reasons.rows,
+        exposed: {
+            addresses: exposed.rows.reduce((n, r) => n + r.addresses, 0),
+            pages: exposed.rows.reduce((n, r) => n + r.pages, 0),
+        },
+        sites: perSite.rows.map((r) => ({
+            id: String(r.id), label: r.label, domains: r.domains, shown: r.shown, refused: r.refused, lastAt: r.last_at,
+            exposedAddresses: exposedBySite.get(String(r.id))?.addresses || 0,
+            exposedPages: exposedBySite.get(String(r.id))?.pages || 0,
+        })),
+    };
 }
 
 // Only verify events count as submissions: "solve" is the widget getting a
@@ -530,17 +597,22 @@ async function handler(req, res) {
                 [q.site, scope.value]);
             return res.status(200).json({ rules: rows.map((r) => ({ id: String(r.id), list: r.list, type: r.type, value: r.value, note: r.note, createdAt: r.created_at })) });
         }
+        if (q.view === "contacts") {
+            const range = dayRange(q);
+            if (!range) return res.status(400).json({ error: "Invalid date range" });
+            return res.status(200).json(await contactsView(db, scope, range, validId(q.site) ? q.site : null));
+        }
         if (q.view === "exposed") {
-            if (!validId(q.site)) return res.status(400).json({ error: "Missing site" });
+            if (q.site && !validId(q.site)) return res.status(400).json({ error: "Invalid site" });
             const { rows } = await db.query(
-                `SELECT x.hostname, x.path, x.kind, x.sample, x.place, x.last_seen_at FROM shield_exposed x JOIN shield_sites s ON s.id = x.site_id
-                  WHERE x.site_id = $1 AND ${scope.cond(2)} AND x.last_seen_at > NOW() - make_interval(days => $3)
+                `SELECT x.site_id, x.hostname, x.path, x.kind, x.sample, x.place, x.last_seen_at FROM shield_exposed x JOIN shield_sites s ON s.id = x.site_id
+                  WHERE ${scope.cond(1)} AND s.revoked_at IS NULL AND x.last_seen_at > NOW() - make_interval(days => $2) ${q.site ? "AND x.site_id = $3" : ""}
                   ORDER BY x.last_seen_at DESC LIMIT 500`,
-                [q.site, scope.value, EXPOSED_DAYS]);
+                q.site ? [scope.value, EXPOSED_DAYS, q.site] : [scope.value, EXPOSED_DAYS]);
             const pages = new Map();
             for (const r of rows) {
                 const key = `${r.hostname}${r.path}`;
-                if (!pages.has(key)) pages.set(key, { hostname: r.hostname, path: r.path, lastSeenAt: r.last_seen_at, items: [] });
+                if (!pages.has(key)) pages.set(key, { siteId: String(r.site_id), hostname: r.hostname, path: r.path, lastSeenAt: r.last_seen_at, items: [] });
                 pages.get(key).items.push({ kind: r.kind, sample: r.sample, place: r.place });
             }
             return res.status(200).json({ pages: [...pages.values()] });

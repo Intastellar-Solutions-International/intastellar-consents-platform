@@ -199,3 +199,13 @@ body{
         padding: 0 var(--space-5);
     }
 }
+/* Links that no component styles: the house link (gold, as in Help and the
+   hints), never the browser's blue/purple, which fails contrast on the dark
+   layers. :where() keeps this at zero specificity, so any class rule — Button,
+   nav items, tw-text-* utilities — still wins. */
+:where(a:any-link) {
+    color: var(--color-accent-strong);
+    text-decoration: none;
+}
+:where(a:any-link):hover { text-decoration: underline; }
+:where(a:any-link):focus-visible { outline: none; box-shadow: var(--shadow-focus); border-radius: var(--radius-xs); }

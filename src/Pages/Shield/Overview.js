@@ -8,6 +8,7 @@ import { formatDate, formatNumber, formatPercent } from "../../Functions/format.
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t } from "../../i18n/index.js";
 import DailyChart from "./DailyChart.js";
+import { ContactsSummaryCard } from "./Contacts.js";
 import { AddSiteCard, NewKeysCard } from "./CreateSite.js";
 import { callShield, canManageKeys, fillDays, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, useShieldRange, useShieldScope, useShieldSites, SitesLoadError, SHIELD_SYMBOL } from "./_shared.js";
 
@@ -337,6 +338,8 @@ export default function ShieldOverview() {
                             )}
                         </Card>
                     </div>
+
+                    <ContactsSummaryCard fromIso={fromIso} toIso={toIso} siteId={siteId} attempt={attempt} />
 
                     <LearnedCard siteId={siteId} scope={scope} attempt={attempt} />
 

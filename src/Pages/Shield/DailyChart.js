@@ -24,7 +24,12 @@ function barPath(x, y, w, h, r) {
 
 const dayLabel = (iso, opts) => formatDate(new Date(`${iso}T12:00:00Z`), opts);
 
-export default function DailyChart({ days }) {
+/**
+ * series: two stacked series, bottom first ({ key, label, color }); label:
+ * the chart's accessible name. Defaults are submissions passed / blocked.
+ */
+export default function DailyChart({ days, series = SERIES, label = "Passed and blocked submissions per day" }) {
+    const [low, high] = series;
     const wrapRef = useRef(null);
     const [width, setWidth] = useState(640);
     const [hover, setHover] = useState(null);
@@ -41,7 +46,7 @@ export default function DailyChart({ days }) {
     const plotH = HEIGHT - PAD.top - PAD.bottom;
     // Counts are whole numbers: below 4 a day, niceTicks' 0.5 steps round to
     // the same label twice (duplicate keys, repeated "1"), so step by 1 there.
-    const peak = Math.max(0, ...days.map((d) => d.passed + d.blocked));
+    const peak = Math.max(0, ...days.map((d) => d[low.key] + d[high.key]));
     const ticks = peak < 4 ? Array.from({ length: Math.max(1, peak) + 1 }, (_, i) => i) : [...new Set(niceTicks(peak, 4))];
     const max = ticks[ticks.length - 1] || 1;
     const y = (v) => PAD.top + plotH - (v / max) * plotH;
@@ -53,7 +58,7 @@ export default function DailyChart({ days }) {
     return (
         <div>
             <div className="tw-flex tw-gap-4 tw-text-xs tw-text-text-secondary tw-mb-2" aria-hidden="true">
-                {SERIES.map((s) => (
+                {series.map((s) => (
                     <span key={s.key} className="tw-inline-flex tw-items-center tw-gap-1">
                         <span style={{ width: 10, height: 10, borderRadius: 2, background: s.color, display: "inline-block" }} />
                         {t(s.label)}
@@ -61,7 +66,7 @@ export default function DailyChart({ days }) {
                 ))}
             </div>
             <div ref={wrapRef} className="tw-relative" onMouseLeave={() => setHover(null)}>
-                <svg width={width} height={HEIGHT} role="img" aria-label={t("Passed and blocked submissions per day")} style={{ display: "block", maxWidth: "100%" }}>
+                <svg width={width} height={HEIGHT} role="img" aria-label={t(label)} style={{ display: "block", maxWidth: "100%" }}>
                     {ticks.map((v) => (
                         <g key={v}>
                             <line x1={PAD.left} x2={width - PAD.right} y1={y(v)} y2={y(v)} stroke="rgb(var(--c-white) / 0.08)" />
@@ -70,18 +75,19 @@ export default function DailyChart({ days }) {
                     ))}
                     {days.map((d, i) => {
                         const x = PAD.left + i * band + (band - barW) / 2;
-                        const passedTop = y(d.passed);
-                        const blockedTop = y(d.passed + d.blocked);
+                        const passed = d[low.key], blocked = d[high.key];
+                        const passedTop = y(passed);
+                        const blockedTop = y(passed + blocked);
                         const dim = hover != null && hover !== i;
                         return (
                             <g key={d.date} opacity={dim ? 0.55 : 1}>
-                                {d.passed > 0 && (
-                                    <path d={d.blocked > 0
+                                {passed > 0 && (
+                                    <path d={blocked > 0
                                         ? `M${x},${y(0)}V${passedTop}H${x + barW}V${y(0)}Z`
-                                        : barPath(x, passedTop, barW, y(0) - passedTop, RADIUS)} fill={SERIES[0].color} />
+                                        : barPath(x, passedTop, barW, y(0) - passedTop, RADIUS)} fill={low.color} />
                                 )}
-                                {d.blocked > 0 && (
-                                    <path d={barPath(x, blockedTop, barW, Math.max(1, passedTop - blockedTop - (d.passed > 0 ? GAP : 0)), RADIUS)} fill={SERIES[1].color} />
+                                {blocked > 0 && (
+                                    <path d={barPath(x, blockedTop, barW, Math.max(1, passedTop - blockedTop - (passed > 0 ? GAP : 0)), RADIUS)} fill={high.color} />
                                 )}
                                 {i % labelEvery === 0 && (
                                     <text x={x + barW / 2} y={HEIGHT - 8} textAnchor="middle" fontSize="11" fill="var(--color-text-muted)">
@@ -99,7 +105,7 @@ export default function DailyChart({ days }) {
                     <div className="tw-absolute tw-pointer-events-none tw-rounded-md tw-bg-bg-raised tw-px-3 tw-py-2 tw-text-xs tw-shadow-md tw-border tw-border-solid tw-border-border"
                         style={{ top: 0, left: Math.min(width - 160, Math.max(0, PAD.left + hover * band + band / 2 - 80)), width: 160 }}>
                         <p className="tw-m-0 tw-mb-1 tw-text-text-primary tw-font-semibold">{dayLabel(hovered.date, { weekday: "short", day: "numeric", month: "short" })}</p>
-                        {SERIES.map((s) => (
+                        {series.map((s) => (
                             <p key={s.key} className="tw-m-0 tw-flex tw-justify-between tw-gap-3 tw-text-text-secondary">
                                 <span className="tw-inline-flex tw-items-center tw-gap-1">
                                     <span style={{ width: 8, height: 8, borderRadius: 2, background: s.color, display: "inline-block" }} />{t(s.label)}
@@ -111,9 +117,9 @@ export default function DailyChart({ days }) {
                 )}
             </div>
             <table className="tw-sr-only">
-                <caption>{t("Passed and blocked submissions per day")}</caption>
-                <thead><tr><th scope="col">{t("Date")}</th>{SERIES.map((s) => <th key={s.key} scope="col">{t(s.label)}</th>)}</tr></thead>
-                <tbody>{days.map((d) => <tr key={d.date}><th scope="row">{d.date}</th><td>{d.passed}</td><td>{d.blocked}</td></tr>)}</tbody>
+                <caption>{t(label)}</caption>
+                <thead><tr><th scope="col">{t("Date")}</th>{series.map((s) => <th key={s.key} scope="col">{t(s.label)}</th>)}</tr></thead>
+                <tbody>{days.map((d) => <tr key={d.date}><th scope="row">{d.date}</th><td>{d[low.key]}</td><td>{d[high.key]}</td></tr>)}</tbody>
             </table>
         </div>
     );
