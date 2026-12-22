@@ -24,7 +24,9 @@
 // It also shows protected email addresses and phone numbers to people and not
 // to scrapers: see "Protected contacts" below and api/shield-reveal.js. Each
 // one says it's protected: the Shield symbol while it waits for a click, and a
-// "Protected by Intastellar Shield" tooltip.
+// "Protected by Intastellar Shield" tooltip. Addresses appear only once a
+// person is there (whenPerson), and stay out of the page's readable content
+// once shown (contactText), so scraper extensions find nothing.
 // <div class="inta-shield-badge"></div> shows the form badge anywhere, for
 // pages that protect addresses but have no form (a footer, say).
 export const WIDGET_SCRIPT = `(function () {
@@ -541,12 +543,27 @@ export const WIDGET_SCRIPT = `(function () {
     }
   }
 
+  // A shown address stays out of the page's readable content: the text sits
+  // in a closed shadow root (not in innerText, textContent, the HTML or any
+  // selector), and the link keeps href="#" while a click opens mailto:/tel:
+  // (clickReveal). On screen, to screen readers and to the site's CSS it's
+  // the same; extensions that scrape what a page contains find nothing.
+  // Without shadow DOM support, plain text as before.
+  function contactText(el, value) {
+    var host = document.createElement("span");
+    if (!host.attachShadow) { el.textContent = value; return; }
+    host.setAttribute("data-inta-shield-value", "");
+    host.attachShadow({ mode: "closed" }).textContent = value;
+    el.textContent = "";
+    el.appendChild(host);
+  }
+
   function showContact(el, contact) {
     if (!contact) { setContactState(el, "invalid"); return; }
     el.__intaContact.revealed = true;
-    if (el.tagName === "A") el.href = contact.href;
-    if (el.getAttribute("data-text") !== "keep") el.textContent = contact.value;
-    el.style.cursor = "";
+    el.__intaContact.href = contact.href;
+    if (el.getAttribute("data-text") !== "keep") contactText(el, contact.value);
+    el.style.cursor = "pointer";
     setContactState(el, "shown");
     emit(el, "inta-shield:contact", { type: contact.type });
   }
@@ -592,6 +609,37 @@ export const WIDGET_SCRIPT = `(function () {
       .then(function () { group.busy = false; });
   }
 
+  // Addresses appear only once a person is there: the tab is visible and
+  // they moved the pointer, touched, scrolled with the wheel, pressed a key,
+  // clicked or focused something. Browser events, never ones a script
+  // dispatched (isTrusted), so an extension that opens pages in background
+  // tabs to collect addresses gets placeholders. A screen reader activating
+  // the placeholder is a click, so it counts.
+  var PERSON_EVENTS = ["pointermove", "pointerdown", "touchstart", "wheel", "keydown", "click", "focusin"];
+  var personSeen = false, personWaiting = [];
+
+  function personFlush() {
+    if (!personSeen || document.visibilityState === "hidden") return;
+    var fns = personWaiting.splice(0);
+    for (var i = 0; i < fns.length; i++) fns[i]();
+  }
+
+  function notePerson(e) {
+    if (!e.isTrusted || personSeen || document.visibilityState === "hidden") return;
+    personSeen = true;
+    PERSON_EVENTS.forEach(function (t) { window.removeEventListener(t, notePerson, true); });
+    personFlush();
+  }
+
+  function whenPerson(fn) {
+    personWaiting.push(fn);
+    if (personWaiting.length === 1 && !personSeen) {
+      PERSON_EVENTS.forEach(function (t) { window.addEventListener(t, notePerson, { capture: true, passive: true }); });
+      document.addEventListener("visibilitychange", personFlush);
+    }
+    personFlush();
+  }
+
   function queueReveal(el) {
     var c = el.__intaContact;
     var group = contactGroup(c.sitekey);
@@ -609,7 +657,15 @@ export const WIDGET_SCRIPT = `(function () {
   function clickReveal(e) {
     var el = e.currentTarget;
     var c = el.__intaContact;
-    if (!c || c.revealed) return;
+    if (!c) return;
+    if (c.revealed) {
+      // The address isn't in the href (see contactText): open it from here.
+      // Enter on a link fires click too, so only clicks.
+      if (e.type !== "click" || !c.href) return;
+      e.preventDefault();
+      if (e.isTrusted) window.location.href = c.href;
+      return;
+    }
     if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
     if (!e.isTrusted) return;
@@ -639,11 +695,11 @@ export const WIDGET_SCRIPT = `(function () {
     setContactState(el, "waiting");
     if (window.IntersectionObserver) {
       var io = new IntersectionObserver(function (entries) {
-        if (entries.some(function (en) { return en.isIntersecting; })) { io.disconnect(); queueReveal(el); }
+        if (entries.some(function (en) { return en.isIntersecting; })) { io.disconnect(); whenPerson(function () { queueReveal(el); }); }
       }, { rootMargin: "200px" });
       io.observe(el);
     } else {
-      queueReveal(el);
+      whenPerson(function () { queueReveal(el); });
     }
   }
 

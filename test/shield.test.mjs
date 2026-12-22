@@ -454,6 +454,12 @@ test("shield contacts: reveal decision — shown, click, extra work, blocked", (
 
 test("shield contacts: the widget reveals .inta-shield-contact elements", () => {
     assert.ok(WIDGET_SCRIPT.includes(".inta-shield-contact[data-contact]"));
+    // A shown address is drawn in a closed shadow root and never put in the href.
+    assert.ok(WIDGET_SCRIPT.includes('attachShadow({ mode: "closed" }).textContent = value'));
+    assert.ok(!/el[.]href = contact[.]href/.test(WIDGET_SCRIPT), "the mailto:/tel: target stays out of the page");
+    // Reveals on scroll wait for a person: browser events only, in a visible tab.
+    assert.ok(/whenPerson[(]function [(][)] [{] queueReveal[(]el[)]/.test(WIDGET_SCRIPT));
+    assert.ok(/if [(]!e[.]isTrusted [|][|] personSeen [|][|] document[.]visibilityState === "hidden"[)] return;/.test(WIDGET_SCRIPT));
     assert.ok(WIDGET_SCRIPT.includes("/api/shield-reveal"));
     assert.doesNotThrow(() => new Function(WIDGET_SCRIPT));
 });
