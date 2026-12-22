@@ -737,6 +737,13 @@ export const WIDGET_SCRIPT = `(function () {
       if (/^mailto:/i.test(href)) { if (value.indexOf("@") > 0) add("email", maskEmail(value), "link"); }
       else add("phone", maskPhone(value), "link");
     }
+    // Schema markup (JSON-LD): read by scrapers like any text. The plugins
+    // write the @ there as a JSON escape, which this doesn't match.
+    var lds = document.querySelectorAll("script[type='application/ld+json']");
+    for (var l = 0; l < lds.length && list.length < 20; l++) {
+      var ld = String(lds[l].textContent).match(EMAIL_IN_TEXT);
+      if (ld) for (var q = 0; q < ld.length; q++) add("email", maskEmail(ld[q]), "schema");
+    }
     if (document.body && document.createTreeWalker) {
       var walker = document.createTreeWalker(document.body, 4, null);
       for (var n = walker.nextNode(); n && list.length < 20; n = walker.nextNode()) {

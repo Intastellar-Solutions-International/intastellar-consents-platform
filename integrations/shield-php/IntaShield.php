@@ -188,6 +188,7 @@ class IntaShield
         if ($html === '' || stripos($html, '<html') === false && stripos($html, '<body') === false) {
             return $html;
         }
+        $html = self::protectSchema($html);
         // What to seal: link targets, and addresses in the text.
         $links = '/<a\b([^>]*?)\bhref\s*=\s*(["\'])(mailto|tel):([^"\'?]+)(?:\?[^"\']*)?\2([^>]*)>(.*?)<\/a>/is';
         $values = array();
@@ -267,6 +268,22 @@ class IntaShield
             $html = $pos === false ? $html . $tag : substr($html, 0, $pos) . $tag . substr($html, $pos);
         }
         return $html;
+    }
+
+    /**
+     * Email addresses in schema markup (<script type="application/ld+json">)
+     * with their @ written as the JSON escape \u0040: the same address to
+     * anything that reads the JSON (search engines), but no longer a
+     * name@domain that scrapers searching the HTML pick up. Needs no request.
+     */
+    public static function protectSchema($html)
+    {
+        return preg_replace_callback('/(<script\b[^>]*\btype\s*=\s*["\']?application\/ld\+json["\']?[^>]*>)(.*?)(<\/script>)/is', function ($s) {
+            $json = preg_replace_callback('/' . IntaShield::EMAIL_PATTERN . '/', function ($e) {
+                return str_replace('@', '\\u0040', $e[0]);
+            }, $s[2]);
+            return $s[1] . $json . $s[3];
+        }, (string) $html);
     }
 
     /** @internal */

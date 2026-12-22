@@ -440,7 +440,7 @@ export function cleanContact(raw, type = null) {
 export function cleanExposedItem(item) {
     if (!item || typeof item !== "object") return null;
     const k = item.k, w = item.w, sample = String(item.s || "").toLowerCase();
-    if (!["email", "phone"].includes(k) || !["link", "text"].includes(w) || sample.length > 120) return null;
+    if (!["email", "phone"].includes(k) || !["link", "text", "schema"].includes(w) || sample.length > 120) return null;
     if (k === "email" && !/^[a-z0-9._%+-]{0,2}…@([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/.test(sample)) return null;
     if (k === "phone" && !/^…[0-9]{2}$/.test(sample)) return null;
     return { kind: k, place: w, sample };

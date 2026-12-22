@@ -2423,6 +2423,7 @@ const pl = {
     "To fix them all at once, turn on automatic protection: on by default in the WordPress and Umbraco plugins, one line with IntaShield.php.": "Napraw wszystkie naraz automatyczną ochroną: domyślnie włączona we wtyczkach WordPress i Umbraco, jedna linia z IntaShield.php.",
     "{n} pages checked in the last 30 days, last on {date}.": "{n} stron sprawdzonych w ostatnich 30 dniach, ostatnio {date}.",
     "{n} views from local test sites (localhost) are left out.": "{n} odsłon z lokalnych stron testowych (localhost) jest pominiętych.",
+    "schema markup": "znaczniki schema",
 };
 
 export default pl;

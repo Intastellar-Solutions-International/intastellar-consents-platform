@@ -535,6 +535,7 @@ test("shield exposed: only masked samples and clean paths are kept", async () =>
     assert.strictEqual(shield.cleanExposedItem({ k: "phone", s: "+4512345678", w: "link" }), null);
     assert.strictEqual(shield.cleanExposedItem({ k: "fax", s: "…78", w: "link" }), null);
     assert.strictEqual(shield.cleanExposedItem({ k: "email", s: "in…@example.com", w: "attr" }), null);
+    assert.deepStrictEqual(shield.cleanExposedItem({ k: "email", s: "in…@example.com", w: "schema" }), { kind: "email", place: "schema", sample: "in…@example.com" });
     assert.strictEqual(cleanPath("/kontakt/?email=a@b.dk#x"), "/kontakt/");
     assert.strictEqual(cleanPath("https://evil.com/"), null);
     assert.strictEqual(cleanPath('/a"<b'), null);
@@ -542,6 +543,7 @@ test("shield exposed: only masked samples and clean paths are kept", async () =>
 
 test("shield exposed: the widget reports masked findings only", () => {
     assert.ok(WIDGET_SCRIPT.includes("/api/shield-exposed"));
+    assert.ok(WIDGET_SCRIPT.includes("script[type='application/ld+json']"), "schema markup is checked too");
     assert.ok(WIDGET_SCRIPT.includes("function maskEmail"));
     assert.ok(!/localStorage|sessionStorage|document[.]cookie/.test(WIDGET_SCRIPT), "no browser storage");
 });

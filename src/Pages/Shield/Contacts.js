@@ -112,7 +112,7 @@ function OpenAddressesCard({ pages, checks, sites, siteId }) {
                                 {!siteId && byId.get(p.siteId) && <span className="tw-text-xs tw-text-text-muted"> · {siteName(byId.get(p.siteId))}</span>}
                             </span>
                             <span className="tw-text-xs tw-text-text-secondary">
-                                {p.items.map((i) => `${i.sample} (${i.kind === "email" ? t("email") : t("phone")}${i.place === "link" ? `, ${t("link")}` : ""})`).join(" · ")}
+                                {p.items.map((i) => `${i.sample} (${i.kind === "email" ? t("email") : t("phone")}${i.place === "link" ? `, ${t("link")}` : i.place === "schema" ? `, ${t("schema markup")}` : ""})`).join(" · ")}
                             </span>
                             <span className="tw-text-xs tw-text-text-muted">{t("Last seen {date}", { date: when(p.lastSeenAt) })}</span>
                         </li>

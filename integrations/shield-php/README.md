@@ -120,6 +120,9 @@ the page's text, and adds the script if the page doesn't load it. Links keep the
 ("Email us"); links and text that showed the address show "Show email address" / "Show phone
 number" until it's revealed. Addresses in `<head>`, `<script>`, `<style>`, `<textarea>` and in
 attributes other than `href` are left alone. Phone numbers are only protected in `tel:` links.
+In schema markup (`<script type="application/ld+json">`) the `@` of each email address is written
+as the JSON escape `\u0040`: search engines read the same address, scrapers searching the HTML
+for `name@domain` don't find it.
 
 Each address is encrypted once by Intastellar and cached in a file (in the system temp folder,
 or `cacheDir`), so after the first view a page costs no request. If that fails, the page is

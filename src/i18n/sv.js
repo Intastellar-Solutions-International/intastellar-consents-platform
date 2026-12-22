@@ -2423,6 +2423,7 @@ const sv = {
     "To fix them all at once, turn on automatic protection: on by default in the WordPress and Umbraco plugins, one line with IntaShield.php.": "Åtgärda alla på en gång med automatiskt skydd: på som standard i WordPress- och Umbraco-tillägget, en rad med IntaShield.php.",
     "{n} pages checked in the last 30 days, last on {date}.": "{n} sidor kontrollerade de senaste 30 dagarna, senast {date}.",
     "{n} views from local test sites (localhost) are left out.": "{n} visningar från lokala testsajter (localhost) är utelämnade.",
+    "schema markup": "schema-märkning",
 };
 
 export default sv;
