@@ -13,7 +13,7 @@
 .shield-toolbar > .settings-subpage__select {
     flex: 0 1 auto;
     min-width: 120px;
-    max-width: 220px;
+    max-width: 340px;
     height: 32px;
     padding: 0 var(--space-2);
     text-overflow: ellipsis;

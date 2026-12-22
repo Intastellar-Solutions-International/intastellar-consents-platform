@@ -3,15 +3,17 @@ const Link = window.ReactRouterDOM.Link;
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Badge, Button, Card, EmptyState, ErrorState, KpiTile, Table } from "../../Components/ui/index.js";
 import { errorMessage } from "../../Functions/apiResult.js";
-import { formatDate, formatNumber, formatPercent } from "../../Functions/format.js";
+import { formatDate, formatNumber } from "../../Functions/format.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t, tx } from "../../i18n/index.js";
 import DailyChart from "./DailyChart.js";
 import {
-    callShield, CopyButton, reasonLabel, requireView, ScopeSelect, siteName, SitePicker, SiteSelect, SitesLoadError,
+    callShield, CopyButton, reasonLabel, requireView, ScopeSelect, siteName, SiteSelect, SitesLoadError,
     useShieldRange, useShieldScope, useShieldSites, SHIELD_SYMBOL,
 } from "./_shared.js";
 import { SHIELD_PATHS } from "../../Functions/domainPathSegments.js";
+
+const INSTALL_CONTACTS = `${SHIELD_PATHS.install}#contacts`;
 
 const WIDGET_URL = "https://shield.cdn.intastellar.eu/shield";
 
@@ -29,31 +31,13 @@ export function contactSnippet({ siteKey, sealed, type, text, onClick }) {
    data-contact="${sealed}"${text ? `\n   data-text="keep"` : ""}${onClick ? `\n   data-reveal="click"` : ""}>${escapeHtml(placeholder)}</a>`;
 }
 
-const PHP_PAGE_SNIPPET = `require __DIR__ . '/IntaShield.php';
-
-// At the top of every page (or in a shared header include):
-ob_start(function ($html) {
-    return IntaShield::protectPage($html, getenv('INTA_SHIELD_SECRET'), array(
-        'badge' => 'footer', // "Protected by Intastellar Shield" in the footer
-    ));
-});
-
-// Or one address at a time:
-echo IntaShield::contact(getenv('INTA_SHIELD_SECRET'), 'info@example.com');`;
-
-const AUTOMATIC_FIXES = [
-    ["WordPress", "Intastellar Shield plugin → Settings → Protect email addresses and phone numbers (on by default)."],
-    ["Umbraco", "Intastellar.Shield.Umbraco: on by default (IntaShield:ProtectContacts in appsettings.json)."],
-    ["PHP", "IntaShield::protectPage, below."],
-];
-
 // Shown at the bottom, held back (asked to click, or refused) on top.
 export const CONTACT_SERIES = [
     { key: "shown", label: "Shown", color: "rgb(var(--c-data-2))" },
     { key: "refused", label: "Held back", color: "rgb(var(--c-data-3))" },
 ];
 
-/** Every day of the range, zeros where nothing was revealed. */
+/** Every day of the range, zeros where nothing was revealed: the chart always spans the header's range. */
 function contactDays(rows, from, to) {
     const byDate = new Map((rows || []).map((r) => [r.date, r]));
     const out = [];
@@ -61,9 +45,7 @@ function contactDays(rows, from, to) {
         const date = new Date(d).toISOString().slice(0, 10);
         out.push({ date, shown: byDate.get(date)?.shown || 0, refused: byDate.get(date)?.refused || 0 });
     }
-    // From the first day with reveals (at least a week), like the Overview.
-    const first = out.findIndex((x) => x.shown + x.refused > 0);
-    return first <= 0 ? out : out.slice(Math.min(first, Math.max(0, out.length - 7)));
+    return out;
 }
 
 /** The contacts view for the range and site, reloaded with the scope. */
@@ -84,60 +66,101 @@ export function useContactStats({ fromIso, toIso, siteId, attempt = 0 }) {
 }
 
 const heldBack = (x) => (x ? x.click + x.refused : 0);
+const when = (iso) => formatDate(iso, { dateStyle: "medium", timeStyle: "short" });
 
 /**
- * Pages where the Shield script still saw addresses in the open (sampled
- * page views, api/shield-exposed.js). Samples are masked by the browser.
+ * Where a site stands:
+ *   open addresses found              → Has open addresses
+ *   addresses shown, or pages checked → Protected
+ *   nothing yet                       → Needs setup
  */
-function ExposedCard({ pages, sites, siteId }) {
-    const site = sites.find((s) => s.id === siteId);
-    const where = site ? siteName(site) : t("your sites");
-    const fixes = (
-        <ul className="tw-m-0 tw-pl-4 tw-grid tw-gap-1 tw-text-xs">
-            {AUTOMATIC_FIXES.map(([name, text]) => <li key={name}><strong>{name}</strong>: {t(text)}</li>)}
-        </ul>
-    );
-    if (!pages) return <Card title={t("Still visible to scrapers")}><div style={{ height: 60 }} /></Card>;
-    if (!pages.length) {
-        return (
-            <Card title={t("Still visible to scrapers")} description={t("Pages with the Shield script check themselves now and then for addresses shown in the open.")}>
-                <div className="tw-grid tw-gap-2">
-                    <p className="tw-m-0 tw-text-sm tw-inline-flex tw-items-center tw-gap-2">
-                        <Badge tone="success" icon="check-circle">{t("All hidden")}</Badge>
-                        {t("No open addresses found on {site} in the last 30 days.", { site: where })}
-                    </p>
-                    <p className="tw-m-0 tw-text-xs tw-text-text-muted">{tx("Pages without a form or protected contact need the site key on the script tag: {code}", { code: <code>{`data-sitekey="${site?.siteKey || "shk_…"}"`}</code> })}</p>
-                </div>
-            </Card>
-        );
-    }
-    const total = pages.reduce((n, p) => n + p.items.length, 0);
+function siteStatus(s) {
+    if (s.exposedAddresses > 0) return { tone: "warning", icon: "alert-triangle", label: t("Has open addresses") };
+    if (s.shown + s.refused > 0 || s.pagesChecked > 0) return { tone: "success", icon: "check-circle", label: t("Protected") };
+    return { tone: "neutral", icon: "minus-circle", label: t("Needs setup"), setup: true };
+}
+
+/** A link to the open-addresses card further down; scrolls instead of touching the route. */
+function ToOpenAddresses({ children }) {
+    const go = (e) => {
+        e.preventDefault();
+        document.getElementById("open-addresses")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    return <a href="#open-addresses" onClick={go}>{children}</a>;
+}
+
+/**
+ * What the page check found (api/shield-exposed.js): pages with addresses in
+ * the open, or how many pages were checked and when. Only pages that load the
+ * Shield script check themselves, on about 1 in 5 views.
+ */
+function OpenAddressesCard({ pages, checks, sites, siteId }) {
     const byId = new Map(sites.map((s) => [s.id, s]));
-    return (
-        <Card title={t("Still visible to scrapers")} description={t("{n} addresses on {pages} pages are in the HTML, where scrapers collect them. Turn on automatic protection to hide them all:", { n: total, pages: pages.length })}>
-            <div className="tw-grid tw-gap-3 md:tw-grid-cols-2">
-                {fixes}
-                <ul className="tw-m-0 tw-p-0 tw-list-none tw-grid tw-gap-2 tw-text-sm">
-                    {pages.slice(0, 12).map((p) => (
+    const site = byId.get(siteId);
+    const coverage = <p className="tw-m-0 tw-text-xs tw-text-text-muted">{t("Only pages that load the Shield script check themselves, on about 1 in 5 views.")} {t("Phone numbers are protected, and looked for, only in tel: links. A number written as plain text stays visible and isn't reported.")}</p>;
+    let content;
+    if (!pages || !checks) {
+        content = <div style={{ height: 60 }} />;
+    } else if (pages.length) {
+        content = (
+            <div className="tw-grid tw-gap-3">
+                <ul className="tw-m-0 tw-p-0 tw-list-none tw-grid tw-gap-3 tw-text-sm">
+                    {pages.slice(0, 20).map((p) => (
                         <li key={p.hostname + p.path} className="tw-grid tw-gap-0.5">
-                            <span className="tw-font-semibold tw-text-text-primary tw-break-all">
-                                {p.hostname}{p.path}
-                                {!siteId && byId.get(p.siteId) && <span className="tw-font-normal tw-text-xs tw-text-text-muted"> · {siteName(byId.get(p.siteId))}</span>}
+                            <span className="tw-break-all">
+                                <a href={`https://${p.hostname}${p.path}`} target="_blank" rel="noopener noreferrer">{p.hostname}{p.path}</a>
+                                {!siteId && byId.get(p.siteId) && <span className="tw-text-xs tw-text-text-muted"> · {siteName(byId.get(p.siteId))}</span>}
                             </span>
-                            <span className="tw-text-xs tw-text-text-muted">{p.items.map((i) => `${i.sample} (${i.kind === "email" ? t("email") : t("phone")}${i.place === "link" ? `, ${t("link")}` : ""})`).join(" · ")}</span>
+                            <span className="tw-text-xs tw-text-text-secondary">
+                                {p.items.map((i) => `${i.sample} (${i.kind === "email" ? t("email") : t("phone")}${i.place === "link" ? `, ${t("link")}` : ""})`).join(" · ")}
+                            </span>
+                            <span className="tw-text-xs tw-text-text-muted">{t("Last seen {date}", { date: when(p.lastSeenAt) })}</span>
                         </li>
                     ))}
-                    {pages.length > 12 && <li className="tw-text-xs tw-text-text-muted">{t("And {n} more pages.", { n: pages.length - 12 })}</li>}
+                    {pages.length > 20 && <li className="tw-text-xs tw-text-text-muted">{t("And {n} more pages.", { n: pages.length - 20 })}</li>}
                 </ul>
+                <p className="tw-m-0 tw-text-sm">
+                    {t("To fix them all at once, turn on automatic protection: on by default in the WordPress and Umbraco plugins, one line with IntaShield.php.")}{" "}
+                    <Link to={INSTALL_CONTACTS}>{t("How to set it up")}</Link>
+                </p>
+                {coverage}
             </div>
-        </Card>
+        );
+    } else if (!checks.pages) {
+        content = (
+            <div className="tw-grid tw-gap-2">
+                <p className="tw-m-0 tw-text-sm tw-inline-flex tw-items-center tw-gap-2 tw-flex-wrap">
+                    <Badge tone="neutral" icon="minus-circle">{t("Not checked yet")}</Badge>
+                    {t("No page has reported back in the last 30 days.")}
+                </p>
+                <p className="tw-m-0 tw-text-xs tw-text-text-muted">{tx("Pages without a form or protected contact need the site key on the script tag: {code}", { code: <code>{`data-sitekey="${site?.siteKey || "shk_…"}"`}</code> })}</p>
+                {coverage}
+            </div>
+        );
+    } else {
+        content = (
+            <div className="tw-grid tw-gap-2">
+                <p className="tw-m-0 tw-text-sm tw-inline-flex tw-items-center tw-gap-2 tw-flex-wrap">
+                    <Badge tone="success" icon="check-circle">{t("None found")}</Badge>
+                    {t("{n} pages checked in the last 30 days, last on {date}.", { n: formatNumber(checks.pages), date: when(checks.lastAt) })}
+                </p>
+                {coverage}
+            </div>
+        );
+    }
+    return (
+        <div id="open-addresses" style={{ scrollMarginTop: 96 }}>
+            <Card title={t("Addresses still in the open")} description={t("Email addresses and phone numbers the page check found in the HTML, where scrapers collect them.")}>
+                {content}
+            </Card>
+        </div>
     );
 }
 
-/** The code for one address: a site, the address, optional text, optional click. */
+/** The code for one address. With "All sites" the site must be chosen: the code only works on its domains. */
 function ProtectCard({ sites, siteId }) {
-    const [pick, setPick] = useState(siteId || sites[0]?.id || "");
-    useEffect(() => { if (siteId) setPick(siteId); else if (!sites.some((s) => s.id === pick)) setPick(sites[0]?.id || ""); }, [siteId, sites]);
+    const [pick, setPick] = useState(siteId);
+    useEffect(() => { setPick(siteId); }, [siteId]);
     const site = sites.find((s) => s.id === pick) || null;
     const [value, setValue] = useState("");
     const [text, setText] = useState("");
@@ -146,9 +169,11 @@ function ProtectCard({ sites, siteId }) {
     const [error, setError] = useState(null);
     const [made, setMade] = useState(null);
     useEffect(() => { setMade(null); }, [pick]);
+    const field = { minWidth: 0, width: "100%", boxSizing: "border-box" };
 
     async function make(e) {
         e.preventDefault();
+        if (!site) return;
         setBusy(true);
         setError(null);
         try {
@@ -165,26 +190,29 @@ function ProtectCard({ sites, siteId }) {
 
     return (
         <>
-            <Card title={t("Protect an address")} description={t("Makes the code for one address on {site}. It works only on that site's domains.", { site: siteName(site) })}>
+            <Card title={t("Protect one address")} description={site
+                ? t("Makes the code for one address on {site}. It works only on that site's domains.", { site: siteName(site) })
+                : t("Makes the code for one address. It works only on the domains of the site you choose.")}>
                 <form onSubmit={make} className="tw-grid tw-gap-3">
-                    {!siteId && sites.length > 1 && (
+                    {!siteId && (
                         <label className="tw-grid tw-gap-1 tw-text-sm">
                             <span>{t("Site")}</span>
-                            <SitePicker sites={sites} value={pick} onChange={setPick} />
+                            <select className="settings-subpage__select" style={field} value={pick} onChange={(e) => setPick(e.target.value)} required>
+                                <option value="" disabled>{t("Choose a site")}</option>
+                                {sites.map((s) => <option key={s.id} value={s.id}>{siteName(s)}</option>)}
+                            </select>
                         </label>
                     )}
-                    <div className="tw-grid tw-gap-3 sm:tw-grid-cols-2">
-                        <label className="tw-grid tw-gap-1 tw-text-sm">
-                            <span>{t("Email address or phone number")}</span>
-                            <input className="settings-subpage__select" value={value} onChange={(e) => { setValue(e.target.value); setMade(null); }}
-                                placeholder="info@example.com" required />
-                        </label>
-                        <label className="tw-grid tw-gap-1 tw-text-sm">
-                            <span>{t("Link text (optional)")}</span>
-                            <input className="settings-subpage__select" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("Email us")} />
-                        </label>
-                    </div>
-                    <span className="tw-text-xs tw-text-text-muted">{t("Empty: the link shows the address once revealed. With text: the text stays and the link opens the address.")}</span>
+                    <label className="tw-grid tw-gap-1 tw-text-sm">
+                        <span>{t("Email address or phone number")}</span>
+                        <input className="settings-subpage__select" style={field} value={value} onChange={(e) => { setValue(e.target.value); setMade(null); }}
+                            placeholder="info@example.com" required />
+                    </label>
+                    <label className="tw-grid tw-gap-1 tw-text-sm">
+                        <span>{t("Link text (optional)")}</span>
+                        <input className="settings-subpage__select" style={field} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("Email us")} />
+                        <span className="tw-text-xs tw-text-text-muted">{t("Empty: the link shows the address once revealed. With text: the text stays and the link opens the address.")}</span>
+                    </label>
                     <label className="tw-flex tw-gap-2 tw-items-start tw-text-sm">
                         <input type="checkbox" checked={onClick} onChange={(e) => setOnClick(e.target.checked)} className="tw-mt-1" />
                         <span className="tw-grid tw-gap-0.5">
@@ -192,7 +220,7 @@ function ProtectCard({ sites, siteId }) {
                             <span className="tw-text-xs tw-text-text-muted">{t("Stronger: nothing is revealed until a visitor clicks. Without it, addresses appear when they scroll into view, and only visitors that look like a script have to click.")}</span>
                         </span>
                     </label>
-                    <div><Button type="submit" variant="primary" loading={busy} disabled={!pick}>{t("Make the code")}</Button></div>
+                    <div><Button type="submit" variant="primary" loading={busy} disabled={!site}>{t("Make the code")}</Button></div>
                     {error && <p role="alert" className="settings-subpage__status settings-subpage__status--error tw-m-0">{error}</p>}
                 </form>
             </Card>
@@ -212,8 +240,8 @@ function ProtectCard({ sites, siteId }) {
 
 /**
  * Protected contacts: email addresses and phone numbers that visitors see and
- * scrapers don't. How often pages showed them, what was held back and why,
- * which addresses are still in the open; then the tools to protect more.
+ * scrapers don't. Monitoring first (figures, sites, per day, open addresses);
+ * the one-address tool below; whole-site setup lives on Install.
  */
 export default function ShieldContacts() {
     document.title = `${t("Emails & phones")} | ${SHIELD_NAME}`;
@@ -238,6 +266,7 @@ export default function ShieldContacts() {
     const days = data ? contactDays(data.daily, data.range?.from || fromIso, data.range?.to || toIso) : [];
     const views = totals ? totals.shown + heldBack(totals) : 0;
     const reasonTotal = (data?.reasons || []).reduce((n, r) => n + r.count, 0);
+    const openCount = exposed ? exposed.reduce((n, p) => n + p.items.length, 0) : 0;
     const toolbar = (
         <span className="shield-toolbar">
             <ScopeSelect />
@@ -250,34 +279,74 @@ export default function ShieldContacts() {
             <StickyPageTitle title={t("Emails & phones")} titleLogo={SHIELD_SYMBOL} {...titleProps} toolbar={toolbar} />
             <div className="dashboard-content tw-pb-8">
                 <p className="settings-subpage__intro">
-                    {t("Intastellar Shield keeps email addresses and phone numbers out of your page's HTML, where address scrapers collect them for spam lists. The page carries them encrypted; the Shield script shows them to visitors after the same quiet check that protects your forms. Scrapers that only read the HTML never see them, and browsers driven by scripts are refused.")}
+                    {t("Protected email addresses and phone numbers are sent encrypted, so scrapers that read the HTML don't get them. The Shield script shows them to visitors after a quiet check.")}
                 </p>
                 {sitesError ? <SitesLoadError error={sitesError} onRetry={reload} />
                     : !sitesLoading && !sites.length ? <EmptyState icon="inbox" title={t("No sites yet")} message={t("Add one under Sites & keys.")} />
                     : error ? <ErrorState title={t("Couldn't load protected addresses")} message={error} onRetry={() => setAttempt((n) => n + 1)} />
                     : <>
-                        <div className="tw-grid tw-gap-3 tw-grid-cols-2 lg:tw-grid-cols-4 tw-mb-4">
+                        <div className="tw-grid tw-gap-3 tw-grid-cols-2 lg:tw-grid-cols-4 tw-mb-2">
                             <KpiTile loading={loading} label={t("Shown to visitors")} value={formatNumber(totals?.shown)}
-                                hint={totals?.clicked ? t("{n} after a click", { n: formatNumber(totals.clicked) }) : t("Page views that showed protected addresses")} />
+                                hint={t("No warning signs; or one, and the visitor clicked and passed an extra check.")} />
                             <KpiTile loading={loading} label={t("Asked for a click")} value={formatNumber(totals?.click)}
-                                hint={t("Looked automated, so the visitor had to click first")} />
+                                hint={t("A warning sign: a data centre network, many pages in a short time, or traits of a headless browser.")} />
                             <KpiTile loading={loading} label={t("Refused")} value={formatNumber(totals?.refused)}
-                                hint={views ? t("{p} of page views", { p: formatPercent((totals.refused / views) * 100) }) : t("Scripts and scrapers turned away")} />
-                            <KpiTile loading={exposed == null} label={t("Still in the open")}
-                                value={formatNumber(exposed ? exposed.reduce((n, p) => n + p.items.length, 0) : 0)}
-                                hint={exposed?.length ? t("On {n} pages, last 30 days", { n: formatNumber(exposed.length) }) : t("Found on your pages, last 30 days")} />
+                                hint={t("A browser run by a script, a known bot, a block rule, or two or more warning signs even after a click.")} />
+                            <KpiTile loading={exposed == null} label={t("Still in the open")} value={formatNumber(openCount)}
+                                hint={openCount
+                                    ? <ToOpenAddresses>{t("See which pages, and how to fix them")}</ToOpenAddresses>
+                                    : t("Addresses the page check found in the HTML, last 30 days.")} />
                         </div>
+                        <p className="tw-m-0 tw-mb-4 tw-text-xs tw-text-text-muted">
+                            {t("Each figure is page views with protected addresses, not single addresses.")}
+                            {data?.testViews > 0 && <> {data.testViews === 1
+                                ? t("1 view from a local test site (localhost) is left out.")
+                                : t("{n} views from local test sites (localhost) are left out.", { n: formatNumber(data.testViews) })}</>}
+                        </p>
 
-                        <div className="tw-grid tw-gap-4 xl:tw-grid-cols-[2fr_1fr] tw-mb-4">
+                        <Card title={t("Sites")} padding="none" className="tw-mb-4">
+                            <Table
+                                caption={t("Protected addresses per site")}
+                                loading={loading}
+                                rows={data?.sites || []}
+                                getRowKey={(s) => s.id}
+                                columns={[
+                                    { key: "site", header: t("Site"), render: (s) => (
+                                        <span className="tw-grid">
+                                            <span className="tw-text-text-primary">{siteName(s)}</span>
+                                            <span className="tw-text-xs">{s.domains.join(", ")}</span>
+                                        </span>
+                                    ) },
+                                    { key: "status", header: t("Status"), render: (s) => {
+                                        const st = siteStatus(s);
+                                        return (
+                                            <span className="tw-inline-flex tw-items-center tw-gap-2 tw-whitespace-nowrap">
+                                                <Badge tone={st.tone} icon={st.icon}>{st.label}</Badge>
+                                                {st.setup && <Link to={INSTALL_CONTACTS} className="tw-text-xs">{t("Set up")}</Link>}
+                                            </span>
+                                        );
+                                    } },
+                                    { key: "shown", header: t("Shown"), align: "right", render: (s) => formatNumber(s.shown) },
+                                    { key: "refused", header: t("Held back"), align: "right", hideOnMobile: true, render: (s) => formatNumber(s.refused) },
+                                    { key: "open", header: t("Still in the open"), align: "right", render: (s) => (s.exposedAddresses
+                                        ? <ToOpenAddresses>{formatNumber(s.exposedAddresses)}</ToOpenAddresses> : formatNumber(0)) },
+                                    { key: "checked", header: t("Pages checked"), align: "right", hideOnMobile: true, render: (s) => formatNumber(s.pagesChecked) },
+                                    { key: "last", header: t("Last shown"), hideOnMobile: true, render: (s) => (s.lastAt ? when(s.lastAt)
+                                        : <Link to={INSTALL_CONTACTS}>{t("Never: set up")}</Link>) },
+                                ]}
+                            />
+                        </Card>
+
+                        <div className="tw-grid tw-gap-4 xl:tw-grid-cols-[2fr_1fr] tw-mb-4 tw-items-start">
                             <Card title={t("Page views per day")} description={t("Shown, or held back: asked for a click or refused.")}>
                                 {loading ? <div style={{ height: 250 }} />
                                     : !views ? <EmptyState compact icon="inbox" title={t("Nothing revealed in this period")}
                                         message={tx("They appear once a page with a {cls} element is visited.", { cls: <code>inta-shield-contact</code> })} />
                                     : <DailyChart days={days} series={CONTACT_SERIES} label="Protected addresses shown and held back per day" />}
                             </Card>
-                            <Card title={t("Why addresses were held back")} description={t("One page view can have several reasons.")}>
-                                {loading ? <div style={{ height: 120 }} /> : !data.reasons.length ? (
-                                    <EmptyState compact icon="check-circle" title={t("Nothing held back")} message={t("Every page view in this period was shown the addresses.")} />
+                            <Card title={t("Why addresses were held back")}>
+                                {loading ? <div style={{ height: 24 }} /> : !data.reasons.length ? (
+                                    <p className="tw-m-0 tw-text-sm tw-text-text-muted">{t("Nothing held back in this period.")}</p>
                                 ) : (
                                     <ul className="tw-m-0 tw-p-0 tw-list-none tw-grid tw-gap-3">
                                         {data.reasons.map((r) => (
@@ -292,59 +361,25 @@ export default function ShieldContacts() {
                                                 </span>
                                             </li>
                                         ))}
+                                        <li className="tw-text-xs tw-text-text-muted">{t("One page view can have several reasons.")}</li>
                                     </ul>
                                 )}
                             </Card>
                         </div>
 
-                        <div className="tw-mb-4"><ExposedCard pages={exposed} sites={sites} siteId={siteId} /></div>
+                        <div className="tw-mb-4"><OpenAddressesCard pages={exposed} checks={data?.checks} sites={sites} siteId={siteId} /></div>
 
-                        {sites.length > 1 && !siteId && (
-                            <Card title={t("Sites")} padding="none" className="tw-mb-4">
-                                <Table
-                                    caption={t("Protected addresses per site")}
-                                    loading={loading}
-                                    rows={data?.sites || []}
-                                    getRowKey={(s) => s.id}
-                                    columns={[
-                                        { key: "site", header: t("Site"), render: (s) => (
-                                            <span className="tw-grid">
-                                                <span className="tw-text-text-primary">{siteName(s)}</span>
-                                                <span className="tw-text-xs">{s.domains.join(", ")}</span>
-                                            </span>
-                                        ) },
-                                        { key: "shown", header: t("Shown"), align: "right", render: (s) => formatNumber(s.shown) },
-                                        { key: "refused", header: t("Held back"), align: "right", render: (s) => formatNumber(s.refused) },
-                                        { key: "open", header: t("Still in the open"), align: "right", render: (s) => (s.exposedAddresses
-                                            ? <Badge tone="warning" icon="alert-triangle">{formatNumber(s.exposedAddresses)}</Badge>
-                                            : formatNumber(0)) },
-                                        { key: "last", header: t("Last shown"), hideOnMobile: true, render: (s) => (s.lastAt ? formatDate(s.lastAt, { dateStyle: "medium", timeStyle: "short" }) : t("Never")) },
-                                    ]}
-                                />
-                            </Card>
-                        )}
-
-                        <h2 className="tw-text-base tw-font-semibold tw-text-text-primary tw-mt-6 tw-mb-3">{t("Protect more addresses")}</h2>
-                        <div className="tw-grid tw-gap-4 lg:tw-grid-cols-2">
+                        <h2 className="tw-text-base tw-font-semibold tw-text-text-primary tw-mt-6 tw-mb-1">{t("Protect addresses")}</h2>
+                        <p className="tw-m-0 tw-mb-3 tw-text-sm">
+                            {t("Every address on a site is protected automatically by the WordPress and Umbraco plugins, or one line with IntaShield.php.")}{" "}
+                            <Link to={INSTALL_CONTACTS}>{t("Set up automatic protection")}</Link>
+                        </p>
+                        <div className="tw-grid tw-gap-4 lg:tw-grid-cols-2 tw-items-start">
                             <ProtectCard sites={sites} siteId={siteId} />
-                            <Card title={t("Every address on a PHP site")} description={t("IntaShield.php protects every mailto: and tel: link and every email address in a page's text, and adds the script. Each address is encrypted once and cached on your server.")}>
-                                <Code>{PHP_PAGE_SNIPPET}</Code>
-                            </Card>
-                            <Card title={t("Automatic on WordPress and Umbraco")} description={t("The plugins protect every address on every page, with no code. Only the script is needed.")}>
-                                {fixesList()}
-                            </Card>
                         </div>
                     </>}
             </div>
         </div>
-    );
-}
-
-function fixesList() {
-    return (
-        <ul className="tw-m-0 tw-pl-4 tw-grid tw-gap-1 tw-text-sm">
-            {AUTOMATIC_FIXES.slice(0, 2).map(([name, text]) => <li key={name}><strong>{name}</strong>: {t(text)}</li>)}
-        </ul>
     );
 }
 

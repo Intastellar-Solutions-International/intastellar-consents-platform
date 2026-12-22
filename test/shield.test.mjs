@@ -545,3 +545,11 @@ test("shield exposed: the widget reports masked findings only", () => {
     assert.ok(WIDGET_SCRIPT.includes("function maskEmail"));
     assert.ok(!/localStorage|sessionStorage|document[.]cookie/.test(WIDGET_SCRIPT), "no browser storage");
 });
+
+test("shield contacts: local and test hostnames are told apart from real ones", () => {
+    const sql = shield.testHostSql("e.hostname");
+    assert.ok(sql.startsWith("COALESCE(e.hostname, '') ~* '"));
+    const re = new RegExp(sql.match(/~\* '(.*)'$/)[1], "i");
+    for (const h of ["localhost", "127.0.0.1", "10.0.0.5", "shop.test", "site.local", "app.localhost"]) assert.ok(re.test(h), h);
+    for (const h of ["cykelfaergen.info", "www.example.com", "localhost-shop.dk", "test.dk", "local.dk", ""]) assert.ok(!re.test(h), h || "(empty)");
+});

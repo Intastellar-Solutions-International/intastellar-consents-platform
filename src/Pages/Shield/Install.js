@@ -1,10 +1,13 @@
-const { useState } = React;
+const { useState, useEffect } = React;
+const Link = window.ReactRouterDOM.Link;
+const useLocation = window.ReactRouterDOM.useLocation;
 import API from "../../API/api.js";
 import StickyPageTitle from "../../Components/Header/Sticky/index.js";
 import { Button, Card, Tabs, TabPanel } from "../../Components/ui/index.js";
 import { SHIELD_NAME } from "../../Functions/productNames.js";
 import { t, tx } from "../../i18n/index.js";
 import { CopyButton, ScopeSelect, siteName, useShieldSites, SHIELD_SYMBOL } from "./_shared.js";
+import { SHIELD_PATHS } from "../../Functions/domainPathSegments.js";
 
 // The public script, on its own CDN host (middleware.js rewrites /shield there to
 // api/shield-widget). The widget calls the API on the same origin it loads from.
@@ -19,6 +22,71 @@ const formSnippet = (siteKey) => `<script src="${WIDGET_URL}" async defer></scri
   <div class="inta-shield" data-sitekey="${siteKey}"></div>
   <button type="submit">Send</button>
 </form>`;
+
+// Emails & phones: every address on the site, automatically.
+const CONTACTS_PHP = `require __DIR__ . '/IntaShield.php';
+
+// At the top of every page (or in a shared header include):
+ob_start(function ($html) {
+    return IntaShield::protectPage($html, getenv('INTA_SHIELD_SECRET'), array(
+        'badge' => 'footer', // "Protected by Intastellar Shield" in the footer
+    ));
+});
+
+// Or one address at a time:
+echo IntaShield::contact(getenv('INTA_SHIELD_SECRET'), 'info@example.com');`;
+
+const CONTACTS_UMBRACO = `"IntaShield": {
+  "ProtectContacts": true,   // the default
+  "ContactBadge": true       // "Protected by Intastellar Shield" in the footer
+}`;
+
+const pageCheckSnippet = (siteKey) => `<script src="${WIDGET_URL}" data-sitekey="${siteKey}" async defer></script>`;
+
+/**
+ * Protect every email address and phone number on a site, and let pages
+ * report the ones still in the open. Linked from Emails & phones (#contacts).
+ */
+function ContactsSetup({ siteKey }) {
+    const [platform, setPlatform] = useState("wordpress");
+    return (
+        <Card title={t("Emails & phones")} className="tw-mb-5"
+            description={t("Hide every email address and phone number on the site from address scrapers. Visitors see them after the same quiet check that protects your forms.")}
+            actions={<Link to={SHIELD_PATHS.contacts} className="tw-text-sm">{t("Open Emails & phones")}</Link>}>
+            <div className="tw-grid tw-gap-4 lg:tw-grid-cols-2">
+                <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
+                    <span className="tw-font-semibold tw-text-text-primary">{t("1. Protect every address automatically")}</span>
+                    <Tabs idPrefix="shield-contacts" label={t("Platform")} value={platform} onChange={setPlatform}
+                        tabs={[{ id: "wordpress", label: "WordPress" }, { id: "umbraco", label: "Umbraco" }, { id: "php", label: "PHP" }]} />
+                    <TabPanel idPrefix="shield-contacts" id="wordpress" active={platform === "wordpress"}>
+                        <p className="tw-m-0">{t("Intastellar Shield plugin → Settings → Protect email addresses and phone numbers. It's on by default; the footer badge is an option next to it, or use the [intastellar_shield_badge] shortcode.")}</p>
+                    </TabPanel>
+                    <TabPanel idPrefix="shield-contacts" id="umbraco" active={platform === "umbraco"}>
+                        <div className="tw-grid tw-gap-2">
+                            <Code>{CONTACTS_UMBRACO}</Code>
+                            <p className="tw-m-0 tw-text-xs">{t("In appsettings.json, with the Intastellar.Shield.Umbraco package.")}</p>
+                        </div>
+                    </TabPanel>
+                    <TabPanel idPrefix="shield-contacts" id="php" active={platform === "php"}>
+                        <div className="tw-grid tw-gap-2">
+                            <Code>{CONTACTS_PHP}</Code>
+                            <span><Button size="sm" icon="download" href={API.shieldPhp}>{t("Download IntaShield.php")}</Button></span>
+                            <p className="tw-m-0 tw-text-xs">{t("Protects every mailto: and tel: link and every email address in the page's text, and adds the script. Each address is encrypted once and cached on your server.")}</p>
+                        </div>
+                    </TabPanel>
+                    <p className="tw-m-0 tw-text-xs tw-text-text-muted">{t("Phone numbers are protected, and looked for, only in tel: links. A number written as plain text stays visible and isn't reported.")}</p>
+                </div>
+                <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
+                    <span className="tw-font-semibold tw-text-text-primary">{t("2. Let every page check itself")}</span>
+                    <p className="tw-m-0">{t("Pages with the Shield script report addresses still in the open, on about 1 in 5 views. Pages without a form or protected address need the site key on the script tag:")}</p>
+                    <Code>{pageCheckSnippet(siteKey)}</Code>
+                    <div><CopyButton value={pageCheckSnippet(siteKey)} label={t("Copy code")} /></div>
+                    <p className="tw-m-0 tw-text-xs tw-text-text-muted">{t("For a single address without a plugin, make its code under Emails & phones.")}</p>
+                </div>
+            </div>
+        </Card>
+    );
+}
 
 const PHP_SNIPPET = `require __DIR__ . '/IntaShield.php';
 
@@ -198,6 +266,13 @@ export default function ShieldInstall() {
     const { sites } = useShieldSites();
     const [siteId, setSiteId] = useState("");
     const site = sites.find((s) => s.id === siteId) || sites[0];
+    // Links like /shield/install#contacts: scroll there once the page has drawn.
+    const { hash } = useLocation();
+    useEffect(() => {
+        if (!hash) return;
+        const id = setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" }), 50);
+        return () => clearTimeout(id);
+    }, [hash, sites.length]);
 
     const picker = (
         <span className="tw-inline-flex tw-gap-2">
@@ -221,6 +296,10 @@ export default function ShieldInstall() {
                 <Card title={site ? t("Keys for {site}", { site: siteName(site) }) : t("Add a site first")} className="tw-mb-5">
                     <InstallSteps siteKey={site?.siteKey || "shk_YOUR_SITE_KEY"} />
                 </Card>
+
+                <div id="contacts" style={{ scrollMarginTop: 96 }}>
+                    <ContactsSetup siteKey={site?.siteKey || "shk_YOUR_SITE_KEY"} />
+                </div>
 
                 <div className="tw-grid tw-gap-4 lg:tw-grid-cols-2">
                     <Card title={t("Forms sent with JavaScript")} description={t("For forms submitted with fetch or XHR: the widget doesn't hook the submit, you ask for a token yourself. Each token works once.")}>
