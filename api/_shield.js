@@ -400,8 +400,15 @@ export function hostAllowed(hostname, domains) {
 //   <a class="inta-shield-contact" data-sitekey="shk_…" data-contact="v1.…" href="#">Show email</a>
 export const MAX_CONTACT_LENGTH = 254;
 export const MAX_CONTACTS_PER_REVEAL = 50;
-export const REVEAL_RATE_LIMIT = 20;
-export const EXPOSED_DAYS = 30;             // pages not reported again for this long drop off     // reveal requests per IP per site per RATE_WINDOW_MIN
+export const REVEAL_RATE_LIMIT = 20;        // reveal requests per IP per site per RATE_WINDOW_MIN
+export const EXPOSED_DAYS = 30;             // pages not reported again for this long drop off
+
+/**
+ * SQL that is true for a local or test hostname (localhost, an IP address,
+ * *.test, *.local): views from a developer's machine, left out of the
+ * Emails & phones figures and counted separately.
+ */
+export const testHostSql = (col) => `COALESCE(${col}, '') ~* '^(localhost|[0-9.]+)$|[.](test|local|localhost)$'`;
 const EMAIL_ADDRESS = /^[^\s@<>"'(),;:\\[\]]{1,64}@([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 
 /**
@@ -678,6 +685,17 @@ export async function ensureShieldTables(db) {
             place        TEXT NOT NULL,
             last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             PRIMARY KEY (site_id, hostname, path, kind, sample, place)
+        )
+    `);
+    // Every page the widget checked for open addresses, clean or not, so the
+    // dashboard can tell "checked, nothing found" from "never checked".
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS shield_exposed_checks (
+            site_id         BIGINT NOT NULL,
+            hostname        TEXT NOT NULL,
+            path            TEXT NOT NULL,
+            last_checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (site_id, hostname, path)
         )
     `);
     ready = true;

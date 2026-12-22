@@ -80,6 +80,7 @@ export default async function handler(req, res) {
         ["shield_events", `created_at < NOW() - make_interval(days => ${SHIELD_NOT_SPAM_RETENTION_DAYS})`],
         // Pages nobody has reported on for a while (removed or renamed).
         ["shield_exposed", `last_seen_at < NOW() - make_interval(days => ${EXPOSED_DAYS})`],
+        ["shield_exposed_checks", `last_checked_at < NOW() - make_interval(days => ${EXPOSED_DAYS})`],
     ]) {
         const { rowCount } = await db.query(`DELETE FROM ${table} WHERE ${where}`).catch(err => {
             console.error(`[cron-cleanup-events] ${table}:`, err.message);

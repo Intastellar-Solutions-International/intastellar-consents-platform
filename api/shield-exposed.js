@@ -54,6 +54,10 @@ async function handler(req, res) {
     try {
         await client.query("BEGIN");
         await client.query(`DELETE FROM shield_exposed WHERE site_id = $1 AND hostname = $2 AND path = $3`, [site.id, hostname, path]);
+        await client.query(
+            `INSERT INTO shield_exposed_checks (site_id, hostname, path) VALUES ($1, $2, $3)
+             ON CONFLICT (site_id, hostname, path) DO UPDATE SET last_checked_at = NOW()`,
+            [site.id, hostname, path]);
         if (items.length) {
             await client.query(
                 `INSERT INTO shield_exposed (site_id, hostname, path, kind, sample, place)

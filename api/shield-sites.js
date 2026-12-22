@@ -4,7 +4,7 @@ import { requireMember, requireAccount } from "./_member-auth.js";
 import {
     ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors, BASE_PENALTY, SOFT_PENALTY,
     HARD_REASONS, PASS_SCORE, cleanPassScore, cleanAction, cleanRuleValue, RULE_LISTS, RULE_TYPES, BLOCK_ONLY_TYPES, MAX_RULES_PER_SITE,
-    cleanContact, sealContact, EXPOSED_DAYS,
+    cleanContact, sealContact, EXPOSED_DAYS, testHostSql,
 } from "./_shield.js";
 import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shield-learn.js";
 
@@ -30,7 +30,8 @@ import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shiel
  * GET ?view=contacts[&site=<id>][&from=&to=]
  *      → { totals: { shown, clicked, click, refused, lastAt }, daily: [{ date, shown, refused }],
  *          reasons: [{ reason, count, refused }], exposed: { addresses, pages },
- *          sites: [{ id, label, domains, shown, refused, lastAt, exposedAddresses, exposedPages }] }
+ *          checks: { pages, lastAt }, testViews,
+ *          sites: [{ id, label, domains, shown, refused, lastAt, exposedAddresses, exposedPages, pagesChecked, lastCheckedAt }] }
  *      protected contacts: page views that showed, asked a click for, or refused them
  * GET ?view=exposed[&site=<id>] → { pages: [{ siteId, hostname, path, lastSeenAt, items: [{ kind, sample, place }] }] }
  *      addresses the widget still saw shown in the open (masked), newest first
@@ -223,28 +224,33 @@ export function dayRange(query, now = new Date()) {
 }
 
 /**
- * Protected contacts (Emails & phones page, and the Overview card): page views
- * that asked to show protected addresses ("reveal" events) in the range, and
- * the addresses the widget still saw in the open (shield_exposed, last
- * EXPOSED_DAYS, whatever the range: it's the pages' state now).
- *   shown: addresses shown (clicked: of those, after a click)
- *   click: asked to click first   refused: never shown
+ * Protected contacts (Emails & phones page, and the Overview card).
+ *   reveal events in the range: page views that asked to show protected
+ *     addresses. shown (clicked: of those, after a click) · click: asked to
+ *     click first · refused: never shown.
+ *   checks / exposed, last EXPOSED_DAYS whatever the range (the pages' state
+ *     now): pages the widget checked for open addresses, and what it found.
+ * Local and test hostnames (localhost, IPs, *.test, *.local) are left out of
+ * everything and counted in testViews.
  */
 export async function contactsView(db, scope, range, siteId) {
     const params = [scope.value, range.from, range.to];
     let siteFilter = "";
     if (siteId) { params.push(siteId); siteFilter = `AND s.id = $4`; }
     const from = `FROM shield_events e JOIN shield_sites s ON s.id = e.site_id`;
-    const where = `WHERE ${scope.cond(1)} AND e.kind = 'reveal' AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date ${siteFilter}`;
-    const exposedParams = siteId ? [scope.value, EXPOSED_DAYS, siteId] : [scope.value, EXPOSED_DAYS];
-    const exposedWhere = `WHERE ${scope.cond(1)} AND s.revoked_at IS NULL AND x.last_seen_at > NOW() - make_interval(days => $2) ${siteId ? "AND s.id = $3" : ""}`;
-    const [totals, daily, reasons, perSite, exposed] = await Promise.all([
+    const inRange = `${scope.cond(1)} AND e.kind = 'reveal' AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date ${siteFilter}`;
+    const where = `WHERE ${inRange} AND NOT ${testHostSql("e.hostname")}`;
+    const recentParams = siteId ? [scope.value, EXPOSED_DAYS, siteId] : [scope.value, EXPOSED_DAYS];
+    const recent = (alias, col) => `WHERE ${scope.cond(1)} AND s.revoked_at IS NULL AND ${alias}.${col} > NOW() - make_interval(days => $2)
+        AND NOT ${testHostSql(`${alias}.hostname`)} ${siteId ? "AND s.id = $3" : ""}`;
+    const [totals, tests, daily, reasons, perSite, exposed, checks] = await Promise.all([
         db.query(`SELECT COUNT(*) FILTER (WHERE e.verdict = 'pass')::int AS shown,
                          COUNT(*) FILTER (WHERE e.verdict = 'pass' AND 'reveal:click' = ANY(e.features))::int AS clicked,
                          COUNT(*) FILTER (WHERE e.verdict = 'review')::int AS click,
                          COUNT(*) FILTER (WHERE e.verdict = 'block')::int AS refused,
                          MAX(e.created_at) AS last_at
                     ${from} ${where}`, params),
+        db.query(`SELECT COUNT(*)::int AS n ${from} WHERE ${inRange} AND ${testHostSql("e.hostname")}`, params),
         db.query(`SELECT to_char(e.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date,
                          COUNT(*) FILTER (WHERE e.verdict = 'pass')::int AS shown,
                          COUNT(*) FILTER (WHERE e.verdict <> 'pass')::int AS refused
@@ -259,28 +265,41 @@ export async function contactsView(db, scope, range, siteId) {
                     FROM shield_sites s
                     LEFT JOIN shield_events e ON e.site_id = s.id AND e.kind = 'reveal'
                          AND (e.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date
+                         AND NOT ${testHostSql("e.hostname")}
                    WHERE ${scope.cond(1)} AND s.revoked_at IS NULL ${siteFilter}
                    GROUP BY s.id ORDER BY s.id`, params),
         db.query(`SELECT x.site_id, COUNT(*)::int AS addresses, COUNT(DISTINCT x.hostname || x.path)::int AS pages
                     FROM shield_exposed x JOIN shield_sites s ON s.id = x.site_id
-                    ${exposedWhere} GROUP BY 1`, exposedParams),
+                    ${recent("x", "last_seen_at")} GROUP BY 1`, recentParams),
+        db.query(`SELECT c.site_id, COUNT(*)::int AS pages, MAX(c.last_checked_at) AS last_at
+                    FROM shield_exposed_checks c JOIN shield_sites s ON s.id = c.site_id
+                    ${recent("c", "last_checked_at")} GROUP BY 1`, recentParams),
     ]);
     const exposedBySite = new Map(exposed.rows.map((r) => [String(r.site_id), r]));
+    const checksBySite = new Map(checks.rows.map((r) => [String(r.site_id), r]));
+    const lastCheck = checks.rows.reduce((m, r) => (!m || r.last_at > m ? r.last_at : m), null);
     const t = totals.rows[0];
     return {
         range,
         totals: { shown: t.shown, clicked: t.clicked, click: t.click, refused: t.refused, lastAt: t.last_at },
+        testViews: tests.rows[0].n,
         daily: daily.rows,
         reasons: reasons.rows,
         exposed: {
             addresses: exposed.rows.reduce((n, r) => n + r.addresses, 0),
             pages: exposed.rows.reduce((n, r) => n + r.pages, 0),
         },
-        sites: perSite.rows.map((r) => ({
-            id: String(r.id), label: r.label, domains: r.domains, shown: r.shown, refused: r.refused, lastAt: r.last_at,
-            exposedAddresses: exposedBySite.get(String(r.id))?.addresses || 0,
-            exposedPages: exposedBySite.get(String(r.id))?.pages || 0,
-        })),
+        checks: { pages: checks.rows.reduce((n, r) => n + r.pages, 0), lastAt: lastCheck },
+        sites: perSite.rows.map((r) => {
+            const id = String(r.id);
+            return {
+                id, label: r.label, domains: r.domains, shown: r.shown, refused: r.refused, lastAt: r.last_at,
+                exposedAddresses: exposedBySite.get(id)?.addresses || 0,
+                exposedPages: exposedBySite.get(id)?.pages || 0,
+                pagesChecked: checksBySite.get(id)?.pages || 0,
+                lastCheckedAt: checksBySite.get(id)?.last_at || null,
+            };
+        }),
     };
 }
 
@@ -606,7 +625,8 @@ async function handler(req, res) {
             if (q.site && !validId(q.site)) return res.status(400).json({ error: "Invalid site" });
             const { rows } = await db.query(
                 `SELECT x.site_id, x.hostname, x.path, x.kind, x.sample, x.place, x.last_seen_at FROM shield_exposed x JOIN shield_sites s ON s.id = x.site_id
-                  WHERE ${scope.cond(1)} AND s.revoked_at IS NULL AND x.last_seen_at > NOW() - make_interval(days => $2) ${q.site ? "AND x.site_id = $3" : ""}
+                  WHERE ${scope.cond(1)} AND s.revoked_at IS NULL AND x.last_seen_at > NOW() - make_interval(days => $2)
+                    AND NOT ${testHostSql("x.hostname")} ${q.site ? "AND x.site_id = $3" : ""}
                   ORDER BY x.last_seen_at DESC LIMIT 500`,
                 q.site ? [scope.value, EXPOSED_DAYS, q.site] : [scope.value, EXPOSED_DAYS]);
             const pages = new Map();
