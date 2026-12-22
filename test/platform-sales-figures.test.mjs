@@ -288,3 +288,42 @@ test("platform admin: a member of organisation 1 gets in", async () => {
     const out = await requirePlatformAdmin(asOrg("1", "admin@x.dk"), { fetchImpl: memberOf(1, "admin@x.dk"), secret: "" });
     assert.strictEqual(out.organisationId, 1);
 });
+
+test("sales figures: Intastellar Shield counts real sites' checks and reveals, never own or test hosts", async () => {
+    const { summarizeShield, SHIELD_KEYS } = await import("../api/_platform-stats.js");
+    const rows = [
+        { site_id: 1, hostname: "www.shop.dk", kind: "verify", success: true, n: 700 },
+        { site_id: 1, hostname: "www.shop.dk", kind: "verify", success: false, n: 300 },
+        { site_id: 2, hostname: "localhost", kind: "verify", success: false, n: 5000 },
+        { site_id: 3, hostname: "www.intastellar.eu", kind: "verify", success: true, n: 99 },
+        { site_id: 4, hostname: "cafe.se", kind: "solve", success: true, n: 12 },
+        { site_id: 4, hostname: "cafe.se", kind: "reveal", success: true, n: 40 },
+        { site_id: 4, hostname: "cafe.se", kind: "reveal", success: false, n: 6 },
+    ];
+    const out = summarizeShield(rows, 9);
+    assert.deepStrictEqual(out, {
+        shield_sites: 9, shield_sites_active: 2, shield_checks_30d: 1000, shield_blocked_30d: 300,
+        // 1,000 checks but only 2 sites: the share could describe one customer.
+        shield_blocked_pct: null,
+        shield_contacts_shown_30d: 40, shield_scrapers_refused_30d: 6,
+    });
+    const many = Array.from({ length: 5 }, (_, i) => ({ site_id: i, hostname: `s${i}.com`, kind: "verify", success: i > 0, n: 200 }));
+    assert.strictEqual(summarizeShield(many, 5).shield_blocked_pct, 20);
+    assert.deepStrictEqual(Object.keys(out).sort(), [...SHIELD_KEYS].sort());
+});
+
+test("sales figures: Shield figures stay off the website until switched on", async () => {
+    const { SHIELD_KEYS } = await import("../api/_platform-stats.js");
+    const figures = Object.fromEntries(SHIELD_KEYS.map((k) => [k, 1]));
+    assert.deepStrictEqual(publicFigures(figures, ["decline_all_pct", ...SHIELD_KEYS]), {});
+    assert.strictEqual(Object.keys(publicFigures(figures, [])).length, SHIELD_KEYS.length);
+});
+
+test("sales figures: Shield figures are off even when settings were saved before they existed", async () => {
+    const { hiddenFrom, SHIELD_KEYS } = await import("../api/_platform-stats.js");
+    const old = hiddenFrom({ hidden_keys: ["decline_all_pct"] });
+    for (const key of SHIELD_KEYS) assert.ok(old.includes(key), key);
+    const on = hiddenFrom({ hidden_keys: [], shown_keys: ["shield_checks_30d"] });
+    assert.ok(!on.includes("shield_checks_30d"));
+    assert.ok(on.includes("shield_blocked_30d"));
+});

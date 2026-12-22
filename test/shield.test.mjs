@@ -399,3 +399,102 @@ test("shield rules: networks (ASN) are blocked by number, block-only", async () 
     assert.ok(HARD_REASONS.has("block-network"));
     assert.ok(BLOCK_ONLY_TYPES.has("network") && BLOCK_ONLY_TYPES.has("phrase"));
 });
+
+test("shield contacts: cleanContact spots emails and phones, rejects junk", () => {
+    assert.deepStrictEqual(shield.cleanContact(" Info@Example.com "), { type: "email", value: "Info@Example.com" });
+    assert.deepStrictEqual(shield.cleanContact("mailto:a@b.dk"), { type: "email", value: "a@b.dk" });
+    assert.deepStrictEqual(shield.cleanContact("+45  12 34 56 78"), { type: "phone", value: "+45 12 34 56 78" });
+    assert.deepStrictEqual(shield.cleanContact("tel:(555) 123-4567"), { type: "phone", value: "(555) 123-4567" });
+    assert.ok(shield.cleanContact("not an address").error);
+    assert.ok(shield.cleanContact("a@b").error);
+    assert.ok(shield.cleanContact("123").error);
+    assert.ok(shield.cleanContact("<script>@x.com").error);
+    assert.ok(shield.cleanContact("a@b.com", "fax").error);
+    assert.strictEqual(shield.contactHref({ type: "phone", value: "+45 12 34 56 78" }), "tel:+4512345678");
+    assert.strictEqual(shield.contactHref({ type: "email", value: "a@b.dk" }), "mailto:a@b.dk");
+});
+
+test("shield contacts: sealed values open for their own site only, and hide the address", () => {
+    const c = shield.cleanContact("sales@example.com");
+    const sealed = shield.sealContact("7", c);
+    assert.ok(sealed.startsWith("v1."));
+    assert.ok(!sealed.includes("example") && !Buffer.from(sealed.slice(3), "base64url").toString("latin1").includes("example"));
+    assert.notStrictEqual(shield.sealContact("7", c), sealed, "random IV: no two seals alike");
+    assert.deepStrictEqual(shield.openContact("7", sealed), { type: "email", value: "sales@example.com", href: "mailto:sales@example.com" });
+    assert.strictEqual(shield.openContact("8", sealed), null);
+    const flipped = "v1." + Buffer.from(Buffer.from(sealed.slice(3), "base64url").map((b, i) => (i === 40 ? b ^ 1 : b))).toString("base64url");
+    assert.strictEqual(shield.openContact("7", flipped), null);
+    assert.strictEqual(shield.openContact("7", "v1.short"), null);
+    assert.strictEqual(shield.openContact("7", "garbage"), null);
+    const phone = shield.openContact("test:pass", shield.sealContact("test:pass", shield.cleanContact("+45 12 34 56 78")));
+    assert.deepStrictEqual(phone, { type: "phone", value: "+45 12 34 56 78", href: "tel:+4512345678" });
+});
+
+test("shield contacts: reveal decision — shown, click, extra work, blocked", () => {
+    const d = (signals, server = {}) => shield.revealDecision(signals, { ua: "Mozilla/5.0", ...server }).outcome;
+    assert.strictEqual(d({}), "shown");
+    assert.strictEqual(d({ webdriver: true }), "blocked");
+    assert.strictEqual(d({ webdriver: true, clicked: true }), "blocked");
+    assert.strictEqual(d({}, { ua: "python-requests/2.31" }), "blocked");
+    assert.strictEqual(d({}, { ua: "" }), "blocked");
+    // One suspicious sign: a click is needed, which then costs the harder puzzle.
+    assert.strictEqual(d({}, { isHosting: true }), "click");
+    assert.strictEqual(d({ clicked: true }, { isHosting: true, work: shield.BASE_MAX }), "work");
+    assert.strictEqual(d({ clicked: true }, { isHosting: true, work: shield.EXTRA_MAX }), "shown");
+    assert.strictEqual(d({ hl: ["software-gl"] }), "click");
+    assert.strictEqual(d({ hl: ["made-up-flag"] }), "shown");
+    assert.strictEqual(d({}, { recentReveals: shield.REVEAL_RATE_LIMIT }), "click");
+    // Two signs: not even a click helps.
+    assert.strictEqual(d({ clicked: true, hl: ["zero-window"] }, { isHosting: true, work: shield.EXTRA_MAX }), "blocked");
+    // The owner's lists: block wins, allow skips the soft checks.
+    assert.strictEqual(d({}, { ruleReasons: ["block-ip"] }), "blocked");
+    assert.strictEqual(d({}, { ruleReasons: ["allow-ip"], isHosting: true }), "shown");
+    assert.strictEqual(d({}, { ruleReasons: ["allow-ip", "block-network"] }), "blocked");
+});
+
+test("shield contacts: the widget reveals .inta-shield-contact elements", () => {
+    assert.ok(WIDGET_SCRIPT.includes(".inta-shield-contact[data-contact]"));
+    assert.ok(WIDGET_SCRIPT.includes("/api/shield-reveal"));
+    assert.doesNotThrow(() => new Function(WIDGET_SCRIPT));
+});
+
+test("shield: forms without data-action are named from the page", async () => {
+    const vm = await import("node:vm");
+    const start = WIDGET_SCRIPT.indexOf("// ── Form names");
+    const end = WIDGET_SCRIPT.indexOf("function makeParts");
+    assert.ok(start > 0 && end > start);
+    const attrs = (o) => ({ getAttribute: (k) => (k in o ? o[k] : null) });
+    const form = (o = {}, heading = null) => ({ ...attrs(o), querySelector: () => (heading ? { textContent: heading } : null), parentElement: null, previousElementSibling: null });
+    const widget = (own, f) => ({ ...attrs(own), closest: () => f });
+    const run = (el, path = "/kontakt/") => {
+        const ctx = vm.createContext({ location: { pathname: path, href: `https://example.com${path}` }, document: { body: {}, getElementById: () => null }, URL });
+        return vm.runInContext(WIDGET_SCRIPT.slice(start, end) + "; formAction", ctx)(el);
+    };
+    assert.strictEqual(run(widget({ "data-action": "signup" }, form({ id: "x" }))), "signup");
+    assert.strictEqual(run(widget({}, form({ name: "newsletter" }))), "newsletter");
+    // Generated ids are skipped for the heading, then the target page, then this page.
+    assert.strictEqual(run(widget({}, form({ id: "umbraco_form_3fa85f6457174562b3fc2c963f66afa6" }, "Kontakt os – Ærø"))), "kontakt-os-aero");
+    assert.strictEqual(run(widget({}, form({ id: "form_1234", action: "/send/contact.php" }))), "contact");
+    assert.strictEqual(run(widget({}, form({ action: "/" })), "/da/booking.html"), "booking");
+    assert.strictEqual(run(widget({}, null), "/"), "home");
+    assert.strictEqual(run(widget({}, form({ "aria-label": "A very long form label that goes on and on and on" }))).length <= 32, true);
+});
+
+test("shield exposed: only masked samples and clean paths are kept", async () => {
+    const { cleanPath } = await import("../api/shield-exposed.js");
+    assert.deepStrictEqual(shield.cleanExposedItem({ k: "email", s: "in…@Example.com", w: "text" }), { kind: "email", place: "text", sample: "in…@example.com" });
+    assert.deepStrictEqual(shield.cleanExposedItem({ k: "phone", s: "…78", w: "link" }), { kind: "phone", place: "link", sample: "…78" });
+    assert.strictEqual(shield.cleanExposedItem({ k: "email", s: "info@example.com", w: "text" }), null, "a whole address is refused");
+    assert.strictEqual(shield.cleanExposedItem({ k: "phone", s: "+4512345678", w: "link" }), null);
+    assert.strictEqual(shield.cleanExposedItem({ k: "fax", s: "…78", w: "link" }), null);
+    assert.strictEqual(shield.cleanExposedItem({ k: "email", s: "in…@example.com", w: "attr" }), null);
+    assert.strictEqual(cleanPath("/kontakt/?email=a@b.dk#x"), "/kontakt/");
+    assert.strictEqual(cleanPath("https://evil.com/"), null);
+    assert.strictEqual(cleanPath('/a"<b'), null);
+});
+
+test("shield exposed: the widget reports masked findings only", () => {
+    assert.ok(WIDGET_SCRIPT.includes("/api/shield-exposed"));
+    assert.ok(WIDGET_SCRIPT.includes("function maskEmail"));
+    assert.ok(!/localStorage|sessionStorage|document[.]cookie/.test(WIDGET_SCRIPT), "no browser storage");
+});

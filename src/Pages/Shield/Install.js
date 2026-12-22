@@ -226,7 +226,7 @@ export default function ShieldInstall() {
                     <Card title={t("Forms sent with JavaScript")} description={t("For forms submitted with fetch or XHR: the widget doesn't hook the submit, you ask for a token yourself. Each token works once.")}>
                         <Code>{JS_SNIPPET}</Code>
                     </Card>
-                    <Card title={t("Name your forms")} description={t("Give each form an action name to filter by it in Activity and give it its own pass mark under Scores.")}>
+                    <Card title={t("Name your forms")} description={t("Forms are named automatically from their name, id or heading, or the page they post to. Set your own action name to keep it stable, filter by it in Activity and give the form its own pass mark under Scores.")}>
                         <div className="tw-grid tw-gap-2">
                             <Code>{ACTION_SNIPPET}</Code>
                             <p className="tw-m-0 tw-text-xs">{tx("Letters, digits, - and _, up to 32 characters. The check returns it as {action} and the mark it used as {threshold}; compare the action with the form you expected if you reuse one site key.", { action: <code>action</code>, threshold: <code>threshold</code> })}</p>

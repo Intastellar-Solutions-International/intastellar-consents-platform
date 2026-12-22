@@ -49,6 +49,7 @@ import ShieldScores from "./Pages/Shield/Scores";
 import ShieldRules from "./Pages/Shield/Rules";
 import ShieldAlerts from "./Pages/Shield/Alerts";
 import ShieldPrivacy from "./Pages/Shield/Privacy";
+import ShieldContacts from "./Pages/Shield/Contacts";
 import CreateUser from "./Pages/Settings/CreateUser";
 import AuthLogin from "./Login/AuthLogin";
 import { productFromPath, productHome } from "./Login/completeSignIn.js";
@@ -974,6 +975,9 @@ export default function App() {
                                         </Route>
                                         <Route path="/shield/alerts" exact>
                                             <ErrorBoundary><ShieldAlerts /></ErrorBoundary>
+                                        </Route>
+                                        <Route path="/shield/contacts" exact>
+                                            <ErrorBoundary><ShieldContacts /></ErrorBoundary>
                                         </Route>
                                         <Route path="/shield/privacy" exact>
                                             <ErrorBoundary><ShieldPrivacy /></ErrorBoundary>

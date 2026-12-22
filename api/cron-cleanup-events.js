@@ -13,7 +13,7 @@ import { isCronCall } from "./_cron-auth.js";
  * backlog can't hit maxDuration; whatever's left is picked up the next day.
  */
 import { getPool } from "./_db.js";
-import { SHIELD_RETENTION_DAYS, SHIELD_NOT_SPAM_RETENTION_DAYS } from "./_shield.js";
+import { SHIELD_RETENTION_DAYS, SHIELD_NOT_SPAM_RETENTION_DAYS, EXPOSED_DAYS } from "./_shield.js";
 
 export const DEFAULT_EVENT_RETENTION_DAYS = 425;
 
@@ -78,6 +78,8 @@ export default async function handler(req, res) {
         ["shield_used", "expires_at < NOW()"],
         ["shield_events", `created_at < NOW() - make_interval(days => ${SHIELD_RETENTION_DAYS}) AND not_spam_at IS NULL AND spam_at IS NULL`],
         ["shield_events", `created_at < NOW() - make_interval(days => ${SHIELD_NOT_SPAM_RETENTION_DAYS})`],
+        // Pages nobody has reported on for a while (removed or renamed).
+        ["shield_exposed", `last_seen_at < NOW() - make_interval(days => ${EXPOSED_DAYS})`],
     ]) {
         const { rowCount } = await db.query(`DELETE FROM ${table} WHERE ${where}`).catch(err => {
             console.error(`[cron-cleanup-events] ${table}:`, err.message);

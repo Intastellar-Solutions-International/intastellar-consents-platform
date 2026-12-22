@@ -364,6 +364,7 @@ export const SHIELD_PATHS = {
     scores: "/shield/scores",
     rules: "/shield/rules",
     alerts: "/shield/alerts",
+    contacts: "/shield/contacts",
     sites: "/shield/sites",
     privacy: "/shield/privacy",
     install: "/shield/install",

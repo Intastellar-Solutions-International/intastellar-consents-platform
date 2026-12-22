@@ -389,6 +389,120 @@ export function hostAllowed(hostname, domains) {
     });
 }
 
+// ── Protected contacts ───────────────────────────────────────────────────
+// Email addresses and phone numbers on a site's pages, kept out of the HTML
+// that scrapers harvest. The page carries them sealed (AES-256-GCM, a key
+// per site derived from SHIELD_SECRET, so rotating the site's secret doesn't
+// break the pages); the widget asks /api/shield-reveal to open them after a
+// proof of work and the bot checks. Sealing is done by the platform (the
+// dashboard, or /api/shield-seal with the site's secret), never in the page.
+//
+//   <a class="inta-shield-contact" data-sitekey="shk_…" data-contact="v1.…" href="#">Show email</a>
+export const MAX_CONTACT_LENGTH = 254;
+export const MAX_CONTACTS_PER_REVEAL = 50;
+export const REVEAL_RATE_LIMIT = 20;
+export const EXPOSED_DAYS = 30;             // pages not reported again for this long drop off     // reveal requests per IP per site per RATE_WINDOW_MIN
+const EMAIL_ADDRESS = /^[^\s@<>"'(),;:\\[\]]{1,64}@([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+
+/**
+ * { type: "email" | "phone", value } from what someone typed ("mailto:" and
+ * "tel:" prefixes allowed), or { error }. Phone numbers keep their spacing
+ * for display; contactHref() makes the dialable form.
+ */
+export function cleanContact(raw, type = null) {
+    let v = String(raw ?? "").trim();
+    if (/^mailto:/i.test(v)) { v = v.slice(7); type = type || "email"; }
+    else if (/^tel:/i.test(v)) { v = v.slice(4); type = type || "phone"; }
+    v = v.replace(/\s+/g, " ");
+    if (!v || v.length > MAX_CONTACT_LENGTH) return { error: "Enter an email address or a phone number." };
+    const kind = type || (v.includes("@") ? "email" : "phone");
+    if (kind === "email") {
+        return EMAIL_ADDRESS.test(v) ? { type: "email", value: v } : { error: `"${v}" isn't an email address.` };
+    }
+    if (kind === "phone") {
+        const digits = v.replace(/\D/g, "").length;
+        return /^\+?[0-9 ()./-]+$/.test(v) && digits >= 5 && digits <= 17 ? { type: "phone", value: v } : { error: `"${v}" isn't a phone number.` };
+    }
+    return { error: "Unknown contact type" };
+}
+
+/**
+ * One exposed-contact finding from the widget, checked: it must already be
+ * masked ("in…@example.com", "…78"), so a whole address is never stored.
+ */
+export function cleanExposedItem(item) {
+    if (!item || typeof item !== "object") return null;
+    const k = item.k, w = item.w, sample = String(item.s || "").toLowerCase();
+    if (!["email", "phone"].includes(k) || !["link", "text"].includes(w) || sample.length > 120) return null;
+    if (k === "email" && !/^[a-z0-9._%+-]{0,2}…@([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/.test(sample)) return null;
+    if (k === "phone" && !/^…[0-9]{2}$/.test(sample)) return null;
+    return { kind: k, place: w, sample };
+}
+
+/** mailto:/tel: link for a cleaned contact. */
+export function contactHref({ type, value }) {
+    return type === "email" ? `mailto:${value}` : `tel:${value.replace(/[^\d+]/g, "")}`;
+}
+
+const contactKey = (siteId) => derivedKey(`shield-contact|${siteId}`);
+
+/** "v1.<iv|tag|data>" for one cleaned contact, openable only for `siteId`. */
+export function sealContact(siteId, contact) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", contactKey(siteId), iv);
+    const data = Buffer.concat([cipher.update(`${contact.type === "email" ? "e" : "p"}:${contact.value}`, "utf8"), cipher.final()]);
+    return `v1.${b64url(Buffer.concat([iv, cipher.getAuthTag(), data]))}`;
+}
+
+/** { type, value, href } or null (tampered with, or sealed for another site). */
+export function openContact(siteId, sealed) {
+    const s = String(sealed || "");
+    if (!s.startsWith("v1.") || s.length > 1024) return null;
+    try {
+        const raw = fromB64url(s.slice(3));
+        if (raw.length < 30) return null;
+        const decipher = crypto.createDecipheriv("aes-256-gcm", contactKey(siteId), raw.subarray(0, 12));
+        decipher.setAuthTag(raw.subarray(12, 28));
+        const plain = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+        const contact = { type: plain[0] === "e" ? "email" : "phone", value: plain.slice(2) };
+        return { ...contact, href: contactHref(contact) };
+    } catch {
+        return null;
+    }
+}
+
+// Signs of a script among the widget's headless flags (see behaviour()).
+const HEADLESS_FLAGS = ["no-languages", "zero-window", "no-chrome-object", "software-gl"];
+
+/**
+ * Whether a page may show its protected contacts. Stricter than forms in
+ * one way (nothing about a page view says "person"), gentler in another (a
+ * wrong refusal costs a click, not a lost lead):
+ *   - hard signals (automation, bot user agent, the owner's block list) → "blocked"
+ *   - the owner's allow list, or nothing suspicious → "shown"
+ *   - something suspicious (hosting network, headless traits, many reveals
+ *     from one IP) on a reveal by scrolling → "click": the visitor clicks to see them
+ *   - on a click: one such sign costs a harder proof of work ("work"), two or more → "blocked"
+ * Returns { outcome, reasons }.
+ */
+export function revealDecision(signals = {}, server = {}) {
+    const reasons = [...(server.ruleReasons || [])];
+    if (signals.webdriver === true) reasons.push("webdriver");
+    if (server.ua != null && (!server.ua || BOT_UA.test(server.ua))) reasons.push("bot-ua");
+    if (server.isHosting) reasons.push("hosting-network");
+    if (server.recentReveals != null && server.recentReveals >= REVEAL_RATE_LIMIT) reasons.push("rate-limited");
+    const hl = Array.isArray(signals.hl) ? signals.hl.filter((f) => HEADLESS_FLAGS.includes(f)) : [];
+    if (hl.length) reasons.push("headless");
+
+    if (reasons.some((r) => HARD_REASONS.has(r))) return { outcome: "blocked", reasons };
+    if (reasons.some((r) => ALLOW_REASONS.has(r))) return { outcome: "shown", reasons };
+    const soft = reasons.filter((r) => !isRuleReason(r)).length;
+    if (!soft) return { outcome: "shown", reasons };
+    if (!signals.clicked) return { outcome: "click", reasons };
+    if (soft >= 2) return { outcome: "blocked", reasons };
+    return { outcome: (server.work ?? 0) >= EXTRA_MAX ? "shown" : "work", reasons };
+}
+
 export function isValidSiteKey(key) {
     return typeof key === "string" && /^shk_[0-9a-f]{32}$/.test(key);
 }
@@ -550,6 +664,20 @@ export async function ensureShieldTables(db) {
             created_by TEXT,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             UNIQUE (site_id, list, type, value)
+        )
+    `);
+    // Contacts the widget saw shown in the open on a page (api/shield-exposed.js):
+    // masked samples only, replaced on every report for that page.
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS shield_exposed (
+            site_id      BIGINT NOT NULL,
+            hostname     TEXT NOT NULL,
+            path         TEXT NOT NULL,
+            kind         TEXT NOT NULL,
+            sample       TEXT NOT NULL,
+            place        TEXT NOT NULL,
+            last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (site_id, hostname, path, kind, sample, place)
         )
     `);
     ready = true;

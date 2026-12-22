@@ -79,7 +79,9 @@ unreachable, `verify()` lets the submission through and adds `service-unavailabl
 
 ## Naming forms, thresholds and your own lists
 
-Give each form an action name, and the check reports it back:
+Forms are named automatically: from the form's `name` or `id` (unless it's generated, like a
+GUID), its `aria-label`, its heading, or the page it posts to (`/contact.php` → `contact`).
+Set your own action name to keep it stable when the page changes:
 
 ```html
 <div class="inta-shield" data-sitekey="shk_YOUR_SITE_KEY" data-action="contact"></div>
@@ -94,6 +96,69 @@ The response also has `threshold`, the pass mark used: by default 0.5. Change it
 site or per form under **Scores** in the dashboard. Allow and block lists (an office IP, a
 partner's email domain, a spam phrase) are under **Allow & block**. Email domains and phrases
 need the form's fields, which IntaShield.php sends by default.
+
+## Protecting email addresses and phone numbers
+
+Scrapers collect addresses from page HTML for spam lists. Shield keeps them out of the HTML: the
+page carries them encrypted, and the Shield script shows them to visitors after the same quiet
+check that protects forms. Scrapers that only read the HTML never see them; browsers driven by
+scripts are refused, and visitors that look like a script (a data centre network, headless traits,
+many pages in a row) have to click first.
+
+For a whole site, wrap the output once, at the top of every page or in a shared header include:
+
+```php
+require __DIR__ . '/IntaShield.php';
+
+ob_start(function ($html) {
+    return IntaShield::protectPage($html, getenv('INTA_SHIELD_SECRET'));
+});
+```
+
+`protectPage()` replaces every `mailto:` and `tel:` link, and every email address written in
+the page's text, and adds the script if the page doesn't load it. Links keep their own text
+("Email us"); links and text that showed the address show "Show email address" / "Show phone
+number" until it's revealed. Addresses in `<head>`, `<script>`, `<style>`, `<textarea>` and in
+attributes other than `href` are left alone. Phone numbers are only protected in `tel:` links.
+
+Each address is encrypted once by Intastellar and cached in a file (in the system temp folder,
+or `cacheDir`), so after the first view a page costs no request. If that fails, the page is
+left as it was. Options:
+
+```php
+IntaShield::protectPage($html, $secret, array(
+    'cacheDir'  => __DIR__ . '/cache',
+    'emailText' => 'Vis e-mailadresse',
+    'phoneText' => 'Vis telefonnummer',
+    'script'    => false,   // you load the Shield script yourself
+));
+
+echo IntaShield::contact($secret, 'info@example.com');            // a link showing the address
+echo IntaShield::contact($secret, '+45 12 34 56 78', 'Call us');  // keeps its text
+```
+
+Without PHP, make the code for one address under **Emails & phones** in the dashboard, or
+encrypt addresses from any backend:
+
+```
+POST https://analytics.consentsmanagement.com/api/shield-seal
+Authorization: Bearer shs_YOUR_SECRET_KEY
+Content-Type: application/json
+
+{ "contacts": ["info@example.com", "+45 12 34 56 78"] }
+
+→ { "siteKey": "shk_…", "contacts": [{ "type": "email", "value": "info@example.com", "sealed": "v1.…" }, …] }
+```
+
+and print each one as:
+
+```html
+<a class="inta-shield-contact" href="#" data-sitekey="shk_…" data-contact="v1.…">Show email address</a>
+```
+
+`data-text="keep"` keeps the element's text instead of replacing it with the address, and
+`data-reveal="click"` shows nothing until the visitor clicks. Encrypted values never expire,
+work only on the site's own domains, and keep working when you create a new secret key.
 
 ## Test keys
 

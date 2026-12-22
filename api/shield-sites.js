@@ -4,6 +4,7 @@ import { requireMember, requireAccount } from "./_member-auth.js";
 import {
     ensureShieldTables, newSiteKey, newSecretKey, sha256Hex, encryptSecret, decryptSecret, withShieldErrors, BASE_PENALTY, SOFT_PENALTY,
     HARD_REASONS, PASS_SCORE, cleanPassScore, cleanAction, cleanRuleValue, RULE_LISTS, RULE_TYPES, BLOCK_ONLY_TYPES, MAX_RULES_PER_SITE,
+    cleanContact, sealContact, EXPOSED_DAYS,
 } from "./_shield.js";
 import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shield-learn.js";
 
@@ -26,10 +27,15 @@ import { loadWeights, forgetWeights, isLearnable, networkWeight } from "./_shiel
  * GET ?view=health[&site=<id>][&from=&to=]
  *      → { verifyMs: { p50, p95 }, verifies, tokens, expired, reused, missing, invalid }
  * GET ?view=export (activity's filters) → text/csv, no personal data
+ * GET ?view=exposed&site=<id> → { pages: [{ hostname, path, lastSeenAt, items: [{ kind, sample, place }] }] }
+ *      addresses the widget still saw shown in the open (masked), newest first
+ * GET ?view=reveals&site=<id> → { shown, click, blocked, reasons: [{ reason, count }] } (last 30 days)
+ *      how often protected contacts were shown, turned into a click, or refused
  * POST { action: "settings", id, passScore, actionScores: { name: score | null } } → { site }
  * POST { action: "alerts", id, emails, spike, stopped } → { site }
  * POST { action: "rule-add", id, list: allow|block, type: ip|email-domain|phrase|network, value, note? } → { rule }
  * POST { action: "rule-remove", id, ruleId } → { ok }
+ * POST { action: "seal", id, value, type? } → { contact: { type, value, sealed } }   (protected contacts, any member)
  * POST { action: "feedback", eventId, label: "spam" | "not-spam" | null } → { id, spamAt, notSpamAt }
  * POST { action: "not-spam", eventId, undo? }   → { id, notSpamAt }   (blocked submissions only)
  * POST { action: "create", label, domains }     → { site, secretKey }
@@ -524,6 +530,35 @@ async function handler(req, res) {
                 [q.site, scope.value]);
             return res.status(200).json({ rules: rows.map((r) => ({ id: String(r.id), list: r.list, type: r.type, value: r.value, note: r.note, createdAt: r.created_at })) });
         }
+        if (q.view === "exposed") {
+            if (!validId(q.site)) return res.status(400).json({ error: "Missing site" });
+            const { rows } = await db.query(
+                `SELECT x.hostname, x.path, x.kind, x.sample, x.place, x.last_seen_at FROM shield_exposed x JOIN shield_sites s ON s.id = x.site_id
+                  WHERE x.site_id = $1 AND ${scope.cond(2)} AND x.last_seen_at > NOW() - make_interval(days => $3)
+                  ORDER BY x.last_seen_at DESC LIMIT 500`,
+                [q.site, scope.value, EXPOSED_DAYS]);
+            const pages = new Map();
+            for (const r of rows) {
+                const key = `${r.hostname}${r.path}`;
+                if (!pages.has(key)) pages.set(key, { hostname: r.hostname, path: r.path, lastSeenAt: r.last_seen_at, items: [] });
+                pages.get(key).items.push({ kind: r.kind, sample: r.sample, place: r.place });
+            }
+            return res.status(200).json({ pages: [...pages.values()] });
+        }
+        if (q.view === "reveals") {
+            if (!validId(q.site)) return res.status(400).json({ error: "Missing site" });
+            const { rows } = await db.query(
+                `SELECT e.verdict, e.reasons FROM shield_events e JOIN shield_sites s ON s.id = e.site_id
+                  WHERE e.site_id = $1 AND ${scope.cond(2)} AND e.kind = 'reveal' AND e.created_at > NOW() - INTERVAL '30 days'`,
+                [q.site, scope.value]);
+            const out = { shown: 0, click: 0, blocked: 0 };
+            const reasons = new Map();
+            for (const r of rows) {
+                out[r.verdict === "pass" ? "shown" : r.verdict === "review" ? "click" : "blocked"]++;
+                if (r.verdict !== "pass") for (const reason of r.reasons) reasons.set(reason, (reasons.get(reason) || 0) + 1);
+            }
+            return res.status(200).json({ ...out, reasons: [...reasons].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count) });
+        }
         if (q.view === "learning") {
             if (q.site && !validId(q.site)) return res.status(400).json({ error: "Invalid site" });
             if (q.site) {
@@ -691,6 +726,16 @@ async function handler(req, res) {
               WHERE r.id = $3 AND r.site_id = s.id AND s.id = $1 AND ${scope.cond(2)}`,
             [body.id, scope.value, body.ruleId]);
         return rowCount ? res.status(200).json({ ok: true }) : res.status(404).json({ error: "Rule not found" });
+    }
+
+    // Protected contacts: the sealed form of an address for the site's pages.
+    // Any member may: it only works on the site's own domains.
+    if (body.action === "seal") {
+        const contact = cleanContact(body.value, ["email", "phone"].includes(body.type) ? body.type : null);
+        if (contact.error) return res.status(400).json({ error: contact.error });
+        const { rows } = await db.query(`SELECT id FROM shield_sites WHERE ${own}`, [body.id, scope.value]);
+        if (!rows[0]) return res.status(404).json({ error: "Site not found" });
+        return res.status(200).json({ contact: { ...contact, sealed: sealContact(rows[0].id, contact) } });
     }
 
     if (body.action === "rotate") {

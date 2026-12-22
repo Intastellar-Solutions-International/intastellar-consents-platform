@@ -17,8 +17,12 @@
 // For forms sent with fetch/XHR use data-mode="manual" and
 // `await IntaShield.execute(form)` to get a token.
 // data-action="contact" names the form: siteverify reports it as `action`,
-// the dashboard filters by it, and it can have its own pass mark.
+// the dashboard filters by it, and it can have its own pass mark. Without it
+// the form is named from the page (formAction below).
 // Test site keys (shk_test_always_pass / shk_test_always_block) work on any page.
+//
+// It also shows protected email addresses and phone numbers to people and not
+// to scrapers: see "Protected contacts" below and api/shield-reveal.js.
 export const WIDGET_SCRIPT = `(function () {
   "use strict";
   if (window.IntaShield) return;
@@ -168,6 +172,71 @@ export const WIDGET_SCRIPT = `(function () {
     try { target.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: detail })); } catch (e) { /* old browsers */ }
   }
 
+  // ── Form names ────────────────────────────────────────────────────────
+  // data-action names the form. Without it, the form is named from what the
+  // page already says about it, so the dashboard can tell forms apart with
+  // no setup: its name or id (unless generated, like a GUID or "form_8f3a…"),
+  // aria-label, its heading (inside the form, or the closest one before it),
+  // the page it posts to ("/contact.php" → "contact"), else the page's path.
+  // Lowercase, a-z 0-9 _ -, at most 32 characters (cleanAction on the server).
+  // Accents left over by NFD (U+0300–U+036F), built without a backslash.
+  var COMBINING = new RegExp("[" + String.fromCharCode(0x300) + "-" + String.fromCharCode(0x36f) + "]", "g");
+  function slug(text) {
+    var s = String(text || "").toLowerCase();
+    if (s.normalize) s = s.normalize("NFD").replace(COMBINING, "");
+    s = s.replace(/æ/g, "ae").replace(/ø/g, "o").replace(/ß/g, "ss").replace(/ł/g, "l")
+      .replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 32).replace(/[-_]+$/, "");
+    return s;
+  }
+  // Ids a framework made up: long hex or digit runs, GUIDs.
+  function generated(s) {
+    return !s || /[0-9a-f]{8,}|[0-9]{4,}|^[0-9]|[0-9a-f]{8}-[0-9a-f]{4}/i.test(s);
+  }
+  function headingFor(form) {
+    var inside = form.querySelector("legend, h1, h2, h3, h4");
+    if (inside && inside.textContent.trim()) return inside.textContent;
+    // The closest heading before the form, within a few levels up.
+    var node = form;
+    for (var depth = 0; node && node !== document.body && depth < 4; depth++, node = node.parentElement) {
+      for (var prev = node.previousElementSibling; prev; prev = prev.previousElementSibling) {
+        var h = /^H[1-4]$/.test(prev.tagName) ? prev : prev.querySelector && prev.querySelector("h1, h2, h3, h4");
+        if (h && h.textContent.trim()) return h.textContent;
+        if (prev.querySelector && prev.querySelector("form")) break;
+      }
+    }
+    return "";
+  }
+  function formAction(el) {
+    var own = el.getAttribute("data-action");
+    if (own) return own;
+    var form = el.closest("form");
+    var candidates = [];
+    if (form) {
+      var name = form.getAttribute("name"), id = form.getAttribute("id");
+      if (!generated(name)) candidates.push(name);
+      if (!generated(id)) candidates.push(id);
+      candidates.push(form.getAttribute("aria-label"));
+      var by = form.getAttribute("aria-labelledby");
+      var label = by && document.getElementById(by.split(" ")[0]);
+      if (label) candidates.push(label.textContent);
+      candidates.push(headingFor(form));
+      var target = form.getAttribute("action");
+      if (target) {
+        try {
+          var path = new URL(target, location.href).pathname.replace(/[/]+$/, "").split("/").pop().replace(/[.][a-z0-9]+$/i, "");
+          if (!generated(path)) candidates.push(path);
+        } catch (e) { /* ignore */ }
+      }
+    }
+    var page = location.pathname.replace(/[/]+$/, "").split("/").pop().replace(/[.][a-z0-9]+$/i, "");
+    candidates.push(page && !generated(page) ? page : "home");
+    for (var i = 0; i < candidates.length; i++) {
+      var s = slug(candidates[i]);
+      if (/^[a-z0-9][a-z0-9_-]{0,31}$/.test(s) && s !== "index" && s !== "form") return s;
+    }
+    return null;
+  }
+
   function makeParts(el, fieldName) {
     var field = document.createElement("input");
     field.type = "hidden";
@@ -301,7 +370,7 @@ export const WIDGET_SCRIPT = `(function () {
         method: "POST",
         credentials: "omit",
         headers: { "Content-Type": "text/plain" },
-        body: JSON.stringify({ payload: payload, number: number, signals: signals, action: el.getAttribute("data-action") || undefined })
+        body: JSON.stringify({ payload: payload, number: number, signals: signals, action: formAction(el) || undefined })
       }).then(getJson).then(function (r) {
         if (r.token || !r.challenge) return r;
         return solve(r.challenge).then(function (n) { return redeem(r.challenge.payload, n, signals); });
@@ -399,6 +468,152 @@ export const WIDGET_SCRIPT = `(function () {
     });
   }, true);
 
+  // ── Protected contacts ────────────────────────────────────────────────
+  // Email addresses and phone numbers the page carries sealed:
+  //   <a class="inta-shield-contact" data-sitekey="shk_…" data-contact="v1.…" href="#">Show email</a>
+  // Opened by /api/shield-reveal after a proof of work, once the element is
+  // on screen. When the checks aren't sure, or with data-reveal="click", the
+  // element becomes a button and one click shows every contact on the page.
+  // A link gets the mailto:/tel: href; the text becomes the address unless
+  // data-text="keep" ("Email us" stays "Email us"). The element's own text
+  // is what visitors without JavaScript (and scrapers) see.
+  var SHOW_TEXT = {
+    en: "Show", da: "Vis", de: "Anzeigen", sv: "Visa", nb: "Vis", nl: "Tonen",
+    fr: "Afficher", es: "Mostrar", it: "Mostra", pl: "Pokaż"
+  };
+  var contactGroups = {};
+
+  function pageLang() {
+    var lang = (document.documentElement.lang || navigator.language || "en").toLowerCase().slice(0, 2);
+    return lang === "no" || lang === "nn" ? "nb" : lang;
+  }
+
+  function contactGroup(sitekey) {
+    return contactGroups[sitekey] || (contactGroups[sitekey] = { queue: [], timer: null, click: false, busy: false });
+  }
+
+  function setContactState(el, state) {
+    el.setAttribute("data-state", state);
+    var c = el.__intaContact;
+    if (state === "click") {
+      if (!/^(A|BUTTON)$/.test(el.tagName)) {
+        el.setAttribute("role", "button");
+        el.tabIndex = 0;
+      }
+      el.style.cursor = "pointer";
+      if (!el.textContent.trim()) el.textContent = SHOW_TEXT[pageLang()] || SHOW_TEXT.en;
+    } else if (c && c.addedRole && state === "shown") {
+      el.removeAttribute("role");
+      el.removeAttribute("tabindex");
+    }
+  }
+
+  function showContact(el, contact) {
+    if (!contact) { setContactState(el, "invalid"); return; }
+    el.__intaContact.revealed = true;
+    if (el.tagName === "A") el.href = contact.href;
+    if (el.getAttribute("data-text") !== "keep") el.textContent = contact.value;
+    el.style.cursor = "";
+    setContactState(el, "shown");
+    emit(el, "inta-shield:contact", { type: contact.type });
+  }
+
+  // One request for all of a site key's waiting contacts.
+  function revealGroup(sitekey, els, clicked) {
+    var group = contactGroup(sitekey);
+    var sealed = els.map(function (el) { return el.getAttribute("data-contact") || ""; });
+    var signals = { webdriver: navigator.webdriver === true, clicked: clicked, hl: headless() };
+    els.forEach(function (el) { setContactState(el, "loading"); });
+    group.busy = true;
+
+    function post(payload, number) {
+      return fetch(API + "/api/shield-reveal", {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ payload: payload, number: number, sealed: sealed, signals: signals })
+      }).then(getJson).then(function (r) {
+        if (r.challenge) return solve(r.challenge).then(function (n) { return post(r.challenge.payload, n); });
+        return r;
+      });
+    }
+
+    return fetch(API + "/api/shield-challenge?sitekey=" + encodeURIComponent(sitekey), { credentials: "omit" })
+      .then(getJson)
+      .then(function (c) { return solve(c).then(function (n) { return post(c.payload, n); }); })
+      .then(function (r) {
+        if (r.contacts) {
+          els.forEach(function (el, i) { showContact(el, r.contacts[i]); });
+        } else if (r.click) {
+          group.click = true;
+          els.forEach(function (el) { setContactState(el, "click"); });
+        } else {
+          els.forEach(function (el) { setContactState(el, "blocked"); });
+        }
+      }, function (err) {
+        // Let the visitor try again by clicking.
+        console.warn("[IntaShield]", err.message);
+        group.click = true;
+        els.forEach(function (el) { setContactState(el, "click"); });
+      })
+      .then(function () { group.busy = false; });
+  }
+
+  function queueReveal(el) {
+    var c = el.__intaContact;
+    var group = contactGroup(c.sitekey);
+    if (group.click) { setContactState(el, "click"); return; }
+    group.queue.push(el);
+    if (group.timer) return;
+    group.timer = setTimeout(function () {
+      var els = group.queue.splice(0, 50);
+      group.timer = null;
+      if (group.queue.length) queueReveal(group.queue.shift());
+      revealGroup(c.sitekey, els, false);
+    }, 50);
+  }
+
+  function clickReveal(e) {
+    var el = e.currentTarget;
+    var c = el.__intaContact;
+    if (!c || c.revealed) return;
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    if (!e.isTrusted) return;
+    var group = contactGroup(c.sitekey);
+    // "waiting"/"loading": the reveal on scroll is already on its way.
+    if (group.busy || el.getAttribute("data-state") !== "click") return;
+    // One click shows every contact waiting for one on the page.
+    var els = [].slice.call(document.querySelectorAll(".inta-shield-contact[data-contact]")).filter(function (x) {
+      return x.__intaContact && !x.__intaContact.revealed && x.__intaContact.sitekey === c.sitekey && x.getAttribute("data-state") === "click";
+    }).slice(0, 50);
+    if (els.indexOf(el) < 0) els.unshift(el);
+    revealGroup(c.sitekey, els, true);
+  }
+
+  function renderContact(el) {
+    if (el.__intaContact) return;
+    var sitekey = el.getAttribute("data-sitekey");
+    if (!sitekey) {
+      var w = document.querySelector(".inta-shield[data-sitekey]");
+      sitekey = w && w.getAttribute("data-sitekey");
+    }
+    if (!sitekey) { console.warn("[IntaShield] contact without data-sitekey"); return; }
+    el.__intaContact = { sitekey: sitekey, revealed: false, addedRole: !/^(A|BUTTON)$/.test(el.tagName) };
+    el.addEventListener("click", clickReveal);
+    el.addEventListener("keydown", clickReveal);
+    if (el.getAttribute("data-reveal") === "click") { setContactState(el, "click"); return; }
+    setContactState(el, "waiting");
+    if (window.IntersectionObserver) {
+      var io = new IntersectionObserver(function (entries) {
+        if (entries.some(function (en) { return en.isIntersecting; })) { io.disconnect(); queueReveal(el); }
+      }, { rootMargin: "200px" });
+      io.observe(el);
+    } else {
+      queueReveal(el);
+    }
+  }
+
   // ── Finding widgets ───────────────────────────────────────────────────
   function widgetFor(target) {
     if (typeof target === "string") target = document.querySelector(target);
@@ -411,6 +626,8 @@ export const WIDGET_SCRIPT = `(function () {
   function renderAll() {
     var els = document.querySelectorAll(".inta-shield[data-sitekey]");
     for (var i = 0; i < els.length; i++) render(els[i]);
+    var contacts = document.querySelectorAll(".inta-shield-contact[data-contact]");
+    for (var j = 0; j < contacts.length; j++) renderContact(contacts[j]);
   }
 
   // Widgets added later (React/Next mounting, modals, steps of a wizard),
@@ -429,10 +646,91 @@ export const WIDGET_SCRIPT = `(function () {
     reset: function (target) { widgetFor(target).reset(); }
   };
 
+  // ── Exposed contacts ──────────────────────────────────────────────────
+  // Email addresses and phone numbers the page still shows in the open, so
+  // the dashboard can say "3 addresses on /contact are visible to scrapers".
+  // Sent masked ("in…@example.com", "…78"), never whole, with the page's path
+  // and no query string. Sampled (EXPOSED_SAMPLE of page views), and a clean
+  // page is reported too, so a fixed page drops off the list. Nothing is
+  // stored in the browser. The script tag can carry the site key for pages
+  // that have no form or protected contact:
+  //   <script src="https://shield.cdn.intastellar.eu/shield" data-sitekey="shk_…" async defer></script>
+  var EXPOSED_SAMPLE = 0.2;
+  var EMAIL_IN_TEXT = /[a-z0-9._%+-]{1,64}@(?:[a-z0-9-]{1,63}[.])+[a-z]{2,63}/gi;
+  var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, TEMPLATE: 1, TITLE: 1 };
+
+  function pageSiteKey() {
+    var own = script && (script.getAttribute("data-sitekey") || (script.src && new URL(script.src).searchParams.get("sitekey")));
+    if (own) return own;
+    var el = document.querySelector(".inta-shield[data-sitekey], .inta-shield-contact[data-sitekey]");
+    return el ? el.getAttribute("data-sitekey") : null;
+  }
+
+  function maskEmail(e) {
+    var at = e.indexOf("@");
+    return e.slice(0, Math.min(2, at)).toLowerCase() + "…" + e.slice(at).toLowerCase();
+  }
+  function maskPhone(p) {
+    var digits = p.replace(/[^0-9]/g, "");
+    return digits.length >= 5 ? "…" + digits.slice(-2) : null;
+  }
+  function insideProtected(node) {
+    var el = node.nodeType === 1 ? node : node.parentElement;
+    return !!(el && el.closest && el.closest(".inta-shield-contact, .inta-shield"));
+  }
+
+  function findExposed() {
+    var found = {}, list = [];
+    function add(k, s, w) {
+      if (!s || list.length >= 20) return;
+      var key = k + w + s;
+      if (found[key]) return;
+      found[key] = 1;
+      list.push({ k: k, s: s, w: w });
+    }
+    var links = document.querySelectorAll("a[href^='mailto:' i], a[href^='tel:' i]");
+    for (var i = 0; i < links.length; i++) {
+      if (insideProtected(links[i])) continue;
+      var href = links[i].getAttribute("href");
+      var value = decodeURIComponent(href.replace(/^[a-z]+:/i, "").split("?")[0]).trim();
+      if (/^mailto:/i.test(href)) { if (value.indexOf("@") > 0) add("email", maskEmail(value), "link"); }
+      else add("phone", maskPhone(value), "link");
+    }
+    if (document.body && document.createTreeWalker) {
+      var walker = document.createTreeWalker(document.body, 4, null);
+      for (var n = walker.nextNode(); n && list.length < 20; n = walker.nextNode()) {
+        var p = n.parentElement;
+        if (!p || SKIP_TAGS[p.tagName] || p.closest("a[href^='mailto:' i]") || insideProtected(n)) continue;
+        var m = String(n.nodeValue).match(EMAIL_IN_TEXT);
+        if (m) for (var j = 0; j < m.length; j++) add("email", maskEmail(m[j]), "text");
+      }
+    }
+    return list;
+  }
+
+  function reportExposed() {
+    if (Math.random() >= EXPOSED_SAMPLE) return;
+    var sitekey = pageSiteKey();
+    if (!sitekey || !window.fetch) return;
+    var items;
+    try { items = findExposed(); } catch (e) { return; }
+    fetch(API + "/api/shield-exposed", {
+      method: "POST",
+      credentials: "omit",
+      keepalive: true,
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ sitekey: sitekey, path: location.pathname.slice(0, 200), items: items })
+    }).catch(function () { /* only a hint for the dashboard */ });
+  }
+
   function start() {
     renderAll();
+    // After the page has settled (frameworks render late), once.
+    setTimeout(function () {
+      (window.requestIdleCallback || setTimeout)(reportExposed);
+    }, 3000);
     if (window.MutationObserver) {
-      new MutationObserver(queueScan).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-sitekey"] });
+      new MutationObserver(queueScan).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-sitekey", "data-contact"] });
     }
     // <script src="…/shield?onload=myFn"> calls myFn once the API exists.
     var onload = script && script.src ? new URL(script.src).searchParams.get("onload") : null;

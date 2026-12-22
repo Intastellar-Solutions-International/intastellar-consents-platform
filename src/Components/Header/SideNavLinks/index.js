@@ -155,6 +155,7 @@ export function buildShieldLinks() {
         { name: "Scores", path: SHIELD_PATHS.scores },
         { name: "Allow & block", path: SHIELD_PATHS.rules },
         { name: "Alerts", path: SHIELD_PATHS.alerts },
+        { name: "Emails & phones", path: SHIELD_PATHS.contacts },
         { name: "Sites & keys", path: SHIELD_PATHS.sites },
         { name: "Privacy", path: SHIELD_PATHS.privacy },
         { name: "Install", path: SHIELD_PATHS.install },

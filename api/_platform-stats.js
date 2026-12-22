@@ -11,10 +11,15 @@ import { OWN_CMP_HOST } from "./_report-html.js";
 export const MIN_SITES = 30;
 export const MIN_RECORDS = 1000;
 const TOP_TRACKERS = 10;
+/** Intastellar Shield's figures (a separate product), from the shield_* tables. */
+export const SHIELD_KEYS = [
+    "shield_sites", "shield_sites_active", "shield_checks_30d", "shield_blocked_30d", "shield_blocked_pct",
+    "shield_contacts_shown_30d", "shield_scrapers_refused_30d",
+];
 /** Kept off the website until an admin switches them on. */
-const DEFAULT_HIDDEN = ["decline_all_pct"];
+const DEFAULT_HIDDEN = ["decline_all_pct", ...SHIELD_KEYS];
 /** Figures the admin page draws over time. */
-export const TREND_KEYS = ["visitors_30d", "consent_records_30d", "countries_30d", "sites_installed", "sites_active", "sites_scanned"];
+export const TREND_KEYS = ["visitors_30d", "consent_records_30d", "countries_30d", "sites_installed", "sites_active", "sites_scanned", "shield_checks_30d", "shield_sites_active"];
 const HISTORY_DAYS = 365;
 const ACTIVE_DAYS = 30;
 const GDPR_API = "https://apis.intastellarsolutions.com/analytics/gdpr";
@@ -31,6 +36,7 @@ const PUBLIC_KEYS = [
     "median_tracking_services", "us_transfer_pct", "advertising_pct", "pre_consent_pct", "pre_consent_sites",
     "top_trackers", "eu_accept_pct", "non_eu_accept_pct",
     "banner_compliant_pct", "banner_sites_tested", "other_compliant_pct", "other_sites_tested",
+    ...SHIELD_KEYS,
 ];
 /** Sample sizes, published only alongside the percentage they belong to. */
 const SAMPLE_OF = { pre_consent_sites: "pre_consent_pct", banner_sites_tested: "banner_compliant_pct", other_sites_tested: "other_compliant_pct" };
@@ -104,6 +110,43 @@ export function summarizeBannerCompliance(rows) {
         other_sites_tested: other.length,
         other_compliant_pct: percent(clean(other), other.length),
     };
+}
+
+/**
+ * Intastellar Shield over the last 30 days, from shield_events grouped by
+ * site, hostname, kind and outcome (`eventRows`) and the live sites
+ * (`siteCount`). Own and test hostnames (localhost, *.test, Intastellar's own
+ * sites) are left out. "Checks" are siteverify calls: forms a site's server
+ * checked. The blocked share needs MIN_RECORDS checks and MIN_SHIELD_SITES
+ * sites, so it never describes one customer. Events are only kept 30 days,
+ * so these are always last-30-day figures.
+ */
+export const MIN_SHIELD_SITES = 5;
+export function summarizeShield(eventRows, siteCount) {
+    const rows = list(eventRows).filter((r) => countable(String(r.hostname || "").toLowerCase()));
+    const sum = (pick) => rows.filter(pick).reduce((n, r) => n + Number(r.n || 0), 0);
+    const checks = sum((r) => r.kind === "verify");
+    const blocked = sum((r) => r.kind === "verify" && !r.success);
+    const active = new Set(rows.filter((r) => r.kind === "verify" || r.kind === "solve").map((r) => String(r.site_id)));
+    return {
+        shield_sites: siteCount == null ? null : Number(siteCount),
+        shield_sites_active: active.size,
+        shield_checks_30d: checks,
+        shield_blocked_30d: blocked,
+        shield_blocked_pct: checks >= MIN_RECORDS && active.size >= MIN_SHIELD_SITES ? Math.round((blocked / checks) * 100) : null,
+        shield_contacts_shown_30d: sum((r) => r.kind === "reveal" && r.success),
+        shield_scrapers_refused_30d: sum((r) => r.kind === "reveal" && !r.success),
+    };
+}
+
+/** shield_events by site, hostname, kind and outcome for 30 days, and the live sites. Null when the tables aren't there yet. */
+async function fetchShield(db) {
+    const [events, sites] = await Promise.all([
+        db.query(`SELECT site_id, hostname, kind, success, COUNT(*)::int AS n FROM shield_events
+                   WHERE created_at > NOW() - INTERVAL '30 days' GROUP BY 1, 2, 3, 4`),
+        db.query(`SELECT COUNT(*)::int AS n FROM shield_sites WHERE revoked_at IS NULL`),
+    ]);
+    return { events: events.rows, sites: sites.rows[0]?.n ?? null };
 }
 
 function parseSiteDate(value) {
@@ -212,12 +255,13 @@ export async function calculateFigures(db, { fetchImpl = fetch, now = Date.now()
         errors.push(err.message);
         return fallback;
     };
-    const [accepted, firstVisits, installs, consents, earlier] = await Promise.all([
+    const [accepted, firstVisits, installs, consents, earlier, shield] = await Promise.all([
         db.query(latestScansSql(NOT_FIRST_VISIT)),
         db.query(latestScansSql(`${SCAN_TYPE} = '${FIRST_VISIT}'`)),
         fetchInstalls(fetchImpl, authorization).catch(failedAs(null)),
         fetchConsents(fetchImpl, authorization, now).catch(failedAs(null)),
         db.query(`SELECT figures FROM platform_stats_snapshots ORDER BY day DESC LIMIT 1`),
+        fetchShield(db).catch((err) => failedAs(null)(new Error(`Shield: ${err.message}`))),
     ]);
     const known = (keys, failed, fresh) => {
         if (!failed) return fresh;
@@ -225,12 +269,15 @@ export async function calculateFigures(db, { fetchImpl = fetch, now = Date.now()
     };
     const installFigures = summarizeInstalls(installs, now);
     const consentFigures = summarizeConsents(consents);
+    // A failed query is unknown, not zero (known() falls back to the last snapshot).
+    const shieldFigures = shield ? summarizeShield(shield.events, shield.sites) : Object.fromEntries(SHIELD_KEYS.map((key) => [key, null]));
     return {
         ...known(Object.keys(installFigures), installs === null, installFigures),
         ...known(Object.keys(consentFigures), consents === null, consentFigures),
         ...summarizeScans(accepted.rows),
         ...summarizeFirstVisits(firstVisits.rows),
         ...summarizeBannerCompliance(firstVisits.rows),
+        ...known(SHIELD_KEYS, shield === null, shieldFigures),
         source_errors: errors,
     };
 }
@@ -268,24 +315,40 @@ export async function ensureStatsTables(db) {
             hidden_keys JSONB    NOT NULL
         )
     `);
+    // Figures added after the settings were first saved (Shield's) are off until
+    // switched on: those switched on are listed here, not taken out of hidden_keys.
+    await db.query(`ALTER TABLE platform_stats_settings ADD COLUMN IF NOT EXISTS shown_keys JSONB NOT NULL DEFAULT '[]'`);
     tablesReady = true;
 }
 
+/** Hidden figures: the saved list, plus every opt-in (Shield) figure not switched on. */
+export function hiddenFrom(row) {
+    if (!row) return DEFAULT_HIDDEN;
+    const shown = new Set(Array.isArray(row.shown_keys) ? row.shown_keys : []);
+    return [...new Set([...(row.hidden_keys || []), ...SHIELD_KEYS.filter((key) => !shown.has(key))])];
+}
+
+async function readSettings(db) {
+    const { rows } = await db.query(`SELECT hidden_keys, shown_keys FROM platform_stats_settings WHERE id = 1`);
+    return rows[0] || null;
+}
+
 async function readHidden(db) {
-    const { rows } = await db.query(`SELECT hidden_keys FROM platform_stats_settings WHERE id = 1`);
-    return rows[0]?.hidden_keys ?? DEFAULT_HIDDEN;
+    return hiddenFrom(await readSettings(db));
 }
 
 /** Switches one figure on or off for the website. False for a key that can't be published. */
 export async function setVisibility(db, key, visible) {
     if (!PUBLIC_KEYS.includes(key) || key in SAMPLE_OF || typeof visible !== "boolean") return false;
-    const hidden = new Set(await readHidden(db));
-    if (visible) hidden.delete(key);
-    else hidden.add(key);
+    const settings = await readSettings(db);
+    const hidden = new Set(hiddenFrom(settings));
+    const shown = new Set(Array.isArray(settings?.shown_keys) ? settings.shown_keys : []);
+    if (visible) { hidden.delete(key); if (SHIELD_KEYS.includes(key)) shown.add(key); }
+    else { hidden.add(key); shown.delete(key); }
     await db.query(
-        `INSERT INTO platform_stats_settings (id, hidden_keys) VALUES (1, $1)
-         ON CONFLICT (id) DO UPDATE SET hidden_keys = EXCLUDED.hidden_keys`,
-        [JSON.stringify([...hidden])]
+        `INSERT INTO platform_stats_settings (id, hidden_keys, shown_keys) VALUES (1, $1, $2)
+         ON CONFLICT (id) DO UPDATE SET hidden_keys = EXCLUDED.hidden_keys, shown_keys = EXCLUDED.shown_keys`,
+        [JSON.stringify([...hidden].filter((k) => !SHIELD_KEYS.includes(k))), JSON.stringify([...shown])]
     );
     return true;
 }

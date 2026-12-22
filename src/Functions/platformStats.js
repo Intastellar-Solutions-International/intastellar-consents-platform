@@ -76,6 +76,20 @@ export const SALES_FIGURES = [
     { key: "cookies_found", label: "Cookies found", unit: "count", text: "different cookies identified" },
 ];
 
+/**
+ * Intastellar Shield's figures (its own product, so not on the Consents sales
+ * sheet). All last 30 days except the site count; own and test sites left out.
+ */
+export const SHIELD_FIGURES = [
+    { key: "shield_checks_30d", label: "Submissions checked (30 days)", unit: "count", trend: true, text: "form submissions checked for spam in the last 30 days" },
+    { key: "shield_blocked_30d", label: "Spam blocked (30 days)", unit: "count", text: "spam and bot submissions blocked in the last 30 days" },
+    { key: "shield_blocked_pct", label: "Share blocked as spam", unit: "percent", text: "of checked submissions were spam or bots", needs: "1,000 checks on at least 5 sites" },
+    { key: "shield_sites_active", label: "Sites protected, active", unit: "count", trend: true, text: "websites used Intastellar Shield in the last 30 days" },
+    { key: "shield_sites", label: "Sites with keys", unit: "count", text: "websites have Intastellar Shield keys" },
+    { key: "shield_contacts_shown_30d", label: "Protected addresses shown (30 days)", unit: "count", text: "page views showed protected email addresses and phone numbers to people" },
+    { key: "shield_scrapers_refused_30d", label: "Scrapers refused (30 days)", unit: "count", text: "page views by scripts were refused the protected addresses" },
+];
+
 /** Why a figure has no value: a percentage needs a big enough sample, anything else can only be unavailable. */
 export function missingFigureReason(figure, figures, minSites, minRecords) {
     const sample = figure.sample ? figures?.[figure.sample] : null;

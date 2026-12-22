@@ -129,6 +129,7 @@ export const REASONS = {
     "no-interaction": "No mouse, touch or keyboard use",
     "hosting-network": "From a data centre network",
     "rate-limited": "Too many submissions from one IP",
+    "headless": "Headless browser",
     "spam-content": "Spam text (sales pitch, listing offer, SEO)",
     "sales-pitch": "Sales-like wording",
     "promotes-own-site": "Advertises the sender's own website",

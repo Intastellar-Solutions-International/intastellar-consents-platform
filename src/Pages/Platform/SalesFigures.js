@@ -2,13 +2,13 @@ import API from "../../API/api";
 import { Button, Card, ErrorState, FilterSelect, KpiTile } from "../../Components/ui";
 import { fetchJsonWithTimeout } from "../../Functions/fetchWithTimeout.js";
 import { formatDate, formatNumber, formatPercent } from "../../Functions/format.js";
-import { SALES_FIGURES, figureChange, missingFigureReason, salesSheetHtml, sameFigures } from "../../Functions/platformStats.js";
+import { SALES_FIGURES, SHIELD_FIGURES, figureChange, missingFigureReason, salesSheetHtml, sameFigures } from "../../Functions/platformStats.js";
 import TrendLineChart from "../Analytics/TrendLineChart.js";
 
 const { useState, useEffect } = React;
 
 const REFRESH_TIMEOUT_MS = 70000;
-const TREND_FIGURES = SALES_FIGURES.filter((f) => f.trend);
+const TREND_FIGURES = [...SALES_FIGURES, ...SHIELD_FIGURES].filter((f) => f.trend);
 
 function openSalesSheet(figures, asOf) {
     const sheet = window.open("", "_blank");
@@ -66,6 +66,37 @@ function TrackersCard({ figures, minSites, toggle }) {
                 <p className="tw-m-0 tw-text-sm tw-text-text-muted">
                     {figures?.sites_scanned != null ? `${formatNumber(figures.sites_scanned)} of ${minSites} sites needed` : "Not available"}
                 </p>
+            )}
+        </Card>
+    );
+}
+
+/**
+ * Intastellar Shield, from the same nightly snapshot. Off the website until
+ * switched on here (each figure separately), and never on the Consents sales sheet.
+ */
+function ShieldCard({ figures, previous, toggle }) {
+    const display = (f) => (f.unit === "percent" ? formatPercent(figures[f.key], 0) : formatNumber(figures[f.key]));
+    const delta = (f) => {
+        const value = f.trend ? figureChange(figures[f.key], previous?.[f.key]) : null;
+        return value == null ? undefined : { value, goodWhen: "up", label: "vs 30 days earlier" };
+    };
+    const known = SHIELD_FIGURES.some((f) => figures?.[f.key] != null);
+    return (
+        <Card title="Intastellar Shield" description="Spam protection and protected contacts, last 30 days. Own and test sites are left out.">
+            {!known ? (
+                <p className="tw-m-0 tw-text-sm tw-text-text-muted">No Shield figures in this snapshot yet. They're added at the next calculation; choose Calculate now.</p>
+            ) : (
+                <div className="tw-grid tw-gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+                    {SHIELD_FIGURES.map((f) => (
+                        <div key={f.key} className="tw-flex tw-flex-col tw-gap-2">
+                            {figures[f.key] == null
+                                ? <KpiTile label={f.label} value={f.needs ? `Needs ${f.needs}` : "Not available"} noData="Not shown on the website until this is available" />
+                                : <KpiTile label={f.label} value={display(f)} delta={delta(f)} />}
+                            {toggle(f.key)}
+                        </div>
+                    ))}
+                </div>
             )}
         </Card>
     );
@@ -153,6 +184,7 @@ export default function SalesFigures() {
                     </>
                 )}
             </Card>
+            {figures && <ShieldCard figures={figures} previous={view.previous?.figures} toggle={toggle} />}
             {view && (
                 <div className="tw-grid tw-gap-5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
                     <TrendCard history={view.history} />
