@@ -1,4 +1,4 @@
-const { useState, useEffect } = window.React;
+const { useState, useEffect, useRef } = window.React;
 import API from "../../../API/api.js";
 import SideNav from "../../../Components/Header/SideNav.js";
 import { reportsLinks } from "../../../Components/Header/SideNavLinks/index.js";
@@ -9,6 +9,20 @@ import "../Style.css";
 import { LEGAL_BASES, PROCESSING_PURPOSES, DEFAULT_LEGAL_BASIS } from "../../../Functions/legalBasisDefinitions.js";
 import { FRAMEWORK_IDS } from "../../../Components/AuditSnapshotCard/complianceRegions.js";
 import ServicesEditor from "./ServicesEditor.js";
+
+// Intastellar Solutions runs the platform and may set up a client's settings on its behalf
+const PLATFORM_ORGANISATION = 1;
+
+/** Client domains for the picker: the header's domain list (every domain, for organisation 1). */
+function clientDomains() {
+    try {
+        const list = JSON.parse(localStorage.getItem("domains")) || [];
+        const names = list.map((d) => (typeof d === "string" ? d : d?.domain)).filter((d) => d && d !== "combined view");
+        return [...new Set(names.map((d) => d.toLowerCase().replace(/^www\./, "")))].sort();
+    } catch {
+        return [];
+    }
+}
 
 function buildDefault() {
     const out = {};
@@ -33,6 +47,13 @@ export default function LegalBasis() {
     // defaults shown here would overwrite the real configuration.
     const [loadError, setLoadError] = useState(null);
     const [loaded, setLoaded] = useState(false);
+    const isPlatformOrg = Number(API.legalBasis.headers.Organisation) === PLATFORM_ORGANISATION;
+    // "" = the signed-in organisation; otherwise a client domain whose owner's settings are open
+    const [client, setClient] = useState("");
+    const [clientInfo, setClientInfo] = useState(null);
+    const url = client ? `${API.legalBasis.url}?client=${encodeURIComponent(client)}` : API.legalBasis.url;
+    // Only the latest load may fill the page (switching clients quickly)
+    const loadId = useRef(0);
 
     function apply(data) {
         if (data.matrix) setConfig((prev) => ({ ...prev, ...data.matrix }));
@@ -41,19 +62,28 @@ export default function LegalBasis() {
 
     function load() {
         setLoadError(null);
-        fetch(API.legalBasis.url, { headers: API.legalBasis.headers })
+        setLoaded(false);
+        setStatus(null);
+        setClientInfo(null);
+        // Another organisation's settings must never show (or be saved) on top of these defaults
+        setConfig(buildDefault());
+        setServices([]);
+        const id = ++loadId.current;
+        fetch(url, { headers: API.legalBasis.headers })
             .then(async (r) => {
-                if (!r.ok) throw new Error(`Couldn't load your legal basis settings (${r.status}).`);
-                const data = await r.json();
+                const data = await r.json().catch(() => null);
+                if (id !== loadId.current) return;
+                if (!r.ok) throw new Error(data?.error || `Couldn't load the legal basis settings (${r.status}).`);
                 // A body-level error means "nothing saved yet" (new org) —
                 // the defaults are the right starting point then.
                 if (data && typeof data === "object" && !data.error) apply(data);
+                setClientInfo(data?.client || null);
                 setLoaded(true);
             })
-            .catch((err) => setLoadError(errorMessage(err)));
+            .catch((err) => { if (id === loadId.current) setLoadError(errorMessage(err)); });
     }
 
-    useEffect(() => { load(); }, []);
+    useEffect(() => { load(); }, [client]);
 
     function setBase(fw, purposeId, value) {
         setConfig((prev) => ({
@@ -66,7 +96,7 @@ export default function LegalBasis() {
         setSaving(true);
         setStatus(null);
         setError(null);
-        fetch(API.legalBasis.url, {
+        fetch(url, {
             method: "POST",
             headers: API.legalBasis.headers,
             body: JSON.stringify({ matrix: config, services }),
@@ -76,7 +106,7 @@ export default function LegalBasis() {
                 if (!r.ok) throw new Error(data.error || "Failed to save — please try again.");
                 apply(data);
                 if (data.sync && !data.sync.ok) {
-                    setError(`Saved. The banner on your sites picks it up within 5 minutes, but the copy in each domain's config.js couldn't be updated (${data.sync.error}). Save again to retry.`);
+                    setError(`Saved. The banner on ${client ? "the client's sites" : "your sites"} picks it up within 5 minutes, but the copy in each domain's config.js couldn't be updated (${data.sync.error}). Save again to retry.`);
                     setStatus("error");
                 } else {
                     setStatus("saved");
@@ -95,14 +125,28 @@ export default function LegalBasis() {
         <>
             <SideNav links={reportsLinks} title="Settings" />
             <main className="dashboard-content settings-subpage settings-subpage--wide">
-                <StickyPageTitle title="Legal Basis Tracking" />
+                <StickyPageTitle title="Legal Basis Tracking" toolbar={isPlatformOrg ? (
+                    <label className="tw-flex tw-items-center tw-gap-2 tw-text-sm tw-text-text-muted">
+                        Settings for
+                        <select className="settings-subpage__select" style={{ maxWidth: 280 }} value={client} disabled={saving}
+                            onChange={(e) => setClient(e.target.value)}>
+                            <option value="">Intastellar Solutions</option>
+                            {clientDomains().map((d) => <option key={d} value={d}>{d}</option>)}
+                        </select>
+                    </label>
+                ) : null} />
                 <p className="settings-subpage__intro">
                     Assign a legal basis to each processing purpose under each active regulation. These
                     assignments are shown alongside consent decisions in the audit log, making it easy to
-                    demonstrate compliance during an inspection or DSR response. Services listed under
-                    The cookie banner lets “Services without consent” run before consent, and picks up changes
-                    within 5 minutes of saving.
+                    demonstrate compliance during an inspection or DSR response. The cookie banner lets
+                    “Services without consent” run before consent, and picks up changes within 5 minutes of saving.
                 </p>
+                {clientInfo && (
+                    <p className="settings-subpage__status">
+                        You're editing the settings of the client organisation that owns {clientInfo.domain} (organisation {clientInfo.organisationId}),
+                        on its behalf. They apply to every domain it has.
+                    </p>
+                )}
 
                 {loadError && (
                     <ErrorState

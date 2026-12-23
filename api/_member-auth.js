@@ -8,7 +8,7 @@ import { createHash, createHmac, timingSafeEqual } from "crypto";
  */
 const MEMBERSHIP_URL = "https://apis.intastellarsolutions.com/analytics/settings/getOrganisation";
 const CACHE_MS = 5 * 60 * 1000;
-const PLATFORM_ORGANISATION = 1;
+export const PLATFORM_ORGANISATION = 1;
 const confirmed = new Map();
 
 const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

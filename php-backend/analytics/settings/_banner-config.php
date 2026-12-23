@@ -16,6 +16,7 @@ require_once dirname(__DIR__, 2) . '/shared/auth.php';
 require_once __DIR__ . '/_banner-public.php';
 
 const MEMBERSHIP_URL = 'https://apis.intastellarsolutions.com/analytics/settings/getOrganisation';
+const PLATFORM_ORGANISATION = 1;
 const LEGAL_BASIS_START = '/* @intastellar:legal-basis:start */';
 const LEGAL_BASIS_END = '/* @intastellar:legal-basis:end */';
 
@@ -51,6 +52,8 @@ function sendBannerCors(): void
 /**
  * Stops the request unless the signed-in user belongs to $organisationId, the same check as
  * api/_member-auth.js: a valid token, then membership confirmed by getOrganisation.
+ * Members of Intastellar Solutions (organisation 1, which runs the platform) pass for any
+ * organisation, so they can set up a client's banner on its behalf.
  */
 function requireOrganisationMember(int $organisationId): string
 {
@@ -85,7 +88,7 @@ function requireOrganisationMember(int $organisationId): string
     $response = json_decode($body, true);
     $list = is_array($response) ? ($response['organisations'] ?? $response['data'] ?? (array_is_list($response) ? $response : [])) : [];
     foreach ($list as $organisation) {
-        if ((int) ($organisation['id'] ?? $organisation['organisationId'] ?? 0) !== $organisationId) continue;
+        if (!in_array((int) ($organisation['id'] ?? $organisation['organisationId'] ?? 0), [$organisationId, PLATFORM_ORGANISATION], true)) continue;
         if (!isset($organisation['users']) || !is_array($organisation['users'])) return $email;
         foreach ($organisation['users'] as $user) {
             if (strcasecmp((string) ($user['email'] ?? ''), $email) === 0) return $email;

@@ -1,5 +1,6 @@
 import { getPool } from "./_db.js";
-import { requireMember } from "./_member-auth.js";
+import { requireMember, PLATFORM_ORGANISATION } from "./_member-auth.js";
+import { normalizeBannerDomain } from "./_banner-domain.js";
 import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasis, validateMatrix, validateServices } from "./_legal-basis.js";
 
 /**
@@ -10,8 +11,49 @@ import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasi
  * GET ?organisation=ID (no login) → { legalBasis } — the block for that organisation's config.js.
  *   It's public anyway once it's in config.js, and holds no customer data.
  *
+ * ?client=DOMAIN (GET and POST): the settings of the organisation that owns DOMAIN, so
+ *   Intastellar Solutions (organisation 1) can set them up on a client's behalf. Only its
+ *   members may use it, and the owner comes from the CMP's domain list fetched with their
+ *   own login, never from the browser. The answer then carries client: { domain, organisationId }.
+ *
  * Headers: Authorization (Bearer), Organisation, X-User-Email
  */
+const DOMAINS_URL = "https://apis.intastellarsolutions.com/analytics/gdpr/getDomains";
+
+/**
+ * The organisation that owns `domain` in a getDomains answer (organisation 1 gets every
+ * row of organisation_domains). { organisationId } or { status, error }.
+ */
+export function clientOwner(list, domain) {
+    const wanted = normalizeBannerDomain(domain);
+    const rows = Array.isArray(list) ? list : list?.domains || list?.data || [];
+    if (!wanted) return { status: 400, error: "Choose a client domain" };
+    if (!Array.isArray(rows) || !rows.length) return { status: 502, error: "The CMP's domain list couldn't be read" };
+    const row = rows.find((r) => normalizeBannerDomain(typeof r === "string" ? r : r?.domain) === wanted);
+    if (!row) return { status: 404, error: `${wanted} isn't registered to any organisation` };
+    const id = parseInt(row.org_id ?? row.orgId ?? row.organisation_id ?? row.organisationId ?? row.organisation, 10);
+    if (!(id > 0)) return { status: 502, error: `The CMP's domain list doesn't say which organisation owns ${wanted}` };
+    return { organisationId: id };
+}
+
+/** Why the signed-in member may not open a client's settings, or null when they may. */
+export function clientAccessError(signedIn) {
+    return signedIn.organisationId === PLATFORM_ORGANISATION ? null : { status: 403, error: "Only Intastellar Solutions can change another organisation's settings" };
+}
+
+/** clientOwner for the signed-in admin, from the CMP as organisation 1. */
+async function clientOrganisation(req, domain, fetchImpl = fetch) {
+    try {
+        const response = await fetchImpl(DOMAINS_URL, {
+            headers: { Authorization: req.headers.authorization, Organisation: String(PLATFORM_ORGANISATION), "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(15000),
+        });
+        const body = await response.json().catch(() => null);
+        return clientOwner(response.ok ? body : null, domain);
+    } catch {
+        return { status: 502, error: "The CMP's domain list couldn't be read" };
+    }
+}
 const ALLOWED_ORIGINS = [
     "https://www.intastellarconsents.com",
     "https://www.consentsmanagement.com",
@@ -86,9 +128,21 @@ export default async function handler(req, res) {
             return res.json({ legalBasis: bannerLegalBasis(services) });
         }
 
-        const member = await requireMember(req);
-        if (member.error) return res.status(member.status).json({ error: member.error });
+        const signedIn = await requireMember(req);
+        if (signedIn.error) return res.status(signedIn.status).json({ error: signedIn.error });
         res.setHeader("Cache-Control", "private, no-store");
+
+        // Acting for a client: same login, the client's organisation
+        let member = signedIn;
+        let client = null;
+        if (req.query.client) {
+            const denied = clientAccessError(signedIn);
+            if (denied) return res.status(denied.status).json({ error: denied.error });
+            const owner = await clientOrganisation(req, req.query.client);
+            if (owner.error) return res.status(owner.status).json({ error: owner.error });
+            member = { ...signedIn, organisationId: owner.organisationId };
+            client = { domain: normalizeBannerDomain(req.query.client), organisationId: owner.organisationId };
+        }
 
         if (req.method === "POST") {
             const matrix = validateMatrix(req.body?.matrix);
@@ -96,9 +150,9 @@ export default async function handler(req, res) {
             const services = validateServices(req.body?.services);
             if (services.error) return res.status(400).json({ error: services.error });
             await saveLegalBasis(db, member.organisationId, { matrix: matrix.matrix, services: services.services }, member.email);
-            return res.json({ ...view(await readLegalBasis(db, member.organisationId)), sync: await syncBannerConfigs(req, member) });
+            return res.json({ ...view(await readLegalBasis(db, member.organisationId)), client, sync: await syncBannerConfigs(req, member) });
         }
-        return res.json(view(await readLegalBasis(db, member.organisationId)));
+        return res.json({ ...view(await readLegalBasis(db, member.organisationId)), client });
     } catch (err) {
         console.error("[legal-basis]", err.message);
         return res.status(500).json({ error: "Could not load the legal basis settings" });
