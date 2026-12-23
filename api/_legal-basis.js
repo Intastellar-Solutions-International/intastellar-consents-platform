@@ -86,11 +86,18 @@ export function validateServices(input) {
 }
 
 /**
- * What config.js carries as settings.legalBasis. Services that store or read on the device are
- * left out: ePrivacy Art. 5(3) needs consent for that whatever the GDPR basis, so they stay
- * with the consent categories. The banner checks deviceAccess too, for hand-edited files.
+ * What config.js carries as settings.legalBasis, and what banner-legal-basis.php serves:
+ *
+ *   services: the services that may run before consent. Those that store or read on the device
+ *     are left out: ePrivacy Art. 5(3) needs consent for that whatever the GDPR basis, so they
+ *     stay with the consent categories. The banner checks deviceAccess too, for hand-edited files.
+ *   purposes: the page's table, regulation → purpose → legal basis ({ GDPR: { analytics:
+ *     "legitimate_interest", … } }), so the banner can show and record which basis applies.
+ *     It changes no blocking: the banner's categories set cookies, which needs consent.
  */
-export function bannerLegalBasis(services) {
+export function bannerLegalBasis(services, matrix) {
+    const purposes = validateMatrix(matrix || {}).matrix || {};
+    for (const framework of Object.keys(purposes)) if (!Object.keys(purposes[framework]).length) delete purposes[framework];
     return {
         services: (services || []).filter((s) => !s.deviceAccess && SERVICE_BASES.includes(s.basis)).map((s) => ({
             id: s.id,
@@ -99,6 +106,7 @@ export function bannerLegalBasis(services) {
             basis: s.basis,
             match: s.hosts.map(hostPattern),
         })),
+        ...(Object.keys(purposes).length ? { purposes } : {}),
     };
 }
 

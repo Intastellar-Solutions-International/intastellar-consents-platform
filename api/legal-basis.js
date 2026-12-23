@@ -8,7 +8,8 @@ import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasi
  *
  * GET                    → { matrix, services, banner, updated_at, updated_by }
  * POST { matrix, services } → the same, after saving
- * GET ?organisation=ID (no login) → { legalBasis } — the block for that organisation's config.js.
+ * GET ?organisation=ID (no login) → { legalBasis: { services, purposes } } — the block for that organisation's
+ *   config.js and banner-legal-basis.php.
  *   It's public anyway once it's in config.js, and holds no customer data.
  *
  * ?client=DOMAIN (GET and POST): the settings of the organisation that owns DOMAIN, so
@@ -33,7 +34,8 @@ export function ownerResult(status, text) {
     if (status === 200 && id > 0) return { organisationId: id };
     if (status === 404) return { status: 404, error: body?.error || "That domain isn't registered to any organisation" };
     if (status === 403) return { status: 403, error: body?.error || "Only Intastellar Solutions can change another organisation's settings" };
-    const detail = typeof body?.error === "string" ? body.error : typeof body === "string" ? body : String(text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    const REASONS = { "no-db-config": "db-config.php is missing next to domain-owner.php", "db-connect": "the login in db-config.php was refused" };
+    const detail = typeof body?.error === "string" ? body.error + (REASONS[body.reason] ? ` (${REASONS[body.reason]})` : "") : typeof body === "string" ? body : String(text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
     return { status: 502, error: `The domain's organisation couldn't be looked up${detail ? `: ${detail}` : ` (the server answered ${status})`}` };
 }
 
@@ -68,7 +70,7 @@ const ALLOWED_ORIGINS = [
 
 const SYNC_URL = "https://apis.intastellarsolutions.com/analytics/settings/legal-basis-sync";
 
-const view = (stored) => ({ ...stored, banner: bannerLegalBasis(stored.services) });
+const view = (stored) => ({ ...stored, banner: bannerLegalBasis(stored.services, stored.matrix) });
 
 /**
  * What legal-basis-sync.php answered, as { ok, updated, skipped } or { ok: false, error, status, detail }.
@@ -126,10 +128,10 @@ export default async function handler(req, res) {
         if (req.method === "GET" && req.query.organisation) {
             const organisationId = parseInt(req.query.organisation, 10);
             if (!organisationId) return res.status(400).json({ error: "Invalid organisation" });
-            const { services } = await readLegalBasis(db, organisationId);
+            const { services, matrix } = await readLegalBasis(db, organisationId);
             // Read by legal-basis-sync.php right after a save, so a cached copy would write the old services.
             res.setHeader("Cache-Control", "no-store");
-            return res.json({ legalBasis: bannerLegalBasis(services) });
+            return res.json({ legalBasis: bannerLegalBasis(services, matrix) });
         }
 
         const signedIn = await requireMember(req);
