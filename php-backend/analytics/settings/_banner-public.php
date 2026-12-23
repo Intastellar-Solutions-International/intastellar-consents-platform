@@ -17,6 +17,7 @@ function normalizeBannerDomain($raw): ?string
     $host = preg_replace('#^[a-z][a-z0-9+.-]*://#', '', $host);
     $host = preg_split('#[/?\#:]#', $host)[0];
     $host = preg_replace('/^www\./', '', rtrim($host, '.'));
+    if ($host === '') return null; // idn_to_ascii throws on an empty string in PHP 8
     $ascii = function_exists('idn_to_ascii') ? idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46) : $host;
     return ($ascii && preg_match(DOMAIN_PATTERN, $ascii)) ? $ascii : null;
 }

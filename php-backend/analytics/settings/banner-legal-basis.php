@@ -128,13 +128,20 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     }
 
     $json = null;
+    // Which step failed, for the 503 (no credentials or paths in it)
+    $reason = 'no-db-config';
     $dbConfig = is_file(__DIR__ . '/db-config.php') ? require __DIR__ . '/db-config.php' : null;
-    $db = is_array($dbConfig) ? @mysqli_connect($dbConfig['host'], $dbConfig['username'], $dbConfig['password'], $dbConfig['dbname']) : false;
-    if ($db) {
-        $organisationId = legalBasisOrganisationFor($db, $domain);
-        $legalBasis = $organisationId ? fetchLegalBasis($organisationId) : ['services' => []];
-        if ($legalBasis !== null) {
-            $json = json_encode(['legalBasis' => legalBasisForBanner($legalBasis)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if (is_array($dbConfig)) {
+        $reason = 'db-connect';
+        mysqli_report(MYSQLI_REPORT_OFF);
+        $db = @mysqli_connect($dbConfig['host'] ?? '', $dbConfig['username'] ?? '', $dbConfig['password'] ?? '', $dbConfig['dbname'] ?? '');
+        if ($db) {
+            $reason = 'platform';
+            $organisationId = legalBasisOrganisationFor($db, $domain);
+            $legalBasis = $organisationId ? fetchLegalBasis($organisationId) : ['services' => []];
+            if ($legalBasis !== null) {
+                $json = json_encode(['legalBasis' => legalBasisForBanner($legalBasis)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            }
         }
     }
 
@@ -142,7 +149,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
         // The platform or the database is down: the last good answer, if it isn't too old.
         $cached = ($mtime !== false && time() - (int) $mtime < BANNER_LEGAL_BASIS_STALE) ? @file_get_contents($cache) : false;
         if ($cached !== false) sendLegalBasis(200, $cached, 60);
-        sendLegalBasis(503, '{"error":"Legal basis settings unavailable"}', 0);
+        sendLegalBasis(503, json_encode(['error' => 'Legal basis settings unavailable', 'reason' => $reason]), 0);
     }
 
     if (!is_dir(dirname($cache))) @mkdir(dirname($cache), 0700, true);
