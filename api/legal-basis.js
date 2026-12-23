@@ -13,27 +13,28 @@ import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasi
  *
  * ?client=DOMAIN (GET and POST): the settings of the organisation that owns DOMAIN, so
  *   Intastellar Solutions (organisation 1) can set them up on a client's behalf. Only its
- *   members may use it, and the owner comes from the CMP's domain list fetched with their
- *   own login, never from the browser. The answer then carries client: { domain, organisationId }.
+ *   members may use it, and the owner comes from organisation_domains through the PHP
+ *   server's domain-owner endpoint, which checks the same login again, never from the
+ *   browser. The answer then carries client: { domain, organisationId }.
  *
  * Headers: Authorization (Bearer), Organisation, X-User-Email
  */
-const DOMAINS_URL = "https://apis.intastellarsolutions.com/analytics/gdpr/getDomains";
+const OWNER_URL = "https://apis.intastellarsolutions.com/analytics/settings/domain-owner";
 
 /**
- * The organisation that owns `domain` in a getDomains answer (organisation 1 gets every
- * row of organisation_domains). { organisationId } or { status, error }.
+ * What domain-owner.php answered, as { organisationId } or { status, error }.
+ * Anything but a positive organisation id is an error, so a PHP warning page or a bare
+ * "Err_Token_Not_Found" can never pick an organisation.
  */
-export function clientOwner(list, domain) {
-    const wanted = normalizeBannerDomain(domain);
-    const rows = Array.isArray(list) ? list : list?.domains || list?.data || [];
-    if (!wanted) return { status: 400, error: "Choose a client domain" };
-    if (!Array.isArray(rows) || !rows.length) return { status: 502, error: "The CMP's domain list couldn't be read" };
-    const row = rows.find((r) => normalizeBannerDomain(typeof r === "string" ? r : r?.domain) === wanted);
-    if (!row) return { status: 404, error: `${wanted} isn't registered to any organisation` };
-    const id = parseInt(row.org_id ?? row.orgId ?? row.organisation_id ?? row.organisationId ?? row.organisation, 10);
-    if (!(id > 0)) return { status: 502, error: `The CMP's domain list doesn't say which organisation owns ${wanted}` };
-    return { organisationId: id };
+export function ownerResult(status, text) {
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* not JSON */ }
+    const id = parseInt(body?.organisationId, 10);
+    if (status === 200 && id > 0) return { organisationId: id };
+    if (status === 404) return { status: 404, error: body?.error || "That domain isn't registered to any organisation" };
+    if (status === 403) return { status: 403, error: body?.error || "Only Intastellar Solutions can change another organisation's settings" };
+    const detail = typeof body?.error === "string" ? body.error : typeof body === "string" ? body : String(text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    return { status: 502, error: `The domain's organisation couldn't be looked up${detail ? `: ${detail}` : ` (the server answered ${status})`}` };
 }
 
 /** Why the signed-in member may not open a client's settings, or null when they may. */
@@ -41,17 +42,20 @@ export function clientAccessError(signedIn) {
     return signedIn.organisationId === PLATFORM_ORGANISATION ? null : { status: 403, error: "Only Intastellar Solutions can change another organisation's settings" };
 }
 
-/** clientOwner for the signed-in admin, from the CMP as organisation 1. */
-async function clientOrganisation(req, domain, fetchImpl = fetch) {
+/** The organisation that owns `domain`, asked as the signed-in admin. */
+async function clientOrganisation(req, signedIn, domain, fetchImpl = fetch) {
+    const wanted = normalizeBannerDomain(domain);
+    if (!wanted) return { status: 400, error: "Choose a client domain" };
     try {
-        const response = await fetchImpl(DOMAINS_URL, {
-            headers: { Authorization: req.headers.authorization, Organisation: String(PLATFORM_ORGANISATION), "Content-Type": "application/json" },
+        const response = await fetchImpl(OWNER_URL, {
+            method: "POST",
+            headers: { Authorization: req.headers.authorization, "X-User-Email": signedIn.email, "Content-Type": "application/json" },
+            body: JSON.stringify({ domain: wanted }),
             signal: AbortSignal.timeout(15000),
         });
-        const body = await response.json().catch(() => null);
-        return clientOwner(response.ok ? body : null, domain);
-    } catch {
-        return { status: 502, error: "The CMP's domain list couldn't be read" };
+        return ownerResult(response.status, await response.text());
+    } catch (err) {
+        return { status: 502, error: `The domain's organisation couldn't be looked up (${err.message})` };
     }
 }
 const ALLOWED_ORIGINS = [
@@ -138,7 +142,7 @@ export default async function handler(req, res) {
         if (req.query.client) {
             const denied = clientAccessError(signedIn);
             if (denied) return res.status(denied.status).json({ error: denied.error });
-            const owner = await clientOrganisation(req, req.query.client);
+            const owner = await clientOrganisation(req, signedIn, req.query.client);
             if (owner.error) return res.status(owner.status).json({ error: owner.error });
             member = { ...signedIn, organisationId: owner.organisationId };
             client = { domain: normalizeBannerDomain(req.query.client), organisationId: owner.organisationId };
