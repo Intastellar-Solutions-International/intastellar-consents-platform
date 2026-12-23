@@ -31,4 +31,28 @@ test('banner legal basis: the banner gets only what it reads', function () {
         ['id' => 'hubspot-forms', 'name' => 'HubSpot Forms', 'purpose' => 'functional', 'basis' => 'legitimate_interest', 'match' => ['hsforms\\.net']],
     ]]);
     eq(legalBasisForBanner(null), ['services' => []]);
+    eq(legalBasisForBanner(['services' => [], 'purposes' => [
+        'GDPR' => ['analytics' => 'legitimate_interest', 'marketing' => 'consent', 'x' => '<b>'],
+        'bad key' => ['analytics' => 'consent'],
+    ]]), ['services' => [], 'purposes' => ['GDPR' => ['analytics' => 'legitimate_interest', 'marketing' => 'consent']]]);
+});
+
+load_functions("$ROOT/analytics/settings/_banner-public.php", ['bannerTokenClaims', 'isPlatformMember']);
+
+test('domain owner: only a member of organisation 1 passes', function () {
+    eq(isPlatformMember([['id' => 1, 'users' => [['email' => 'Felix@x.dk']]]], 'felix@x.dk'), true);
+    eq(isPlatformMember(['organisations' => [['id' => 7, 'users' => [['email' => 'a@x.dk']]]]], 'a@x.dk'), false, 'a client member');
+    eq(isPlatformMember([['id' => 1, 'users' => [['email' => 'other@x.dk']]]], 'a@x.dk'), false, 'not in its users');
+    eq(isPlatformMember('Err_Login_Expired', 'a@x.dk'), false);
+    eq(isPlatformMember(null, 'a@x.dk'), false);
+});
+
+test('domain owner: token claims from a plain or base64-wrapped JWT, never an expired one', function () {
+    $payload = rtrim(strtr(base64_encode(json_encode(['email' => 'a@x.dk', 'exp' => time() + 60])), '+/', '-_'), '=');
+    $jwt = "h.$payload.s";
+    eq(bannerTokenClaims("Bearer $jwt")['email'], 'a@x.dk');
+    eq(bannerTokenClaims('Bearer ' . base64_encode($jwt))['email'], 'a@x.dk');
+    $old = rtrim(strtr(base64_encode(json_encode(['email' => 'a@x.dk', 'exp' => time() - 1])), '+/', '-_'), '=');
+    eq(bannerTokenClaims("Bearer h.$old.s"), null);
+    eq(bannerTokenClaims('Basic abc'), null);
 });

@@ -77,16 +77,16 @@ test("legal-basis sync: only a real answer counts as done, and the PHP error is 
     assert.equal(syncResult(200, "{}").ok, false, "a 200 without the updated list isn't a success");
 });
 
-test("legal basis for a client: the owner comes from the CMP's domain list", async () => {
-    const { clientOwner } = await import("../api/legal-basis.js");
-    const rows = [{ org_id: "7", domain: "asasoftware.aero" }, { org_id: "1", domain: "www.intastellar.eu" }, { domain: "nobody.com" }];
-    assert.deepStrictEqual(clientOwner(rows, "https://www.asasoftware.aero/"), { organisationId: 7 });
-    assert.deepStrictEqual(clientOwner(rows, "intastellar.eu"), { organisationId: 1 }, "www and scheme don't matter");
-    assert.deepStrictEqual(clientOwner({ domains: [{ organisationId: 9, domain: "x.dk" }] }, "x.dk"), { organisationId: 9 });
-    assert.equal(clientOwner(rows, "unknown.dk").status, 404);
-    assert.equal(clientOwner(rows, "nobody.com").status, 502, "a row without an owner isn't guessed");
-    assert.equal(clientOwner("Err_Login_Expired", "x.dk").status, 502);
-    assert.equal(clientOwner(rows, "").status, 400);
+test("legal basis for a client: the owner comes from domain-owner.php, never from a guess", async () => {
+    const { ownerResult } = await import("../api/legal-basis.js");
+    assert.deepStrictEqual(ownerResult(200, '{"domain":"asasoftware.aero","organisationId":7}'), { organisationId: 7 });
+    assert.equal(ownerResult(404, '{"error":"asasoftware.aero isn\'t registered to any organisation"}').status, 404);
+    assert.equal(ownerResult(403, "{}").status, 403);
+    const warning = ownerResult(200, '<b>Warning</b>: x "Err_Token_Not_Found"');
+    assert.equal(warning.status, 502, "a 200 without an organisation id isn't an answer");
+    assert.match(warning.error, /Err_Token_Not_Found/);
+    assert.equal(ownerResult(200, '{"organisationId":0}').status, 502);
+    assert.match(ownerResult(503, '{"error":"The domain database couldn\'t be reached","reason":"no-db-config"}').error, /database couldn't be reached \(db-config\.php is missing next to domain-owner\.php\)/);
 });
 
 test("legal basis for a client: only Intastellar Solutions may ask", async () => {

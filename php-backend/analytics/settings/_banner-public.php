@@ -33,3 +33,70 @@ function fetchLegalBasis(int $organisationId): ?array
     $data = json_decode($body, true);
     return is_array($data['legalBasis'] ?? null) ? $data['legalBasis'] : null;
 }
+
+/** The banner settings database, from db-config.php next to these files; null when it can't be reached. */
+function bannerDb(): ?mysqli
+{
+    $config = is_file(__DIR__ . '/db-config.php') ? require __DIR__ . '/db-config.php' : null;
+    if (!is_array($config)) return null;
+    mysqli_report(MYSQLI_REPORT_OFF);
+    $db = @mysqli_connect($config['host'] ?? '', $config['username'] ?? '', $config['password'] ?? '', $config['dbname'] ?? '');
+    return $db ?: null;
+}
+
+/** The claims of an Intastellar Accounts token (plain JWT or base64 of one); null when unreadable or expired. */
+function bannerTokenClaims(string $authorization): ?array
+{
+    if (!preg_match('/^Bearer\s+(\S+)$/i', $authorization, $m)) return null;
+    $jwt = substr_count($m[1], '.') === 2 ? $m[1] : (string) base64_decode($m[1], true);
+    $parts = explode('.', $jwt);
+    if (count($parts) !== 3) return null;
+    $claims = json_decode((string) base64_decode(strtr($parts[1], '-_', '+/')), true);
+    if (!is_array($claims) || (isset($claims['exp']) && $claims['exp'] < time())) return null;
+    return $claims;
+}
+
+/**
+ * The email of the signed-in member of Intastellar Solutions (organisation 1, which runs the
+ * platform), or null. The accounts service confirms the session and the membership, as
+ * api/_member-auth.js does; the token's email must match the X-User-Email header.
+ */
+function platformAdminEmail(string $authorization, string $userEmail): ?string
+{
+    $claims = bannerTokenClaims($authorization);
+    if (!$claims) return null;
+    $email = null;
+    foreach ([$claims['email'] ?? null, $claims['user']['email'] ?? null, $claims['data']['email'] ?? null, $claims['sub'] ?? null] as $candidate) {
+        if (is_string($candidate) && strpos($candidate, '@') !== false) { $email = $candidate; break; }
+    }
+    if ($email && $userEmail && strcasecmp($email, $userEmail) !== 0) return null;
+    $email = $email ?: $userEmail;
+    if (!$email) return null;
+
+    $ch = curl_init('https://apis.intastellarsolutions.com/analytics/settings/getOrganisation');
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_HTTPHEADER => ['Authorization: ' . $authorization, 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode(['organisationMember' => $email]),
+    ]);
+    $body = curl_exec($ch);
+    $response = is_string($body) ? json_decode($body, true) : null;
+    return isPlatformMember($response, $email) ? $email : null;
+}
+
+/** Whether a getOrganisation answer lists $email in organisation 1. */
+function isPlatformMember($response, string $email): bool
+{
+    if (!is_array($response)) return false;
+    $list = $response['organisations'] ?? $response['data'] ?? (array_values($response) === $response ? $response : []);
+    foreach ((array) $list as $organisation) {
+        if (!is_array($organisation) || (int) ($organisation['id'] ?? $organisation['organisationId'] ?? 0) !== 1) continue;
+        if (!isset($organisation['users']) || !is_array($organisation['users'])) return true;
+        foreach ($organisation['users'] as $user) {
+            if (strcasecmp((string) ($user['email'] ?? ''), $email) === 0) return true;
+        }
+    }
+    return false;
+}

@@ -77,7 +77,17 @@ function legalBasisForBanner(?array $legalBasis): array
             'match' => array_values(array_map('strval', $s['match'])),
         ];
     }
-    return ['services' => $services];
+    // Regulation → purpose → legal basis, from the page's table: short ids only
+    $purposes = [];
+    foreach ((is_array($legalBasis['purposes'] ?? null) ? $legalBasis['purposes'] : []) as $framework => $row) {
+        if (!is_string($framework) || !preg_match('/^[A-Z0-9]{2,10}$/', $framework) || !is_array($row)) continue;
+        foreach ($row as $purpose => $basis) {
+            if (is_string($purpose) && preg_match('/^[a-z]{2,30}$/', $purpose) && is_string($basis) && preg_match('/^[a-z_]{2,40}$/', $basis)) {
+                $purposes[$framework][$purpose] = $basis;
+            }
+        }
+    }
+    return $purposes ? ['services' => $services, 'purposes' => $purposes] : ['services' => $services];
 }
 
 function sendLegalBasis(int $status, string $json, int $maxAge): void
