@@ -7,7 +7,8 @@ const blankService = () => ({ name: "", hosts: "", purpose: "functional", basis:
 
 /*
  * Services the site runs without consent, e.g. a HubSpot form under legitimate interest.
- * Saved with the rest of the page; the banner gets them through the domain's config.js.
+ * Saved with the rest of the page; the banner gets them through the domain's config.js and
+ * fetches the current list on every page load (php-backend/analytics/settings/banner-legal-basis.php).
  */
 export default function ServicesEditor({ services, onChange }) {
     const update = (index, patch) => onChange(services.map((s, i) => (i === index ? { ...s, ...patch } : s)));

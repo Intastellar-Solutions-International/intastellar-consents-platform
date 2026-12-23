@@ -1,0 +1,136 @@
+<?php
+/**
+ * GET /analytics/settings/banner-legal-basis?domain=example.com
+ *   → { "legalBasis": { "services": [{ id, name, purpose, basis, match }] } }
+ *
+ * The Legal Basis Tracking services of the organisation that owns the domain,
+ * for the cookie banner: it fetches this on page load and lets those services
+ * through, so a change reaches the banner within minutes even when config.js
+ * couldn't be rewritten (legal-basis-sync.php). The same block config.js
+ * carries, so it's public anyway, and it holds no visitor or customer data.
+ *
+ * Answered from a 5-minute cache per domain (Varnish and the browser keep it
+ * too). When the platform can't be reached, the last good answer is served;
+ * a domain no organisation owns gets an empty list.
+ */
+require_once __DIR__ . '/_banner-config.php';
+
+const BANNER_LEGAL_BASIS_TTL = 300;       // seconds an answer is fresh
+const BANNER_LEGAL_BASIS_STALE = 86400;   // how long a stale answer may stand in when the platform is down
+
+/**
+ * "shop.example.co.uk" → ["shop.example.co.uk", "example.co.uk"]: the domain, then its
+ * parents. A parent like "co.uk" is never tried, so whoever registered such a suffix
+ * couldn't hand their list to every site under it.
+ */
+function legalBasisCandidateDomains(string $domain): array
+{
+    $labels = explode('.', $domain);
+    $out = [$domain];
+    for ($i = 1; count($labels) - $i >= 2; $i++) {
+        $parent = array_slice($labels, $i);
+        if (count($parent) === 2 && in_array($parent[0], ['co', 'com', 'org', 'net', 'ac', 'gov', 'edu', 'or', 'ne', 'go', 'gv', 'mil', 'nom', 'ltd', 'plc', 'sch'], true)) break;
+        $out[] = implode('.', $parent);
+    }
+    return $out;
+}
+
+/** The organisation that has the domain, or one of its parents, in its domains; 0 when none does. */
+function legalBasisOrganisationFor(mysqli $db, string $domain): int
+{
+    // Stored as add-domain.php writes them, or with www. as older rows have them
+    $query = mysqli_prepare($db, 'SELECT org_id FROM organisation_domains WHERE domain = ? OR domain = ? LIMIT 1');
+    foreach (legalBasisCandidateDomains($domain) as $candidate) {
+        $plain = $candidate;
+        $www = 'www.' . $candidate;
+        mysqli_stmt_bind_param($query, 'ss', $plain, $www);
+        mysqli_stmt_execute($query);
+        $row = mysqli_fetch_assoc(mysqli_stmt_get_result($query));
+        if ($row && (int) $row['org_id'] > 0) return (int) $row['org_id'];
+    }
+    return 0;
+}
+
+function legalBasisCachePath(string $domain): string
+{
+    return sys_get_temp_dir() . '/inta-banner-legal-basis/' . $domain . '.json';
+}
+
+/** Whether a cached answer written at $mtime may be served at $now without asking again. */
+function legalBasisCacheFresh($mtime, int $now): bool
+{
+    return $mtime !== false && $now - (int) $mtime < BANNER_LEGAL_BASIS_TTL;
+}
+
+/** Only what the banner reads, whatever else the platform's block carries. */
+function legalBasisForBanner(?array $legalBasis): array
+{
+    $services = [];
+    foreach (($legalBasis['services'] ?? []) as $s) {
+        if (!is_array($s) || empty($s['id']) || empty($s['basis']) || empty($s['match']) || !is_array($s['match'])) continue;
+        $services[] = [
+            'id' => (string) $s['id'],
+            'name' => (string) ($s['name'] ?? $s['id']),
+            'purpose' => (string) ($s['purpose'] ?? ''),
+            'basis' => (string) $s['basis'],
+            'match' => array_values(array_map('strval', $s['match'])),
+        ];
+    }
+    return ['services' => $services];
+}
+
+function sendLegalBasis(int $status, string $json, int $maxAge): void
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Access-Control-Allow-Origin: *');
+    header('Cache-Control: ' . ($maxAge > 0 ? "public, max-age=$maxAge, stale-while-revalidate=600" : 'no-store'));
+    header('Vary: Origin');
+    echo $json;
+    exit;
+}
+
+// Only when requested, not when the tests load the functions above.
+if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
+        header('Access-Control-Allow-Origin: *');
+        header('Access-Control-Allow-Methods: GET, OPTIONS');
+        header('Access-Control-Max-Age: 86400');
+        http_response_code(204);
+        exit;
+    }
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') sendLegalBasis(405, '{"error":"Method not allowed"}', 0);
+
+    $domain = normalizeBannerDomain($_GET['domain'] ?? '');
+    if (!$domain) sendLegalBasis(400, '{"error":"Invalid domain"}', 0);
+
+    $cache = legalBasisCachePath($domain);
+    $mtime = @filemtime($cache);
+    if (legalBasisCacheFresh($mtime, time())) {
+        $cached = @file_get_contents($cache);
+        if ($cached !== false) sendLegalBasis(200, $cached, BANNER_LEGAL_BASIS_TTL - (time() - (int) $mtime));
+    }
+
+    $json = null;
+    $dbConfig = require __DIR__ . '/db-config.php';
+    $db = @mysqli_connect($dbConfig['host'], $dbConfig['username'], $dbConfig['password'], $dbConfig['dbname']);
+    if ($db) {
+        $organisationId = legalBasisOrganisationFor($db, $domain);
+        $legalBasis = $organisationId ? fetchLegalBasis($organisationId) : ['services' => []];
+        if ($legalBasis !== null) {
+            $json = json_encode(['legalBasis' => legalBasisForBanner($legalBasis)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        }
+    }
+
+    if ($json === null) {
+        // The platform or the database is down: the last good answer, if it isn't too old.
+        $cached = ($mtime !== false && time() - (int) $mtime < BANNER_LEGAL_BASIS_STALE) ? @file_get_contents($cache) : false;
+        if ($cached !== false) sendLegalBasis(200, $cached, 60);
+        sendLegalBasis(503, '{"error":"Legal basis settings unavailable"}', 0);
+    }
+
+    if (!is_dir(dirname($cache))) @mkdir(dirname($cache), 0700, true);
+    $tmp = $cache . '.' . bin2hex(random_bytes(4)) . '.tmp';
+    if (@file_put_contents($tmp, $json, LOCK_EX) !== false) @rename($tmp, $cache);
+    sendLegalBasis(200, $json, BANNER_LEGAL_BASIS_TTL);
+}

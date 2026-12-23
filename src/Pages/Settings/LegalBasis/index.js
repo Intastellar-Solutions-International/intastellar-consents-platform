@@ -76,7 +76,7 @@ export default function LegalBasis() {
                 if (!r.ok) throw new Error(data.error || "Failed to save — please try again.");
                 apply(data);
                 if (data.sync && !data.sync.ok) {
-                    setError(`Saved, but the banner on your sites isn't updated yet: ${data.sync.error}. Save again to retry.`);
+                    setError(`Saved. The banner on your sites picks it up within 5 minutes, but the copy in each domain's config.js couldn't be updated (${data.sync.error}). Save again to retry.`);
                     setStatus("error");
                 } else {
                     setStatus("saved");
@@ -100,7 +100,8 @@ export default function LegalBasis() {
                     Assign a legal basis to each processing purpose under each active regulation. These
                     assignments are shown alongside consent decisions in the audit log, making it easy to
                     demonstrate compliance during an inspection or DSR response. Services listed under
-                    “Services without consent” are passed to the cookie banner through each domain's config.js.
+                    The cookie banner lets “Services without consent” run before consent, and picks up changes
+                    within 5 minutes of saving.
                 </p>
 
                 {loadError && (
