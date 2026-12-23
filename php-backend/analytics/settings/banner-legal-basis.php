@@ -91,8 +91,23 @@ function sendLegalBasis(int $status, string $json, int $maxAge): void
     exit;
 }
 
+/** A crash as JSON with its cause (server paths removed), instead of an empty 500. */
+function legalBasisCrashReport(): void
+{
+    $e = error_get_last();
+    if (!$e || !in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true) || headers_sent()) return;
+    $message = preg_replace('#(/[^\s:\'"]+)+/#', '', (string) $e['message']);
+    error_log('[banner-legal-basis] ' . $e['message'] . ' in ' . $e['file'] . ':' . $e['line']);
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Access-Control-Allow-Origin: *');
+    header('Cache-Control: no-store');
+    echo json_encode(['error' => 'Server error', 'detail' => substr($message, 0, 300)]);
+}
+
 // Only when requested, not when the tests load the functions above.
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    register_shutdown_function('legalBasisCrashReport');
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
         header('Access-Control-Allow-Origin: *');
         header('Access-Control-Allow-Methods: GET, OPTIONS');
@@ -113,8 +128,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     }
 
     $json = null;
-    $dbConfig = require __DIR__ . '/db-config.php';
-    $db = @mysqli_connect($dbConfig['host'], $dbConfig['username'], $dbConfig['password'], $dbConfig['dbname']);
+    $dbConfig = is_file(__DIR__ . '/db-config.php') ? require __DIR__ . '/db-config.php' : null;
+    $db = is_array($dbConfig) ? @mysqli_connect($dbConfig['host'], $dbConfig['username'], $dbConfig['password'], $dbConfig['dbname']) : false;
     if ($db) {
         $organisationId = legalBasisOrganisationFor($db, $domain);
         $legalBasis = $organisationId ? fetchLegalBasis($organisationId) : ['services' => []];

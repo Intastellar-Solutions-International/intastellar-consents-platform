@@ -12,7 +12,8 @@ const DOMAIN_PATTERN = '/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.
 /** "https://www.Exämple.com/x" → "xn--exmple-cua.com"; null when it isn't a domain. Only these ever reach a file path. */
 function normalizeBannerDomain($raw): ?string
 {
-    $host = mb_strtolower(trim((string) $raw));
+    // mbstring isn't on every server; idn_to_ascii lowercases non-ASCII letters anyway
+    $host = function_exists('mb_strtolower') ? mb_strtolower(trim((string) $raw)) : strtolower(trim((string) $raw));
     $host = preg_replace('#^[a-z][a-z0-9+.-]*://#', '', $host);
     $host = preg_split('#[/?\#:]#', $host)[0];
     $host = preg_replace('/^www\./', '', rtrim($host, '.'));
