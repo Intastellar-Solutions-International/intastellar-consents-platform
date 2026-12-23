@@ -42,3 +42,34 @@ test("a stored scan that filed the Shield host under Consents is corrected on re
     assert.equal(t.bannerCategory, "security");
     assert.equal(t.consentPhase, "pre");
 });
+
+test("HubSpot's loader before consent isn't tracking; its pixel or analytics before consent is", async () => {
+    const { groupTransfersByVendor, complianceFindings, vendorTotals } = await import("../api/_transfer-compliance.js");
+    const { summarizeScan } = await import("../api/_report-html.js");
+    const host = (h, category, consentPhase) => ({ host: h, service: "HubSpot", category, consentPhase, dataRegion: "non-eu" });
+    // asasoftware.aero, 18 Dec: loader + forms/chat early, tracking and ads after consent
+    const held = [
+        host("js.hs-scripts.com", "advertising", "pre"), host("js-eu1.hs-scripts.com", "advertising", "pre"),
+        host("js-eu1.hscollectedforms.net", "functional", "pre"), host("js-eu1.usemessages.com", "functional", "pre"),
+        host("js-eu1.hs-analytics.net", "advertising", "post"), host("js-eu1.hsadspixel.net", "advertising", "post"),
+    ];
+    const [v] = groupTransfersByVendor(held);
+    assert.equal(v.consentPhase, "pre");
+    assert.equal(v.trackingBeforeConsent, 0);
+    assert.equal(v.loaderBeforeConsent, true);
+    assert.deepEqual(complianceFindings([v], {}, { phaseKnown: true }).filter((f) => f.kind === "consent"), []);
+    assert.equal(vendorTotals([v]).preConsentTracking, 0);
+    const report = summarizeScan({ scanned_at: new Date().toISOString(), consent_phase_known: true, pre_consent_transfers: held });
+    assert.deepEqual(report.trackers, []);
+    assert.deepEqual(report.ipTransfers, ["HubSpot"], "the loader still shares the IP address");
+    // The pixel loading early is still a finding, counted by the hosts that need consent
+    const [leak] = groupTransfersByVendor([...held, host("js-eu1.hsadspixel.net", "advertising", "pre")]);
+    assert.equal(leak.trackingBeforeConsent, 1);
+    const [finding] = complianceFindings([leak], {}, { phaseKnown: true }).filter((f) => f.kind === "consent");
+    assert.equal(finding.title, "HubSpot loads 1 host before consent");
+    // Other vendors are unchanged
+    const [ga] = groupTransfersByVendor([{ host: "www.google-analytics.com", service: "Google Analytics", category: "analytics", consentPhase: "pre" }]);
+    assert.equal(ga.trackingBeforeConsent, 1);
+    const [gtm] = groupTransfersByVendor([{ host: "www.googletagmanager.com", service: "Google Tag Manager", category: "analytics", consentPhase: "pre" }]);
+    assert.equal(gtm.trackingBeforeConsent, 0);
+});

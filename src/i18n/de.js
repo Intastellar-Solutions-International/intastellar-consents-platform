@@ -2424,6 +2424,8 @@ const de = {
     "{n} pages checked in the last 30 days, last on {date}.": "{n} Seiten in den letzten 30 Tagen geprüft, zuletzt am {date}.",
     "{n} views from local test sites (localhost) are left out.": "{n} Aufrufe von lokalen Testseiten (localhost) sind ausgenommen.",
     "schema markup": "Schema-Markup",
+    "React 18 or newer. The component replaces step 1: it loads the script and adds the token when the form is sent, before your onSubmit runs. For code that sends without a form, use useIntaShield() and execute().": "React 18 oder neuer. Die Komponente ersetzt Schritt 1: Sie lädt das Skript und fügt das Token beim Absenden hinzu, bevor dein onSubmit läuft. Für Code, der ohne Formular sendet, nutze useIntaShield() und execute().",
+    "In Next.js server components, <ProtectedEmail> and <ProtectedPhone> hide email addresses and phone numbers from scrapers.": "In Next.js-Serverkomponenten verbergen <ProtectedEmail> und <ProtectedPhone> E-Mail-Adressen und Telefonnummern vor Scrapern.",
 };
 
 export default de;

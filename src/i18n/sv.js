@@ -2424,6 +2424,8 @@ const sv = {
     "{n} pages checked in the last 30 days, last on {date}.": "{n} sidor kontrollerade de senaste 30 dagarna, senast {date}.",
     "{n} views from local test sites (localhost) are left out.": "{n} visningar från lokala testsajter (localhost) är utelämnade.",
     "schema markup": "schema-märkning",
+    "React 18 or newer. The component replaces step 1: it loads the script and adds the token when the form is sent, before your onSubmit runs. For code that sends without a form, use useIntaShield() and execute().": "React 18 eller nyare. Komponenten ersätter steg 1: den laddar skriptet och lägger till token när formuläret skickas, innan din onSubmit körs. För kod som skickar utan formulär, använd useIntaShield() och execute().",
+    "In Next.js server components, <ProtectedEmail> and <ProtectedPhone> hide email addresses and phone numbers from scrapers.": "I Next.js-serverkomponenter döljer <ProtectedEmail> och <ProtectedPhone> e-postadresser och telefonnummer för insamlare.",
 };
 
 export default sv;

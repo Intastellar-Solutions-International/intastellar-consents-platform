@@ -2424,6 +2424,8 @@ const da = {
     "{n} pages checked in the last 30 days, last on {date}.": "{n} sider tjekket de seneste 30 dage, senest {date}.",
     "{n} views from local test sites (localhost) are left out.": "{n} visninger fra lokale testsites (localhost) er udeladt.",
     "schema markup": "schema-markup",
+    "React 18 or newer. The component replaces step 1: it loads the script and adds the token when the form is sent, before your onSubmit runs. For code that sends without a form, use useIntaShield() and execute().": "React 18 eller nyere. Komponenten erstatter trin 1: den indlæser scriptet og tilføjer tokenet, når formularen sendes, før din onSubmit kører. Til kode, der sender uden formular, bruger du useIntaShield() og execute().",
+    "In Next.js server components, <ProtectedEmail> and <ProtectedPhone> hide email addresses and phone numbers from scrapers.": "I Next.js-serverkomponenter skjuler <ProtectedEmail> og <ProtectedPhone> e-mailadresser og telefonnumre for høstere.",
 };
 
 export default da;

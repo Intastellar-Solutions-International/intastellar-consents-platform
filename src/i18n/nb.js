@@ -2424,6 +2424,8 @@ const nb = {
     "{n} pages checked in the last 30 days, last on {date}.": "{n} sider sjekket de siste 30 dagene, sist {date}.",
     "{n} views from local test sites (localhost) are left out.": "{n} visninger fra lokale testnettsteder (localhost) er utelatt.",
     "schema markup": "schema-markering",
+    "React 18 or newer. The component replaces step 1: it loads the script and adds the token when the form is sent, before your onSubmit runs. For code that sends without a form, use useIntaShield() and execute().": "React 18 eller nyere. Komponenten erstatter trinn 1: den laster skriptet og legger til tokenet når skjemaet sendes, før onSubmit kjører. For kode som sender uten skjema, bruk useIntaShield() og execute().",
+    "In Next.js server components, <ProtectedEmail> and <ProtectedPhone> hide email addresses and phone numbers from scrapers.": "I Next.js-serverkomponenter skjuler <ProtectedEmail> og <ProtectedPhone> e-postadresser og telefonnumre for innsamlere.",
 };
 
 export default nb;

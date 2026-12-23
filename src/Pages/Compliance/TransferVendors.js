@@ -4,7 +4,7 @@ import { ListTemplate } from "../../Components/templates";
 import VendorDocuments from "../../Components/Evidence/VendorDocuments.js";
 import { vendorDocuments } from "../../Functions/evidenceClient.js";
 import { formatNumber } from "../../Functions/format.js";
-import { MECHANISMS, DPA_STATES, RISK_RANK, needsConsent, NO_CONSENT_NEEDED_BEFORE, hostRegion, groupTransfersByVendor, vendorTotals, vendorChapterV, chapterVSummary, complianceFindings, complianceStatus, issueBreakdownText } from "../../Functions/transferCompliance.js";
+import { MECHANISMS, DPA_STATES, RISK_RANK, NO_CONSENT_NEEDED_BEFORE, hostRegion, groupTransfersByVendor, vendorTotals, vendorChapterV, chapterVSummary, complianceFindings, complianceStatus, issueBreakdownText } from "../../Functions/transferCompliance.js";
 
 const { useState, useMemo, useEffect, useRef } = React;
 
@@ -15,13 +15,17 @@ const REGION_TITLE = { "eu-hosted": "Served from the EU by a company based outsi
 const PHASE_LABEL = { pre: "Before consent", post: "After consent" };
 
 /** Red only for tracking: a CMP or font loading early isn't the same kind of problem. */
-function PhaseBadge({ phase, category, vendor }) {
+function PhaseBadge({ v }) {
+    const phase = v.consentPhase;
     if (!PHASE_LABEL[phase]) return null;
-    const tracking = phase === "pre" && needsConsent(vendor, category);
-    // Loads early by design (tag manager loader, cookieless analytics): say why it isn't red
-    const exempt = phase === "pre" && NO_CONSENT_NEEDED_BEFORE.has(vendor);
-    return <Badge tone={tracking ? "danger" : "neutral"} icon={tracking ? "alert-triangle" : phase === "pre" ? "info" : "check-circle"}
-        title={exempt ? "Loads before consent without setting cookies or identifying visitors, so it needs no consent on its own." : undefined}>{PHASE_LABEL[phase]}</Badge>;
+    const tracking = phase === "pre" && v.trackingBeforeConsent > 0;
+    // Loads early by design (tag manager loader, cookieless analytics, a loader
+    // script like HubSpot's): say why it isn't red
+    const title = tracking ? undefined
+        : phase === "pre" && NO_CONSENT_NEEDED_BEFORE.has(v.vendor) ? "Loads before consent without setting cookies or identifying visitors, so it needs no consent on its own."
+        : phase === "pre" && v.loaderBeforeConsent ? "Only its loader script (and services that need no consent) loaded before consent. Its tracking hosts loaded after consent, and cookies are checked separately."
+        : undefined;
+    return <Badge tone={tracking ? "danger" : "neutral"} icon={tracking ? "alert-triangle" : phase === "pre" ? "info" : "check-circle"} title={title}>{PHASE_LABEL[phase]}</Badge>;
 }
 
 const DPF_LIST_URL = "https://www.dataprivacyframework.gov/list";
@@ -211,7 +215,7 @@ export default function TransferVendors({ transfers, categoryMeta, bannerMeta, r
         return vendors
             .filter((v) => !category || v.category === category)
             .filter((v) => region === "all" || (region === "non-eu" ? v.region === "non-eu" || v.region === "mixed" : v.region === region))
-            .filter((v) => !phaseKnown || phase === "all" || (phase === "tracking" ? v.consentPhase === "pre" && needsConsent(v.vendor, v.category) : v.consentPhase === phase))
+            .filter((v) => !phaseKnown || phase === "all" || (phase === "tracking" ? v.trackingBeforeConsent > 0 : v.consentPhase === phase))
             .filter((v) => chapter === "all" || CHAPTER_FILTER[chapter](vendorChapterV(v, records[v.vendor])))
             .filter((v) => !q || v.vendor.toLowerCase().includes(q) || v.hosts.some((h) => h.host.toLowerCase().includes(q)))
             .sort((a, b) => {
@@ -267,7 +271,7 @@ export default function TransferVendors({ transfers, categoryMeta, bannerMeta, r
             key: "region", header: "Region", hideOnMobile: true,
             render: (v) => <span title={REGION_TITLE[v.region]}><Badge tone={v.region === "eu" ? "neutral" : "warning"} icon="globe">{REGION_LABEL[v.region]}</Badge></span>,
         },
-        ...(phaseKnown ? [{ key: "phase", header: "Loaded", hideOnMobile: true, render: (v) => <PhaseBadge phase={v.consentPhase} category={v.category} vendor={v.vendor} /> }] : []),
+        ...(phaseKnown ? [{ key: "phase", header: "Loaded", hideOnMobile: true, render: (v) => <PhaseBadge v={v} /> }] : []),
         { key: "hosts", header: "Hosts", align: "right", sortable: true, hideOnMobile: true, render: (v) => formatNumber(v.hosts.length) },
     ];
 
@@ -341,7 +345,7 @@ export default function TransferVendors({ transfers, categoryMeta, bannerMeta, r
                             <div className="tw-flex tw-flex-wrap tw-gap-2">
                                 <RiskBadge level={selected.risk} />
                                 <Badge icon="globe" tone={selected.region === "eu" ? "neutral" : "warning"}>{REGION_LABEL[selected.region]}</Badge>
-                                {phaseKnown && <PhaseBadge phase={selected.consentPhase} category={selected.category} vendor={selected.vendor} />}
+                                {phaseKnown && <PhaseBadge v={selected} />}
                             </div>
                             {onSaveRecord && <ChapterVForm key={selected.vendor} vendor={selected} record={records[selected.vendor]} onSave={onSaveRecord} />}
                             {onSaveRecord && evidence && <VendorDocuments vendor={selected.vendor} documents={evidence.documents} onChange={evidence.onChange} />}

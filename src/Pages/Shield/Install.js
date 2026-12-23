@@ -129,6 +129,27 @@ public IActionResult Submit(ContactModel model)
 
 // Same contract as the PHP library (integrations/shield-php/IntaShield.php):
 // fail open when Shield can't be reached, so an outage never costs a message.
+// @intastellar/shield-react (~/intastellar-shield-react): the component in the
+// form, verify() in a route handler.
+const REACT_DOCS = "https://www.npmjs.com/package/@intastellar/shield-react";
+const reactSnippet = (siteKey) => `npm install @intastellar/shield-react
+
+// In the form (a client component):
+import { IntaShield } from "@intastellar/shield-react";
+<form onSubmit={send}>
+  …
+  <IntaShield siteKey="${siteKey}" />
+</form>
+
+// app/api/contact/route.ts
+import { verify } from "@intastellar/shield-react/server";
+export async function POST(req: Request) {
+  const formData = await req.formData();
+  const check = await verify({ secret: process.env.INTA_SHIELD_SECRET!, formData });
+  if (!check.success) return Response.json({ error: "Not sent" }, { status: 400 });
+  // … accept the submission
+}`;
+
 const NODE_SNIPPET = `// Node 18+ (e.g. Express with express.urlencoded())
 async function shieldPasses(body) {
   try {
@@ -219,7 +240,7 @@ export function InstallSteps({ siteKey }) {
             <div className="tw-grid tw-gap-2 tw-content-start tw-text-sm">
                 <span className="tw-font-semibold tw-text-text-primary">{t("2. On your server, before you accept the submission")}</span>
                 <Tabs idPrefix="shield-server" label={t("Server check")} value={server} onChange={setServer}
-                    tabs={[{ id: "php", label: t("PHP library") }, { id: "umbraco", label: "Umbraco" }, { id: "node", label: "Node.js" }, { id: "python", label: "Python" }, { id: "api", label: t("API (any language)") }]} />
+                    tabs={[{ id: "php", label: t("PHP library") }, { id: "umbraco", label: "Umbraco" }, { id: "react", label: "React / Next.js" }, { id: "node", label: "Node.js" }, { id: "python", label: "Python" }, { id: "api", label: t("API (any language)") }]} />
                 <TabPanel idPrefix="shield-server" id="php" active={server === "php"}>
                     <div className="tw-grid tw-gap-2">
                         <Code>{PHP_SNIPPET}</Code>
@@ -234,6 +255,14 @@ export function InstallSteps({ siteKey }) {
                         <span><Button size="sm" icon="link" href={UMBRACO_DOCS} target="_blank" rel="noopener noreferrer">{t("Package docs")}</Button></span>
                         <p className="tw-m-0 tw-text-xs">{t("Umbraco 17 or newer. The tag helper replaces step 1: it adds the script and the div to the form.")}</p>
                         <p className="tw-m-0 tw-text-xs">{t("With Umbraco Forms there's nothing to code: add the Intastellar Shield field to the form. Member login and registration are switched on in appsettings.json.")}</p>
+                    </div>
+                </TabPanel>
+                <TabPanel idPrefix="shield-server" id="react" active={server === "react"}>
+                    <div className="tw-grid tw-gap-2">
+                        <Code>{reactSnippet(siteKey)}</Code>
+                        <span><Button size="sm" icon="link" href={REACT_DOCS} target="_blank" rel="noopener noreferrer">{t("Package docs")}</Button></span>
+                        <p className="tw-m-0 tw-text-xs">{t("React 18 or newer. The component replaces step 1: it loads the script and adds the token when the form is sent, before your onSubmit runs. For code that sends without a form, use useIntaShield() and execute().")}</p>
+                        <p className="tw-m-0 tw-text-xs">{t("In Next.js server components, <ProtectedEmail> and <ProtectedPhone> hide email addresses and phone numbers from scrapers.")}</p>
                     </div>
                 </TabPanel>
                 <TabPanel idPrefix="shield-server" id="node" active={server === "node"}>

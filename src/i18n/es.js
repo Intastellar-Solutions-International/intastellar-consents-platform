@@ -2424,6 +2424,8 @@ const es = {
     "{n} pages checked in the last 30 days, last on {date}.": "{n} páginas revisadas en los últimos 30 días, la última el {date}.",
     "{n} views from local test sites (localhost) are left out.": "{n} visitas desde sitios de pruebas locales (localhost) quedan fuera.",
     "schema markup": "marcado schema",
+    "React 18 or newer. The component replaces step 1: it loads the script and adds the token when the form is sent, before your onSubmit runs. For code that sends without a form, use useIntaShield() and execute().": "React 18 o superior. El componente sustituye el paso 1: carga el script y añade el token al enviar el formulario, antes de que se ejecute tu onSubmit. Para código que envía sin formulario, usa useIntaShield() y execute().",
+    "In Next.js server components, <ProtectedEmail> and <ProtectedPhone> hide email addresses and phone numbers from scrapers.": "En los componentes de servidor de Next.js, <ProtectedEmail> y <ProtectedPhone> ocultan direcciones de email y teléfonos a los scrapers.",
 };
 
 export default es;
