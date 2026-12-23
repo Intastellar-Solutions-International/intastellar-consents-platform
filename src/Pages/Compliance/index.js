@@ -24,6 +24,7 @@ import { COMPLIANCE_CHANGED_EVENT } from "../../Components/Shell/useDomainCompli
 import { scanConsentStep, consentPhaseLabel, filterByConsentPhase, staleScanDays, scanRegionLabel } from "../../Functions/scanHistory.js";
 import ScanHistoryPanel from "./ScanHistoryPanel.js";
 import DsrSummaryCard from "./DsrSummaryCard.js";
+import LegalBasisChecks from "./LegalBasisChecks.js";
 import AllDomainsCompliance from "./AllDomainsCompliance.js";
 import { KpiTile, Button, Badge, Tabs, TabPanel, EmptyState, FilterSelect, ErrorState } from "../../Components/ui";
 import { readJsonResult, errorMessage } from "../../Functions/apiResult.js";
@@ -660,6 +661,16 @@ export default function CompliancePage() {
                                 { product: "analytics", label: "Consent", to: analyticsConsentPath(isCombinedOrClearDomain(domainsForApi) ? null : (handle ? decodeDomainPathSegment(handle) : currentDomain)), hint: "How consent choices shape the traffic you can measure" },
                                 { product: "settings", label: "Legal basis", to: "/settings/legal-basis", hint: "Which services may run before consent" },
                             ]} />
+
+                            {!isCombinedOrClearDomain(domainsForApi) && !scanLoading && (
+                                <div className="tw-mb-4">
+                                    <LegalBasisChecks
+                                        domain={handle ? decodeDomainPathSegment(handle) : currentDomain}
+                                        transfers={preConsentTransfers && !preConsentTransfers.error ? preConsentTransfers.pre_consent_transfers || [] : null}
+                                        phaseKnown={preConsentTransfers?.consent_phase_known === true}
+                                    />
+                                </div>
+                            )}
 
                             {/* ── Tabs (shown once a scan exists) ── */}
                             {preConsentTransfers && !scanLoading && !preConsentTransfers.error && (

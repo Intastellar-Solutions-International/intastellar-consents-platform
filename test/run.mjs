@@ -79,6 +79,7 @@ import "./cmp-slug.test.mjs";
 import "./domain-aliases.test.mjs";
 import "./transfer-compliance.test.mjs";
 import "./legal-basis.test.mjs";
+import "./legal-basis-checks.test.mjs";
 import "./evidence.test.mjs";
 import "./shield.test.mjs";
 import "./search-keywords.test.mjs";

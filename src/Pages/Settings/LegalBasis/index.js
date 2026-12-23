@@ -49,7 +49,8 @@ export default function LegalBasis() {
     const [loaded, setLoaded] = useState(false);
     const isPlatformOrg = Number(API.legalBasis.headers.Organisation) === PLATFORM_ORGANISATION;
     // "" = the signed-in organisation; otherwise a client domain whose owner's settings are open
-    const [client, setClient] = useState("");
+    // A link can open a client's settings (?client=domain, from the Compliance page's legal basis checks)
+    const [client, setClient] = useState(() => (isPlatformOrg ? (new URLSearchParams(window.location.search).get("client") || "").toLowerCase().replace(/^www\./, "") : ""));
     const [clientInfo, setClientInfo] = useState(null);
     const url = client ? `${API.legalBasis.url}?client=${encodeURIComponent(client)}` : API.legalBasis.url;
     // Only the latest load may fill the page (switching clients quickly)
@@ -131,7 +132,7 @@ export default function LegalBasis() {
                         <select className="settings-subpage__select" style={{ maxWidth: 280 }} value={client} disabled={saving}
                             onChange={(e) => setClient(e.target.value)}>
                             <option value="">Intastellar Solutions</option>
-                            {clientDomains().map((d) => <option key={d} value={d}>{d}</option>)}
+                            {[...new Set([...(client ? [client] : []), ...clientDomains()])].map((d) => <option key={d} value={d}>{d}</option>)}
                         </select>
                     </label>
                 ) : null} />
