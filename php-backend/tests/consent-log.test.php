@@ -51,7 +51,8 @@ test('consent log rows are UTC ISO, drop query strings and blank values', functi
     eq($row['page'], 'https://example.com/pricing');
     eq($row['region'], null);
     eq($row['bannerVersion'], null);
-    eq(array_keys($row), ['timestamp', 'visitor', 'choices', 'method', 'regulation', 'country', 'region', 'language', 'page', 'bannerVersion']);
+    eq(array_keys($row), ['timestamp', 'visitor', 'choices', 'method', 'regulation', 'country', 'region', 'language', 'page', 'bannerVersion', 'legalBasis']);
+    eq($row['legalBasis'], null, 'not recorded');
 });
 
 test('api key list shows only the start of a key', function () {

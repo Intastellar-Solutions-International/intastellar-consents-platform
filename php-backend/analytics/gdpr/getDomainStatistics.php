@@ -284,6 +284,8 @@ function push_consent_row(&$consent_url, $row)
         // "" = checked and clean, null = recorded before the bot checks existed.
         "bot_reason" => $row["bot_reason"] ?? null,
         "banner_config_version" => $row["banner_config_version"] ?? null,
+        // {"framework":"GDPR","purposes":{…}} from Legal Basis Tracking; null before it was recorded
+        "legal_basis" => isset($row["legal_basis"]) ? json_decode($row["legal_basis"], true) : null,
     ]);
 }
 

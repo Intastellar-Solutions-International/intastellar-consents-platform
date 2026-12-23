@@ -7,10 +7,10 @@ import { test } from "./_harness.mjs";
 const ctx = vm.createContext({ Intl, Date, JSON, Number, String, Array, Object, Map, Set, Math });
 vm.runInContext(
     fs.readFileSync(new URL("../src/Pages/UserConsents/auditLogFormat.js", import.meta.url), "utf8").replace(/^export /gm, "")
-        + "\n;this.api = { consentChoices, formatAuditTime, transferSummary, comparableUrl, pageLabel, methodLabel, decisionSplit, dailySeries, summarizeRows, groupRepeats, findBursts, botCheck, exportRecord, toCsv };",
+        + "\n;this.api = { consentChoices, formatAuditTime, transferSummary, comparableUrl, pageLabel, methodLabel, decisionSplit, dailySeries, summarizeRows, groupRepeats, findBursts, botCheck, exportRecord, toCsv, legalBasisOf, legalBasisText };",
     ctx
 );
-const { consentChoices, formatAuditTime, transferSummary, comparableUrl, pageLabel, methodLabel, decisionSplit, dailySeries, summarizeRows, groupRepeats, findBursts, botCheck, exportRecord, toCsv } = ctx.api;
+const { consentChoices, formatAuditTime, transferSummary, comparableUrl, pageLabel, methodLabel, decisionSplit, dailySeries, summarizeRows, groupRepeats, findBursts, botCheck, exportRecord, toCsv, legalBasisOf, legalBasisText } = ctx.api;
 const states = (c) => Object.fromEntries(consentChoices(c).map((x) => [x.type, x.state]));
 
 test("audit log: four choices in a fixed order, necessary always on, missing ones marked", () => {
@@ -119,4 +119,19 @@ test("audit print: recorded values are escaped in the receipt and report", () =>
     const report = printCtx.api.reportHtml([record], { scope: "<b>DK</b>", total: 3 });
     assert.match(report, /&lt;b&gt;DK&lt;\/b&gt;/);
     assert.match(report, /the first 1 of 3/);
+});
+
+test("audit log: the legal basis of each category when the consent was recorded", () => {
+    const row = { legal_basis: { framework: "GDPR", purposes: { analytics: "legitimate_interest", marketing: "consent", functional: "legitimate_interest", payment: "contract" } } };
+    const basis = legalBasisOf(row);
+    assert.equal(basis.framework, "GDPR");
+    assert.equal(basis.items.map((i) => `${i.label}=${i.basis}`).join(", "), "Functional=Legitimate interests, Analytics=Legitimate interests, Marketing=Consent");
+    assert.equal(legalBasisOf({ legal_basis: JSON.stringify(row.legal_basis) }).items.length, 3, "stored as JSON text");
+    assert.equal(legalBasisOf({ legal_basis: { framework: "CCPA", purposes: { analytics: "some_new_basis" } } }).items[0].basis, "Some new basis");
+    assert.equal(legalBasisOf({}), null);
+    assert.equal(legalBasisOf({ legal_basis: "nope" }), null);
+    assert.equal(legalBasisOf({ legal_basis: { purposes: { payment: "contract" } } }), null, "no banner category in it");
+    assert.equal(legalBasisText(row), "Functional: Legitimate interests; Analytics: Legitimate interests; Marketing: Consent (GDPR)");
+    assert.equal(exportRecord({ ...row, consents_timestamp: "2026-12-23 10:00:00", uid: "u" }).legal_basis, legalBasisText(row));
+    assert.equal(exportRecord({ consents_timestamp: "2026-12-23 10:00:00", uid: "u" }).legal_basis, "");
 });

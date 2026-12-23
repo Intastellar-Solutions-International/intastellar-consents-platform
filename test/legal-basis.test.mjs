@@ -44,3 +44,16 @@ test("bannerLegalBasis leaves out services that store or read on the device", ()
     assert.deepStrictEqual(banner.services.map((s) => s.id), ["hubspot-forms"]);
     assert.ok(new RegExp(banner.services[0].match[0], "i").test("https://js.hsforms.net/forms/v2.js"));
 });
+
+test("bannerLegalBasis carries the purpose table, cleaned, and only when there is one", () => {
+    const banner = bannerLegalBasis([], {
+        GDPR: { analytics: "legitimate_interest", marketing: "consent", bogus: "x", functional: "<script>" },
+        CCPA: { analytics: "opt_out" },
+        "bad key": { analytics: "consent" },
+        LGPD: {},
+    });
+    assert.deepEqual(banner.purposes, { GDPR: { analytics: "legitimate_interest", marketing: "consent" }, CCPA: { analytics: "opt_out" } });
+    assert.deepEqual(banner.services, []);
+    assert.equal("purposes" in bannerLegalBasis([], {}), false);
+    assert.equal("purposes" in bannerLegalBasis([]), false);
+});

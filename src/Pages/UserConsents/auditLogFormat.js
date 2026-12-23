@@ -11,6 +11,46 @@ export const CHOICE_CATEGORIES = [
     { type: "marketing", label: "Marketing", short: "M" },
 ];
 
+/** Banner categories with a legal basis, and the Legal Basis Tracking purpose each one records. */
+export const LEGAL_BASIS_CATEGORIES = [
+    { purpose: "functional", label: "Functional" },
+    { purpose: "analytics", label: "Analytics" },
+    { purpose: "marketing", label: "Marketing" },
+];
+
+const BASIS_LABELS = {
+    consent: "Consent", contract: "Contract", legal_obligation: "Legal obligation", vital_interest: "Vital interests",
+    public_task: "Public task", legitimate_interest: "Legitimate interests", opt_out: "Opt-out of sale / share",
+    express_consent: "Express consent", implied_consent: "Implied consent", research: "Research",
+    credit_protection: "Credit protection", health_protection: "Health protection", legal_proceedings: "Legal proceedings",
+    public_policy: "Public policy", public_interest: "Public interest", publicly_available: "Publicly available information",
+    service_provider: "Service provider use", contractor: "Contractor use",
+};
+
+/** "legitimate_interest" → "Legitimate interests"; an id this page doesn't know reads as words. */
+export function basisLabel(id) {
+    const text = String(id || "");
+    return BASIS_LABELS[text] || (text ? text.charAt(0).toUpperCase() + text.slice(1).replace(/_/g, " ") : "");
+}
+
+/**
+ * The legal basis of each category when the consent was recorded, from the row's
+ * legal_basis ({ framework, purposes }, or its JSON text): { framework, items: [{ label, basis }] },
+ * or null when it wasn't recorded (older records, or no table set for that regulation).
+ */
+export function legalBasisOf(row) {
+    let value = row?.legal_basis;
+    if (typeof value === "string") {
+        try { value = JSON.parse(value); } catch { return null; }
+    }
+    const purposes = value?.purposes;
+    if (!purposes || typeof purposes !== "object") return null;
+    const items = LEGAL_BASIS_CATEGORIES
+        .filter((c) => typeof purposes[c.purpose] === "string")
+        .map((c) => ({ label: c.label, basis: basisLabel(purposes[c.purpose]) }));
+    return items.length ? { framework: typeof value.framework === "string" ? value.framework : "", items } : null;
+}
+
 const isAccepted = (v) => v === "checked" || v === "1" || v === 1 || v === true;
 
 /**
@@ -314,6 +354,7 @@ export function exportRecord(row) {
         transfer: transfer ? transfer.full : "",
         banner_version: blank(row?.code_version),
         banner_config_version: blank(row?.banner_config_version),
+        legal_basis: legalBasisText(row),
         policy_schema: blank(row?.banner_policy_id),
         tcf_cmp_version: row?.tcf ? String(row.tcf.cmp_version) : "",
         tcf_policy_version: row?.tcf ? String(row.tcf.tcf_policy_version) : "",
@@ -322,6 +363,13 @@ export function exportRecord(row) {
         bot_check: botCheck(row).status,
         bot_reason: row?.is_suspected_bot ? blank(row?.bot_reason) : "",
     };
+}
+
+/** "Functional: Legitimate interests; Analytics: Consent (GDPR)" for exports; "" when not recorded. */
+export function legalBasisText(row) {
+    const basis = legalBasisOf(row);
+    if (!basis) return "";
+    return basis.items.map((i) => `${i.label}: ${i.basis}`).join("; ") + (basis.framework ? ` (${basis.framework})` : "");
 }
 
 /** CSV with a header row. Cells that a spreadsheet would run as a formula are prefixed with '. */

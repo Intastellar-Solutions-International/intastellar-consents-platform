@@ -726,6 +726,75 @@ if (consentColumnExists($db, 'banner_config_version')) {
     $configInsertVals = $configVersion !== null ? ", '$configVersion'" : ", NULL";
 }
 
+/**
+ * The Legal Basis Tracking table's row for the regulation this consent fell under
+ * (getRegulationApplied → the page's framework key). UK GDPR and the Swiss FADP use the GDPR
+ * row, as the page has none of its own for them. Null when nothing applies.
+ */
+function legalBasisFramework($regulation)
+{
+    $regulation = strtolower((string) $regulation);
+    if ($regulation === '') return null;
+    if ($regulation === 'uk_gdpr' || $regulation === 'swiss_fadp') return 'GDPR';
+    $key = strtoupper($regulation);
+    return preg_match('/^[A-Z0-9]{2,10}$/', $key) ? $key : null;
+}
+
+/**
+ * What user_consents_tracking.legal_basis stores: {"framework":"GDPR","purposes":{"analytics":
+ * "legitimate_interest",…}} from the purposes banner-legal-basis serves; null when the
+ * organisation set no row for that framework. Short ids only, so it always fits the column.
+ */
+function legalBasisRecord($purposes, $framework)
+{
+    if (!$framework || !is_array($purposes) || !is_array($purposes[$framework] ?? null)) return null;
+    $row = [];
+    foreach ($purposes[$framework] as $purpose => $basis) {
+        if (is_string($purpose) && preg_match('/^[a-z]{2,30}$/', $purpose) && is_string($basis) && preg_match('/^[a-z_]{2,40}$/', $basis)) $row[$purpose] = $basis;
+    }
+    if (!$row) return null;
+    $json = json_encode(['framework' => $framework, 'purposes' => $row], JSON_UNESCAPED_SLASHES);
+    return strlen($json) <= 700 ? $json : null;
+}
+
+/**
+ * The domain's legal basis table, as the banner gets it from banner-legal-basis: cached for
+ * 5 minutes in the temp folder, so a decision (one request per category) asks at most once.
+ * Null when it can't be read; the consent is recorded regardless.
+ */
+function legalBasisPurposes($domain)
+{
+    $domain = strtolower(preg_replace('/^www\./i', '', trim((string) $domain)));
+    if (!preg_match('/^[a-z0-9.-]{1,253}$/', $domain)) return null;
+    $dir = sys_get_temp_dir() . '/inta-consent-legal-basis';
+    $file = "$dir/$domain.json";
+    $cached = @filemtime($file);
+    if ($cached && time() - $cached < 300) {
+        $body = json_decode((string) @file_get_contents($file), true);
+        return is_array($body) ? $body : null;
+    }
+    $ch = curl_init('https://apis.intastellarsolutions.com/analytics/settings/banner-legal-basis?v=1&domain=' . rawurlencode($domain));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 2, CURLOPT_CONNECTTIMEOUT => 1]);
+    $raw = curl_exec($ch);
+    $ok = is_string($raw) && curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200;
+    $body = $ok ? json_decode($raw, true) : null;
+    if (!is_array($body) || !is_array($body['legalBasis'] ?? null)) {
+        // Fall back to an older answer rather than record nothing
+        $old = $cached ? json_decode((string) @file_get_contents($file), true) : null;
+        return is_array($old) ? $old : null;
+    }
+    $purposes = is_array($body['legalBasis']['purposes'] ?? null) ? $body['legalBasis']['purposes'] : [];
+    if (!is_dir($dir)) @mkdir($dir, 0700, true);
+    @file_put_contents($file, json_encode($purposes), LOCK_EX);
+    return $purposes;
+}
+
+if (consentColumnExists($db, 'legal_basis')) {
+    $legalBasisJson = legalBasisRecord(legalBasisPurposes($domain), legalBasisFramework($regulation_applied));
+    $configInsertCols .= ", `legal_basis`";
+    $configInsertVals .= $legalBasisJson !== null ? ", '" . mysqli_real_escape_string($db, $legalBasisJson) . "'" : ", NULL";
+}
+
 $transferEffectiveFromSql = $transfer_effective_from !== null ? "'$transfer_effective_from'" : "NULL";
 $user_consents_tracking = "INSERT INTO user_consents_tracking(`url`, `domain`,`consents_timestamp`, `referrer`, `consent`, `uid`, `banner_policy_id`, `time_to_decision`, `shopify_consent_id`, `regulation_applied`, `country_code`, `region`, `language`, `consent_method`, `transfer_basis`, `transfer_destination`, `transfer_data_importer`, `transfer_instrument`, `transfer_effective_from`" . $botInsertCols . $configInsertCols . ") VALUES('$consent_url', '$domain', '$consentsGiving', '$referrer', '$consent', '$uid', '$policyId', '$timeToDecision', '$shopifyConsentId', '$regulation_applied', '$countryCode', '$region', '$language', '$consentMethod', '$transfer_basis', '$transfer_destination', '$transfer_data_importer', '$transfer_instrument', $transferEffectiveFromSql" . $botInsertVals . $configInsertVals . ")";
 $user_consents_query = mysqli_query($db, $user_consents_tracking);

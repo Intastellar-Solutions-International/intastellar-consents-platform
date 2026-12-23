@@ -161,7 +161,8 @@ X-Api-Key: inta_ck_…
 
 → { domain, from, to, total, offset, limit, rows: [{ timestamp, visitor,
     choices: { necessary, functional, analytics, marketing }, method,
-    regulation, country, region, language, page, bannerVersion }] }`}</pre>
+    regulation, country, region, language, page, bannerVersion,
+    legalBasis: { framework, purposes } }] }`}</pre>
                 </Card>
             </main>
         </>

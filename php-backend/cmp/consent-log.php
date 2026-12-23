@@ -129,6 +129,8 @@ function consentLogRow(array $row): array
         'language' => $blank($row['language'] ?? null),
         'page' => $page,
         'bannerVersion' => $blank($row['banner_config_version'] ?? null),
+        // { framework, purposes: { analytics: "legitimate_interest", … } }; null when not recorded
+        'legalBasis' => !empty($row['legal_basis']) ? json_decode($row['legal_basis'], true) : null,
     ];
 }
 
@@ -195,6 +197,7 @@ $res = mysqli_query($db, "SHOW COLUMNS FROM user_consents_tracking");
 while ($res && ($c = mysqli_fetch_assoc($res))) $columns[$c['Field']] = true;
 $botSql = (!empty($columns['is_suspected_bot']) && ($_GET['bots'] ?? '') !== '1') ? ' AND is_suspected_bot = 0' : '';
 $versionSql = !empty($columns['banner_config_version']) ? 'MIN(banner_config_version)' : 'NULL';
+$legalBasisSql = !empty($columns['legal_basis']) ? 'MIN(legal_basis)' : 'NULL';
 
 // collect.php writes one row per category for a single decision, so rows are
 // grouped on (uid, timestamp, consent) like the dashboard's audit log.
@@ -208,7 +211,7 @@ $total = (int) mysqli_fetch_assoc(mysqli_stmt_get_result($count))['n'];
 
 $list = mysqli_prepare($db, "SELECT uid, consents_timestamp, consent, MIN(url) AS url, MIN(consent_method) AS consent_method,
         MIN(regulation_applied) AS regulation_applied, MIN(country_code) AS country_code, MIN(region) AS region,
-        MIN(language) AS language, $versionSql AS banner_config_version
+        MIN(language) AS language, $versionSql AS banner_config_version, $legalBasisSql AS legal_basis
     FROM user_consents_tracking $where $group
     ORDER BY consents_timestamp $dir, uid $dir LIMIT ? OFFSET ?");
 mysqli_stmt_bind_param($list, 'sssii', $domain, $from, $to, $limit, $offset);

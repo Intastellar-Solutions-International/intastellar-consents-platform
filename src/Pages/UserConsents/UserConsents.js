@@ -41,6 +41,7 @@ import {
     summarizeRows,
     toCsv,
     transferSummary,
+    legalBasisOf,
 } from "./auditLogFormat.js";
 import { redirectToLogin } from "../../Functions/session.js";
 
@@ -238,6 +239,7 @@ function RecordDrawer({ row, group, burst, onClose, onShowHistory, onSelect }) {
     const bot = botCheck(row);
     const time = formatAuditTime(parseConsentTimestamp(row.consents_timestamp), appLocale());
     const transfer = transferSummary(row);
+    const legalBasis = legalBasisOf(row);
     const page = cleanUrl(row.url);
     const referrer = cleanUrl(row.referrer);
     const sameAsPage = referrer && comparableUrl(referrer) === comparableUrl(page);
@@ -284,6 +286,23 @@ function RecordDrawer({ row, group, burst, onClose, onShowHistory, onSelect }) {
                             </li>
                         ))}
                     </ul>
+                </Detail>
+                <Detail label="Legal basis" wide>
+                    {legalBasis ? (
+                        <>
+                            <ul className="tw-grid tw-grid-cols-[auto_1fr] tw-gap-x-3 tw-gap-y-0.5 tw-m-0 tw-p-0 tw-list-none">
+                                {legalBasis.items.map((item) => (
+                                    <li key={item.label} className="tw-contents">
+                                        <span>{item.label}</span>
+                                        <span className="tw-text-text-primary">{item.basis}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                            <span className="tw-block tw-text-xs tw-text-text-muted tw-mt-1">
+                                {legalBasis.framework ? `${legalBasis.framework} row of ` : ""}Settings → Legal basis when this consent was recorded
+                            </span>
+                        </>
+                    ) : <span className="tw-text-text-muted" title="Recorded from 23 Dec 2026 on, for regulations set in Settings → Legal basis">Not recorded</span>}
                 </Detail>
                 <Detail label="Data transfer" wide>
                     {transfer ? (

@@ -44,6 +44,7 @@ const LABELS = {
     transfer: "Data transfer",
     banner_version: "Banner version",
     banner_config_version: "Banner config fingerprint",
+    legal_basis: "Legal basis",
     policy_schema: "Policy schema",
     tcf_cmp_version: "TCF CMP version",
     tcf_policy_version: "TCF policy version",
