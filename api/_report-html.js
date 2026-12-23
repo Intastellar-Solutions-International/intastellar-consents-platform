@@ -12,7 +12,7 @@
  */
 
 import { LOGO_DATA_URI } from "./_report-logo.js";
-import { vendorChapterV, chapterVSummary, chapterVLabels, NO_CONSENT_NEEDED_BEFORE } from "./_transfer-compliance.js";
+import { vendorChapterV, chapterVSummary, chapterVLabels, NO_CONSENT_NEEDED_BEFORE, isLoaderHost } from "./_transfer-compliance.js";
 
 export const REPORT_TYPES = {
     audit: { title: "Consent audit", filename: "Consent_Audit" },
@@ -82,9 +82,10 @@ export function summarizeScan(scan, now = Date.now()) {
         cmpInfrastructure: seen.filter(ownCmp),
         nonEU: transfers.filter((t) => t.dataRegion !== "eu" && !t.hostedInEU).length,
         euHosted: transfers.filter((t) => t.dataRegion !== "eu" && t.hostedInEU).length,
-        trackers: names(transfers.filter((t) => ADVERTISING_CATEGORIES.includes(t.category))),
-        analytics: names(transfers.filter((t) => t.category === "analytics" && !NO_CONSENT_NEEDED_BEFORE.has(t.service))),
-        ipTransfers: names(transfers.filter((t) => ["cdn", "functional", "third-party"].includes(t.category))),
+        // A loader script (HubSpot's hs-scripts.com) isn't tracking, but it still shares the IP address
+        trackers: names(transfers.filter((t) => ADVERTISING_CATEGORIES.includes(t.category) && !isLoaderHost(t.host))),
+        analytics: names(transfers.filter((t) => t.category === "analytics" && !NO_CONSENT_NEEDED_BEFORE.has(t.service) && !isLoaderHost(t.host))),
+        ipTransfers: names(transfers.filter((t) => ["cdn", "functional", "third-party"].includes(t.category) || isLoaderHost(t.host))),
         otherCmps: names(transfers.filter((t) => t.category === "cmp")),
         marketingCookies: byCookie("marketing"),
         analyticsCookies: byCookie("analytics"),

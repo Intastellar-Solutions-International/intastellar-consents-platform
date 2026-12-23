@@ -1,5 +1,5 @@
 /**
- * GET /api/banner-geo → { country, region_code }
+ * GET /api/banner-geo → { country, region_code, region }
  *
  * The visitor's country and region for the banner's regional defaults (CCPA
  * for California, GPC for US visitors). Replaces the banner's call to
@@ -9,14 +9,20 @@
  * The values come from the request headers Vercel's network adds
  * (x-vercel-ip-country, x-vercel-ip-country-region), so no IP address leaves
  * our infrastructure, and nothing is stored or logged here. Same field names
- * as ipapi.co's response, so the banner's handling is unchanged.
+ * as ipapi.co's response, so the banner's handling is unchanged: region is
+ * the region's name ("California", "Syddanmark"), null when we don't know it.
  */
+import { REGION_NAMES } from "./_region-names.js";
+
 export function bannerGeo(headers = {}) {
     const country = String(headers["x-vercel-ip-country"] || "").toUpperCase();
     const region = String(headers["x-vercel-ip-country-region"] || "").toUpperCase();
+    const cc = /^[A-Z]{2}$/.test(country) ? country : null;
+    const code = /^[A-Z0-9]{1,3}$/.test(region) ? region : null;
     return {
-        country: /^[A-Z]{2}$/.test(country) ? country : null,
-        region_code: /^[A-Z0-9]{1,3}$/.test(region) ? region : null,
+        country: cc,
+        region_code: code,
+        region: (cc && code && REGION_NAMES[cc]?.[code]) || null,
     };
 }
 

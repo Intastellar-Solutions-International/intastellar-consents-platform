@@ -25,6 +25,31 @@ export const NO_CONSENT_NEEDED_BEFORE = new Set(["Google Tag Manager", "Intastel
 /** Whether this vendor loading before consent is a consent finding. */
 export const needsConsent = (service, category) => isTrackingCategory(category) && !NO_CONSENT_NEEDED_BEFORE.has(service);
 
+// Hosts that only serve a vendor's loader script, which on its own sets no
+// cookies and tracks nothing. HubSpot's js.hs-scripts.com loads its forms and
+// chat, and its tracking (hs-analytics.net) and ads pixel (hsadspixel.net) only
+// as far as HubSpot's cookie consent API allows. Those hosts, and any cookies,
+// are judged on their own, so a site that holds them back isn't flagged for
+// the loader.
+const LOADER_HOSTS = ["hs-scripts.com"];
+export const isLoaderHost = (host) => {
+    const h = String(host || "").toLowerCase();
+    return LOADER_HOSTS.some((d) => h === d || h.endsWith(`.${d}`));
+};
+
+/**
+ * The hosts of a vendor that make it "tracking before consent": contacted
+ * before consent, in a tracking category, and not a loader. Judged per host,
+ * so HubSpot's forms (functional) or loader loading early doesn't count as
+ * its ads pixel loading early.
+ */
+export function trackingHostsBeforeConsent(vendor, hosts, vendorCategory) {
+    if (NO_CONSENT_NEEDED_BEFORE.has(vendor)) return [];
+    return (hosts || []).filter((h) => h.consentPhase === "pre" && !isLoaderHost(h.host) && isTrackingCategory(h.category || vendorCategory));
+}
+/** How many hosts make a grouped vendor "tracking before consent" (worked out when a row was built elsewhere). */
+export const trackingBeforeConsent = (v) => v.trackingBeforeConsent ?? trackingHostsBeforeConsent(v.vendor, v.hosts, v.category).length;
+
 export const RISK_RANK = { high: 3, medium: 2, low: 1, none: 0 };
 
 /** "eu-hosted": a non-EU company serving this host from the EU. */
@@ -61,9 +86,14 @@ export function groupTransfersByVendor(transfers, categoryMeta = CATEGORY_RISK) 
         const phases = v.hosts.map((h) => h.consentPhase);
         const consentPhase = phases.includes("pre") ? "pre" : phases.every((p) => p === "post") ? "post" : null;
         const first = (field) => v.hosts.find((h) => h[field])?.[field] || null;
+        const trackingHosts = trackingHostsBeforeConsent(v.vendor, v.hosts, category);
         return {
             ...v,
             category,
+            // Hosts contacted before consent that need it (see trackingHostsBeforeConsent).
+            trackingBeforeConsent: trackingHosts.length,
+            // Loaded before consent only through a loader such as hs-scripts.com.
+            loaderBeforeConsent: consentPhase === "pre" && v.hosts.some((h) => h.consentPhase === "pre" && isLoaderHost(h.host)),
             risk: categoryMeta[category]?.risk || "medium",
             region: vendorRegion(v.hosts),
             consentPhase,
@@ -87,7 +117,7 @@ export function vendorTotals(vendors) {
         hosts: vendors.reduce((n, v) => n + v.hosts.length, 0),
         outsideEu: vendors.filter((v) => v.region === "non-eu" || v.region === "mixed").length,
         preConsent: vendors.filter((v) => v.consentPhase === "pre").length,
-        preConsentTracking: vendors.filter((v) => v.consentPhase === "pre" && needsConsent(v.vendor, v.category)).length,
+        preConsentTracking: vendors.filter((v) => trackingBeforeConsent(v) > 0).length,
         byCategory,
     };
 }
@@ -155,8 +185,8 @@ export function complianceFindings(vendors, records, { phaseKnown = false } = {}
     for (const v of vendors) {
         const chapter = vendorChapterV(v, records?.[v.vendor]);
         const add = (kind, title, hosts = v.hosts.length) => findings.push({ kind, vendor: v.vendor, category: v.category, hosts, title });
-        if (phaseKnown && v.consentPhase === "pre" && needsConsent(v.vendor, v.category)) {
-            const hosts = v.hosts.filter((h) => h.consentPhase === "pre").length;
+        if (phaseKnown && trackingBeforeConsent(v) > 0) {
+            const hosts = trackingBeforeConsent(v);
             add("consent", `${v.vendor} loads ${hosts} host${hosts === 1 ? "" : "s"} before consent`, hosts);
         }
         // "None" is what someone recorded; otherwise we just have nothing on file,
