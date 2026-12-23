@@ -13,7 +13,8 @@
  * too). When the platform can't be reached, the last good answer is served;
  * a domain no organisation owns gets an empty list.
  */
-require_once __DIR__ . '/_banner-config.php';
+// Not _banner-config.php: that loads the login code, and this endpoint has no login
+require_once __DIR__ . '/_banner-public.php';
 
 const BANNER_LEGAL_BASIS_TTL = 300;       // seconds an answer is fresh
 const BANNER_LEGAL_BASIS_STALE = 86400;   // how long a stale answer may stand in when the platform is down

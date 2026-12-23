@@ -53,8 +53,26 @@ test("reachableHost: falls back to www only when the bare name doesn't resolve",
 
 test("banner-geo: country and region from Vercel's headers, nothing else", async () => {
     const { bannerGeo } = await import("../api/banner-geo.js");
-    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "US", "x-vercel-ip-country-region": "CA" }), { country: "US", region_code: "CA" });
-    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "dk", "x-vercel-ip-country-region": "84" }), { country: "DK", region_code: "84" });
-    assert.deepStrictEqual(bannerGeo({}), { country: null, region_code: null });
-    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "<script>", "x-vercel-ip-country-region": "x".repeat(20) }), { country: null, region_code: null });
+    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "US", "x-vercel-ip-country-region": "CA" }), { country: "US", region_code: "CA", region: "California" });
+    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "dk", "x-vercel-ip-country-region": "84" }), { country: "DK", region_code: "84", region: "Hovedstaden" });
+    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "DK", "x-vercel-ip-country-region": "99" }), { country: "DK", region_code: "99", region: null }, "unknown code: no name");
+    assert.equal(bannerGeo({ "x-vercel-ip-country-region": "CA" }).region, null, "no name without a country");
+    assert.deepStrictEqual(bannerGeo({}), { country: null, region_code: null, region: null });
+    assert.deepStrictEqual(bannerGeo({ "x-vercel-ip-country": "<script>", "x-vercel-ip-country-region": "x".repeat(20) }), { country: null, region_code: null, region: null });
+});
+
+test("legal-basis sync: only a real answer counts as done, and the PHP error is passed on", async () => {
+    const { syncResult } = await import("../api/legal-basis.js");
+    assert.deepStrictEqual(syncResult(200, '{"updated":["a.com"],"skipped":["b.com"]}'), { ok: true, updated: ["a.com"], skipped: ["b.com"] });
+    const fatal = "<br />\n<b>Warning</b>:  require(../functions/Authentication.php): Failed to open stream: No such file or directory in <b>/www/apis/analytics/settings/_banner-config.php</b> on line <b>15</b><br />\n<b>Fatal error</b>:  Uncaught Error: Failed opening required '../functions/Authentication.php' (include_path='.:/usr/share/php') in /www/x.php:15";
+    const f = syncResult(200, fatal);
+    assert.equal(f.ok, false);
+    assert.equal(f.status, 200);
+    assert.equal(f.error, "Fatal error: Uncaught Error: Failed opening required '../functions/Authentication.php'");
+    assert.ok(f.detail.startsWith("Warning: require(../functions/Authentication.php)"), "markup stripped");
+    const token = '<br /><b>Warning</b>: Undefined array key 1 in <b>/www/apis/functions/Authentication.php</b> on line <b>30</b><br />"Err_Token_Not_Found"';
+    assert.equal(syncResult(200, token).error, "Err_Token_Not_Found");
+    assert.equal(syncResult(403, '{"error":"Forbidden"}').error, "Forbidden");
+    assert.equal(syncResult(502, "").error, "The banner server answered 502 without saying what happened");
+    assert.equal(syncResult(200, "{}").ok, false, "a 200 without the updated list isn't a success");
 });

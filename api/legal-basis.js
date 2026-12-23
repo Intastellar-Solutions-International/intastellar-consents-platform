@@ -24,6 +24,29 @@ const SYNC_URL = "https://apis.intastellarsolutions.com/analytics/settings/legal
 
 const view = (stored) => ({ ...stored, banner: bannerLegalBasis(stored.services) });
 
+/**
+ * What legal-basis-sync.php answered, as { ok, updated, skipped } or { ok: false, error, status, detail }.
+ * Only a JSON object with an updated list counts as done: PHP can answer 200 with a warning
+ * page or a bare "Err_Token_Not_Found", and that must not read as a successful update.
+ * detail is the start of what the server sent, markup stripped, so the cause is visible.
+ */
+export function syncResult(status, text) {
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* not JSON */ }
+    if (status >= 200 && status < 300 && body && typeof body === "object" && Array.isArray(body.updated)) {
+        return { ok: true, updated: body.updated, skipped: Array.isArray(body.skipped) ? body.skipped : [] };
+    }
+    const detail = String(text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").replace(/ :/g, ":").trim().slice(0, 500);
+    const error = (body && typeof body === "object" && typeof body.error === "string" && body.error)
+        || (typeof body === "string" && body)
+        // A login code the old PHP auth prints ("Err_Token_Not_Found"), else the PHP error itself
+        || detail.match(/"(Err_[A-Za-z_]+)"/)?.[1]
+        || detail.match(/(?:Fatal error|Parse error): (?:Uncaught Error: )?(.+?)(?= in \/| \(include_path|$)/)?.[0]
+        || detail.match(/Warning: (.+?)(?= in \/|$)/)?.[0]
+        || `The banner server answered ${status} without saying what happened`;
+    return { ok: false, status, error, ...(detail ? { detail } : {}) };
+}
+
 /** Has the PHP server rewrite the legal basis block in the organisation's config.js files, as the signed-in user. */
 async function syncBannerConfigs(req, member) {
     try {
@@ -33,11 +56,12 @@ async function syncBannerConfigs(req, member) {
             body: JSON.stringify({ organisationId: member.organisationId }),
             signal: AbortSignal.timeout(20000),
         });
-        const body = await response.json().catch(() => ({}));
-        return response.ok ? { ok: true, updated: body.updated || [], skipped: body.skipped || [] } : { ok: false, error: body.error || `responded ${response.status}` };
+        const result = syncResult(response.status, await response.text());
+        if (!result.ok) console.error("[legal-basis] sync", result.status, result.error, result.detail || "");
+        return result;
     } catch (err) {
         console.error("[legal-basis] sync", err.message);
-        return { ok: false, error: "The banner files could not be updated" };
+        return { ok: false, error: err.name === "TimeoutError" ? "The banner server didn't answer within 20 seconds" : `The banner server couldn't be reached (${err.message})` };
     }
 }
 

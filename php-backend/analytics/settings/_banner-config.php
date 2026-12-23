@@ -13,12 +13,11 @@
  */
 
 require_once dirname(__DIR__, 2) . '/shared/auth.php';
+require_once __DIR__ . '/_banner-public.php';
 
 const MEMBERSHIP_URL = 'https://apis.intastellarsolutions.com/analytics/settings/getOrganisation';
-const LEGAL_BASIS_URL = 'https://www.intastellarconsents.com/api/legal-basis?organisation=';
 const LEGAL_BASIS_START = '/* @intastellar:legal-basis:start */';
 const LEGAL_BASIS_END = '/* @intastellar:legal-basis:end */';
-const DOMAIN_PATTERN = '/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/';
 
 function respond(int $status, $body): void
 {
@@ -95,16 +94,6 @@ function requireOrganisationMember(int $organisationId): string
     respond($status >= 500 ? 503 : 403, ['error' => 'Forbidden']);
 }
 
-/** "https://www.Exämple.com/x" → "xn--exmple-cua.com"; null when it isn't a domain. Only these ever reach a file path. */
-function normalizeBannerDomain($raw): ?string
-{
-    $host = mb_strtolower(trim((string) $raw));
-    $host = preg_replace('#^[a-z][a-z0-9+.-]*://#', '', $host);
-    $host = preg_split('#[/?\#:]#', $host)[0];
-    $host = preg_replace('/^www\./', '', rtrim($host, '.'));
-    $ascii = function_exists('idn_to_ascii') ? idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46) : $host;
-    return ($ascii && preg_match(DOMAIN_PATTERN, $ascii)) ? $ascii : null;
-}
 
 function bannerConfigPath(string $domain): string
 {
@@ -161,14 +150,3 @@ function syncLegalBasis(string $domain, ?array $legalBasis): bool
     return $next === $current || writeBannerConfig($domain, $next);
 }
 
-/** The organisation's block from the platform. Null when it can't be read, so callers leave files alone. */
-function fetchLegalBasis(int $organisationId): ?array
-{
-    $ch = curl_init(LEGAL_BASIS_URL . $organisationId);
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
-    $body = curl_exec($ch);
-    $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    if ($body === false || $status !== 200) return null;
-    $data = json_decode($body, true);
-    return is_array($data['legalBasis'] ?? null) ? $data['legalBasis'] : null;
-}

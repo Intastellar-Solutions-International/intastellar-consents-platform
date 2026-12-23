@@ -1,6 +1,6 @@
 <?php
 // The banner's legal basis lookup: which domains are tried, the cache, and what the banner gets.
-load_functions("$ROOT/analytics/settings/_banner-config.php", ['normalizeBannerDomain']);
+load_functions("$ROOT/analytics/settings/_banner-public.php", ['normalizeBannerDomain']);
 if (!defined('BANNER_LEGAL_BASIS_TTL')) define('BANNER_LEGAL_BASIS_TTL', 300);
 if (!defined('DOMAIN_PATTERN')) define('DOMAIN_PATTERN', '/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/');
 load_functions("$ROOT/analytics/settings/banner-legal-basis.php", ['legalBasisCandidateDomains', 'legalBasisCacheFresh', 'legalBasisForBanner', 'legalBasisCachePath']);
