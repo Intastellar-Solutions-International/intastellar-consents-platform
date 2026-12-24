@@ -57,3 +57,18 @@ test("bannerLegalBasis carries the purpose table, cleaned, and only when there i
     assert.equal("purposes" in bannerLegalBasis([], {}), false);
     assert.equal("purposes" in bannerLegalBasis([]), false);
 });
+
+test("jurisdiction for the banner: auto unless managed, all 13 regulations, known types only", async () => {
+    const { jurisdictionForBanner, readJurisdictionForBanner, JURISDICTION_FRAMEWORKS } = await import("../api/_jurisdiction.js");
+    assert.deepEqual(jurisdictionForBanner(undefined), { mode: "auto" });
+    assert.deepEqual(jurisdictionForBanner({ managed: false, config: { GDPR: { enabled: true } } }), { mode: "auto" });
+    const j = jurisdictionForBanner({ managed: true, config: { GDPR: { enabled: true, bannerType: "opt-in" }, CCPA: { enabled: true, bannerType: "sometimes" }, LGPD: { enabled: "yes" } } });
+    assert.equal(j.mode, "managed");
+    assert.equal(Object.keys(j.frameworks).length, JURISDICTION_FRAMEWORKS.length);
+    assert.deepEqual(j.frameworks.GDPR, { enabled: true, bannerType: "opt-in" });
+    assert.deepEqual(j.frameworks.CCPA, { enabled: true, bannerType: "auto" });
+    assert.equal(j.frameworks.LGPD.enabled, false, "only true enables");
+    assert.equal(j.frameworks.LAW25.enabled, false, "not saved: off in managed mode");
+    const failing = { query: async () => { throw new Error('relation "jurisdiction_config" does not exist'); } };
+    assert.deepEqual(await readJurisdictionForBanner(failing, 7), { mode: "auto" }, "no table yet: auto");
+});

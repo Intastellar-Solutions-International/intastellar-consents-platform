@@ -1,4 +1,5 @@
 import { getPool } from "./_db.js";
+import { jurisdictionForBanner } from "./_jurisdiction.js";
 /**
  * GET /api/jurisdiction-config-public?org=123
  *
@@ -8,12 +9,10 @@ import { getPool } from "./_db.js";
  * Response shape:
  *   {
  *     mode: "auto" | "managed",
- *     frameworks: {
+ *     frameworks: {          (managed only; all 13 regulations, see _jurisdiction.js)
  *       GDPR:  { enabled: true,  bannerType: "opt-in" },
- *       LGPD:  { enabled: true,  bannerType: "auto"   },
  *       CCPA:  { enabled: false, bannerType: "auto"   },
- *       PDPA:  { enabled: true,  bannerType: "auto"   },
- *       POPIA: { enabled: false, bannerType: "auto"   },
+ *       …
  *     }
  *   }
  *
@@ -29,14 +28,7 @@ import { getPool } from "./_db.js";
  *
  * Response is cached for 5 minutes (CDN-friendly).
  */
-const FRAMEWORK_IDS = ["GDPR", "LGPD", "CCPA", "PDPA", "POPIA"];
-
-const AUTO_RESPONSE = {
-    mode: "auto",
-    frameworks: Object.fromEntries(
-        FRAMEWORK_IDS.map((fw) => [fw, { enabled: true, bannerType: "auto" }])
-    ),
-};
+const AUTO_RESPONSE = { mode: "auto" };
 
 const ALLOWED_ORIGINS = ["*"]; // public endpoint — allow all origins
 
@@ -66,26 +58,7 @@ export default async function handler(req, res) {
             `SELECT managed, config FROM jurisdiction_config WHERE organisation_id = $1`,
             [orgId]
         );
-
-        // No saved config, or managed mode explicitly off — auto mode
-        if (!rows.length || !rows[0].managed) {
-            return res.json(AUTO_RESPONSE);
-        }
-
-        const saved = rows[0].config || {};
-
-        // Build framework map: merge saved config with auto defaults for any missing framework
-        const frameworks = Object.fromEntries(
-            FRAMEWORK_IDS.map((fw) => [
-                fw,
-                {
-                    enabled:    saved[fw]?.enabled    ?? false,
-                    bannerType: saved[fw]?.bannerType ?? "auto",
-                },
-            ])
-        );
-
-        return res.json({ mode: "managed", frameworks });
+        return res.json(jurisdictionForBanner(rows[0]));
     } catch (err) {
         console.error("[jurisdiction-config-public] Error:", err.message);
         // Fail open — return auto mode so the banner still works if DB is down

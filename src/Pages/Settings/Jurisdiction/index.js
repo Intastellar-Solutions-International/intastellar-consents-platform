@@ -138,8 +138,8 @@ export default function JurisdictionConfig() {
                             <Toggle on={managed} onToggle={() => setManaged((v) => !v)} label="Managed mode" />
                             <p style={{ margin: "8px 0 0", fontSize: "var(--text-xs)", color: "rgb(var(--c-text-muted) / 0.85)", lineHeight: 1.5 }}>
                                 {managed
-                                    ? "Only the regulations you enable below will trigger a banner. Use this when you want full control over which regions see a consent prompt."
-                                    : "The banner automatically applies any matching regulation based on the visitor's location. Ideal for simple sites that just want a compliant banner without manual configuration."}
+                                    ? "Only the regulations you enable below get a banner. Visitors anywhere else see no banner, and scripts run for them. Opt-in holds scripts until the visitor consents; opt-out and notice only run them until the visitor says no (a US opt-out, including Global Privacy Control, still keeps marketing off). Your Intastellar Consents banner picks up changes within 5 minutes, on every domain of your organisation."
+                                    : "The banner automatically applies any matching regulation based on the visitor's location, and holds scripts until consent. Ideal for simple sites that just want a compliant banner without manual configuration."}
                             </p>
                         </div>
                         <div style={{ flex: "0 0 auto", alignSelf: "center" }}>

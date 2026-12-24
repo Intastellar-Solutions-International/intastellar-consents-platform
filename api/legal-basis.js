@@ -1,6 +1,7 @@
 import { getPool } from "./_db.js";
 import { requireMember, PLATFORM_ORGANISATION } from "./_member-auth.js";
 import { normalizeBannerDomain } from "./_banner-domain.js";
+import { readJurisdictionForBanner } from "./_jurisdiction.js";
 import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasis, validateMatrix, validateServices } from "./_legal-basis.js";
 
 /**
@@ -8,8 +9,8 @@ import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasi
  *
  * GET                    → { matrix, services, banner, updated_at, updated_by }
  * POST { matrix, services } → the same, after saving
- * GET ?organisation=ID (no login) → { legalBasis: { services, purposes } } — the block for that organisation's
- *   config.js and banner-legal-basis.php.
+ * GET ?organisation=ID (no login) → { legalBasis: { services, purposes }, jurisdiction } — the block for that
+ *   organisation's config.js, and what banner-legal-basis.php serves (jurisdiction: see _jurisdiction.js).
  *   It's public anyway once it's in config.js, and holds no customer data.
  *
  * ?client=DOMAIN (GET and POST): the settings of the organisation that owns DOMAIN, so
@@ -131,7 +132,9 @@ export default async function handler(req, res) {
             const { services, matrix } = await readLegalBasis(db, organisationId);
             // Read by legal-basis-sync.php right after a save, so a cached copy would write the old services.
             res.setHeader("Cache-Control", "no-store");
-            return res.json({ legalBasis: bannerLegalBasis(services, matrix) });
+            // Jurisdiction Configuration travels with it, so the banner gets both in one request
+            const jurisdiction = await readJurisdictionForBanner(db, organisationId);
+            return res.json({ legalBasis: bannerLegalBasis(services, matrix), jurisdiction });
         }
 
         const signedIn = await requireMember(req);
