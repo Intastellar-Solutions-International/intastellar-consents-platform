@@ -159,14 +159,15 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 
     $json = null;
     // Which step failed, for the 503 (no credentials or paths in it)
-    $reason = 'db-connect';
-    mysqli_report(MYSQLI_REPORT_OFF);
-    $host       = "localhost";
-    $username   = "ch6gy21c2_intastellarsolutions_comblog";
-    $password   = "65N8e?7*mQ8jHc+=yuTqDzHd3-xART";
-    $dbname     = "ch6gy21c2_intastellarsolutions_comblog"; // will use later
-
-    $db = mysqli_connect($host, $username, $password, $dbname);
+    // Credentials live in db-config.php on the server (gitignored), never in this file
+    $reason = 'no-db-config';
+    $dbConfig = is_file(__DIR__ . '/db-config.php') ? require __DIR__ . '/db-config.php' : null;
+    $db = null;
+    if (is_array($dbConfig)) {
+        $reason = 'db-connect';
+        mysqli_report(MYSQLI_REPORT_OFF);
+        $db = @mysqli_connect($dbConfig['host'] ?? '', $dbConfig['username'] ?? '', $dbConfig['password'] ?? '', $dbConfig['dbname'] ?? '');
+    }
     if ($db) {
         $reason = 'platform';
         $organisationId = legalBasisOrganisationFor($db, $domain);

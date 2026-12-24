@@ -81,6 +81,7 @@ import "./transfer-compliance.test.mjs";
 import "./legal-basis.test.mjs";
 import "./legal-basis-checks.test.mjs";
 import "./dsr-form-design.test.mjs";
+import "./dsr-public-form.test.mjs";
 import "./evidence.test.mjs";
 import "./shield.test.mjs";
 import "./search-keywords.test.mjs";

@@ -1,7 +1,7 @@
 import { Badge, Button, FileDropzone, Modal } from "../../Components/ui";
 import { readCachedDomains, headerDomainIn } from "../../Functions/cachedDomains.js";
 import { DomainContext } from "../../App.js";
-import { DEADLINE_RULES } from "../../Functions/dsr.js";
+import { DEADLINE_RULES, missingFormDetails } from "../../Functions/dsr.js";
 import { FIELD, LABEL, fetchDsr, postDsr, regulationLabel } from "./dsrShared.js";
 import { FORM_THEMES, FORM_CORNERS, FORM_FONTS, formDesign, normalizeHex, designWarnings, formPreviewHtml } from "../../Functions/dsrFormDesign.js";
 
@@ -308,9 +308,59 @@ function DesignForm({ form, onData, onDone }) {
     );
 }
 
+/** The organisation details shown in the form's "Who handles your request" section. */
+function DetailsForm({ form, onData, onDone }) {
+    const stored = form.details || {};
+    const [values, setValues] = useState(() => ({
+        controller: stored.controller || "", registration: stored.registration || "", address: stored.address || "",
+        privacy_email: stored.privacy_email || "", privacy_url: stored.privacy_url || "", retention: stored.retention || "",
+        authority_name: stored.authority_name || "", authority_url: stored.authority_url || "",
+        contact_channels: (stored.contact_channels || []).join("\n"), reply_days: stored.reply_days ? String(stored.reply_days) : "",
+    }));
+    const [state, setState] = useState(null); // null | "saving" | error text
+    const set = (key) => (e) => setValues((v) => ({ ...v, [key]: e.target.value }));
+    const field = (key, label, props = {}) => (
+        <label className={LABEL}>{label}<input className={FIELD} value={values[key]} onChange={set(key)} {...props} /></label>
+    );
+    async function save(e) {
+        e.preventDefault();
+        setState("saving");
+        try {
+            onData(await postDsr({ action: "form_save", token: form.token, enabled: form.enabled, company_name: form.company_name, domain: form.domain, notify_email: form.notify_email, default_regulation: form.default_regulation, details: values }));
+            onDone();
+        } catch (err) {
+            setState(err.message);
+        }
+    }
+    const hint = "tw-block tw-mt-1 tw-text-xs tw-text-text-muted tw-font-normal";
+    return (
+        <form className="tw-flex tw-flex-col tw-gap-4" onSubmit={save}>
+            <p className="tw-m-0 tw-text-sm">Shown at the end of the form, under "Who handles your request". Anything left empty isn't shown. Write it in the language most of your visitors read: these details aren't translated.</p>
+            <div className="tw-grid tw-gap-3 sm:tw-grid-cols-2">
+                {field("controller", "Data controller (legal name)", { maxLength: 200, placeholder: form.company_name })}
+                {field("registration", "Company registration number", { maxLength: 80 })}
+                <label className={`${LABEL} sm:tw-col-span-2`}>Postal address<textarea className={FIELD} rows={3} maxLength={500} value={values.address} onChange={set("address")} style={{ resize: "vertical" }} /></label>
+                {field("privacy_email", "Privacy contact email", { type: "email", maxLength: 200 })}
+                {field("privacy_url", "Privacy notice link", { type: "url", maxLength: 500, placeholder: "https://" })}
+                <label className={LABEL}>How long requests are kept<input className={FIELD} maxLength={200} value={values.retention} onChange={set("retention")} placeholder="3 years after the request is closed" /><span className={hint}>Intastellar Consents removes the personal details of a closed request after 3 years.</span></label>
+                <label className={LABEL}>Reply time outside the EU, EEA and UK<input className={FIELD} type="number" min={1} max={90} inputMode="numeric" value={values.reply_days} onChange={set("reply_days")} placeholder="Days" /><span className={hint}>EU, EEA and UK visitors are always told one month. Without a number, others are told "within the time limit set by law".</span></label>
+                {field("authority_name", "Supervisory authority", { maxLength: 200, placeholder: "e.g. Datatilsynet" })}
+                {field("authority_url", "Supervisory authority website", { type: "url", maxLength: 500, placeholder: "https://" })}
+                <label className={`${LABEL} sm:tw-col-span-2`}>Ways people contact you<textarea className={FIELD} rows={3} value={values.contact_channels} onChange={set("contact_channels")} placeholder={"Customer account\nNewsletter\nSupport"} style={{ resize: "vertical" }} /><span className={hint}>One per line, up to 10. The form asks "How have you been in contact with us?" with these and "Another way", which helps you find the person's data. Left empty, the question isn't asked.</span></label>
+            </div>
+            {state && state !== "saving" && <p role="alert" className="tw-m-0 tw-text-sm tw-text-danger-text">{state}</p>}
+            <div className="tw-flex tw-gap-2">
+                <Button type="submit" variant="primary" loading={state === "saving"}>Save details</Button>
+                <Button variant="ghost" onClick={onDone}>Cancel</Button>
+            </div>
+        </form>
+    );
+}
+
 function FormRow({ form, onOpen, onToggle, busy }) {
     const [copied, setCopied] = useState(false);
     const copy = () => navigator.clipboard.writeText(formLink(form)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
+    const missing = missingFormDetails(form.details);
     return (
         <li className="tw-flex tw-flex-col tw-gap-2 tw-p-3 tw-bg-bg-sunken tw-rounded-lg">
             <div className="tw-flex tw-items-center tw-gap-3">
@@ -324,9 +374,11 @@ function FormRow({ form, onOpen, onToggle, busy }) {
             <code className="tw-text-xs tw-break-all">{formLink(form)}</code>
             <p className="tw-m-0 tw-text-xs tw-text-text-muted">Notifies {form.notify_email || "nobody"} · {regulationLabel(form.default_regulation)} if the visitor is elsewhere{form.gtm_id ? ` · Tag Manager ${form.gtm_id}` : ""}</p>
             {form.custom_domain && form.custom_domain_status !== "active" && <div><Badge tone="warning" icon="clock">{form.custom_domain}: waiting for DNS</Badge></div>}
+            {missing.length > 0 && <p className="tw-m-0 tw-text-xs tw-text-warning">Not on the form yet: {missing.join(", ")}.</p>}
             <div className="tw-flex tw-flex-wrap tw-gap-1">
                 <Button size="sm" variant="secondary" onClick={copy}>{copied ? "Copied" : "Copy link"}</Button>
                 <Button size="sm" variant="ghost" onClick={() => onOpen({ type: "edit", token: form.token })}>Edit</Button>
+                <Button size="sm" variant="ghost" onClick={() => onOpen({ type: "details", token: form.token })}>Details</Button>
                 <Button size="sm" variant="ghost" onClick={() => onOpen({ type: "design", token: form.token })}>Design</Button>
                 <Button size="sm" variant="ghost" onClick={() => onOpen({ type: "domain", token: form.token })}>Custom domain</Button>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={onToggle}>{form.enabled ? "Turn off" : "Turn on"}</Button>
@@ -353,7 +405,7 @@ function FormsPanel({ forms, customDomains, onData, busy, setBusy }) {
             setBusy(false);
         }
     }
-    const title = modal?.type === "create" ? "New form" : modal?.type === "edit" ? `Edit ${open?.company_name || "form"}` : modal?.type === "design" ? `Design of ${open?.company_name || "form"}` : `Custom domain for ${open?.company_name || "form"}`;
+    const title = modal?.type === "create" ? "New form" : modal?.type === "edit" ? `Edit ${open?.company_name || "form"}` : modal?.type === "design" ? `Design of ${open?.company_name || "form"}` : modal?.type === "details" ? `Details shown on ${open?.company_name || "the form"}` : `Custom domain for ${open?.company_name || "form"}`;
 
     return (
         <div className="tw-flex tw-flex-col tw-gap-4">
@@ -365,9 +417,10 @@ function FormsPanel({ forms, customDomains, onData, busy, setBusy }) {
             {forms.length === 0
                 ? <p className="tw-m-0 tw-text-sm tw-text-text-muted">No forms yet. Create one to start receiving requests.</p>
                 : <ul className="tw-m-0 tw-p-0 tw-list-none tw-flex tw-flex-col tw-gap-3">{forms.map((f) => <FormRow key={f.token} form={f} busy={busy} onOpen={setModal} onToggle={() => toggle(f)} />)}</ul>}
-            <Modal open={Boolean(modal)} onClose={close} title={title} width={modal?.type === "design" ? 980 : 560}>
+            <Modal open={Boolean(modal)} onClose={close} title={title} width={modal?.type === "design" ? 980 : modal?.type === "details" ? 720 : 560}>
                 {modal?.type === "create" && <CreateForm domains={domains} onData={onData} onDone={(message) => { setError(message); close(); }} />}
                 {modal?.type === "edit" && open && <EditForm key={open.token} form={open} domains={domains} onData={onData} onDone={close} />}
+                {modal?.type === "details" && open && <DetailsForm key={open.token} form={open} onData={onData} onDone={close} />}
                 {modal?.type === "design" && open && <DesignForm key={open.token} form={open} onData={onData} onDone={close} />}
                 {modal?.type === "domain" && open && (
                     <div className="tw-flex tw-flex-col tw-gap-3">

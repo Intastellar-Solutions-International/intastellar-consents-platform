@@ -4,7 +4,7 @@ import { reportsPath } from "../../Functions/domainPathSegments.js";
 import { IDENTITY_METHODS, latestExtension } from "../../Functions/dsr.js";
 import { formatDate, formatDateTime } from "../../Functions/format.js";
 import { parseConsentTimestamp } from "../../Functions/consentTimestamp.js";
-import { AREA, DsrStatusBadge, FIELD, LABEL, daysLeftLabel, fetchDsr, isClosed, legalDate, postDsr, regulationLabel, requesterName, typeLabel } from "./dsrShared.js";
+import { AREA, DsrStatusBadge, FIELD, LABEL, daysLeftLabel, fetchDsr, isClosed, legalDate, postDsr, regulationLabel, requesterName, submissionFacts, typeLabel } from "./dsrShared.js";
 import VendorChecklist from "./VendorChecklist.js";
 import "./Style.css";
 
@@ -158,6 +158,7 @@ export default function DSRDetail() {
                         <Fact label="Assignee">{request.assignee || "Unassigned"}</Fact>
                         <Fact label="Identity verified">{request.identity_verified_at ? `${formatDate(request.identity_verified_at)} · ${IDENTITY_METHODS.find((m) => m.id === request.identity_method)?.label || "Method not recorded"}${request.identity_verified_by ? ` · ${request.identity_verified_by}` : ""}` : "Not yet"}</Fact>
                         {request.identity_note && <div className="dsr-facts__wide"><Fact label="What was checked">{request.identity_note}</Fact></div>}
+                        {submissionFacts(request).map(([label, value]) => <div key={label} className="dsr-facts__wide"><Fact label={label}><span className="tw-whitespace-pre-wrap">{value}</span></Fact></div>)}
                         {request.source === "public_form" && <Fact label="Received through">Public form, email confirmed. <Link to={`/${id}/reports/dsr?setup=form`} className="tw-text-accent-strong">Form settings</Link></Fact>}
                         {request.outcome && <div className="dsr-facts__wide"><Fact label="What was done">{request.outcome}</Fact></div>}
                         {request.rejection_reason && <div className="dsr-facts__wide"><Fact label="Why it was rejected">{request.rejection_reason}</Fact></div>}

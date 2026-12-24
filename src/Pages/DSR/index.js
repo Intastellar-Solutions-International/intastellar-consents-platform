@@ -33,10 +33,13 @@ const STATUS_FILTER = {
 const sourceLabel = (r) => (r.source === "public_form" ? "Public form" : "Logged by hand");
 
 function downloadCsv(rows) {
-    const header = ["Requester", "Email", "Consent ID", "Domain", "Source", "Type", "Regulation", "Status", "Received", "Due", "Extended until", "Assignee", "Identity verified", "Closed"];
+    const header = ["Requester", "Email", "Consent ID", "Domain", "Source", "Type", "Regulation", "Status", "Received", "Due", "Extended until", "Assignee", "Identity verified", "Closed", "Follow-up answer", "Contact before", "Made for", "Relationship", "Message"];
     const day = (v) => (v ? String(v).slice(0, 10) : "");
-    const lines = rows.map((r) => [r.requester_name, r.requester_email, r.consent_id, r.domain, sourceLabel(r), typeLabel(r.type), r.regulation, r.overdue ? "overdue" : r.status, day(r.received_at), day(r.due_at), day(r.extended_until), r.assignee, day(r.identity_verified_at), day(r.closed_at)]);
-    const csv = [header, ...lines].map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    const lines = rows.map((r) => [r.requester_name, r.requester_email, r.consent_id, r.domain, sourceLabel(r), typeLabel(r.type), r.regulation, r.overdue ? "overdue" : r.status, day(r.received_at), day(r.due_at), day(r.extended_until), r.assignee, day(r.identity_verified_at), day(r.closed_at),
+        r.submission?.follow_up, r.submission?.contact, r.submission?.on_behalf?.name, r.submission?.on_behalf?.relationship, r.submission?.message]);
+    // Text from the public form could start with "=" and run as a formula in a spreadsheet
+    const safe = (cell) => (/^[=+\-@\t\r]/.test(String(cell ?? "")) ? `'${cell}` : String(cell ?? ""));
+    const csv = [header, ...lines].map((row) => row.map((cell) => `"${safe(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
     const a = document.createElement("a");
     a.href = url;

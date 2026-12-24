@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { test } from "./_harness.mjs";
 import { vendorsFromTransfers, needsVendorNotice, validateVendorUpdate, vendorMessage, validatePublicSubmission, seedVendorNotifications, validateLogo, validateGtmId, requestView, consentExclusion, canPauseClock, applyAction } from "../api/_dsr.js";
 import { hashEmail, encryptCredentials, decryptCredentials, deletionStatus, runDeletion, parseOtherEmails } from "../api/_dsr-deletion.js";
-import { formPage, esc, confirmationEmail, newRequestEmail } from "../api/dsr-public.js";
+import { formPage, esc, confirmationEmail, newRequestEmail, REGION_SCRIPT } from "../api/dsr-public.js";
+// The page's own scripts: only the hashed region rule, nothing a visitor or organisation typed
+const scriptsOf = (html) => [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+const onlyRegionScript = (html) => assert.deepStrictEqual(scriptsOf(html), [REGION_SCRIPT]);
 import fs from "node:fs";
 import { summarizeConsentRows, fetchConsentRecord } from "../api/_dsr-consent.js";
 import { notifyNewRequest, newRequestNotification } from "../api/_dsr-notify.js";
@@ -195,7 +198,8 @@ test("public form: 'somewhere else' uses the form's default regulation", () => {
 test("public form: everything shown back is escaped", () => {
     assert.strictEqual(esc(`<a href="x">'&`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
     const html = formPage({ ...form, company_name: "<script>alert(1)</script>" }, "<b>", { email: `"><script>` });
-    assert.doesNotMatch(html, /<script>/);
+    onlyRegionScript(html);
+    assert.doesNotMatch(html, /<script>alert/);
 });
 
 test("the rules shared with the browser don't pull in server-only code", () => {
@@ -221,8 +225,8 @@ test("public form: only small image data URIs are accepted as logos", () => {
 
 test("public form: request types are in plain language, with a hint for the region", () => {
     const html = formPage(form);
-    assert.match(html, /Correct data that&#39;s wrong \(rectification\)/);
-    assert.match(html, /Limit how my data is used \(restriction\)/);
+    assert.match(html, /<span class="plain">Correct data that&#39;s wrong<\/span><span class="term">Rectification<\/span>/);
+    assert.match(html, /<span class="plain">Limit how my data is used<\/span><span class="term">Restriction<\/span>/);
     assert.match(html, /decides which privacy law applies/);
     assert.match(html, /placeholder="name@example\.com"/);
     assert.match(html, /<span class="opt">\(optional\)<\/span>/);
@@ -254,7 +258,7 @@ test("public form: a translated page marks its language and offers all the other
     assert.match(html, /Bed A &amp; B om/);
     assert.match(html, /name="lang" value="da"/);
     for (const { id } of FORM_LANGUAGES) assert.ok(html.includes(`?lang=${id}"`), id);
-    assert.doesNotMatch(html, /<script/);
+    onlyRegionScript(html);
 });
 
 test("public form: a validation error is a wording key every language can show", () => {
@@ -411,7 +415,8 @@ test("deadline pause: closing a paused request leaves the deadline alone", () =>
 
 test("tracking: nothing loads unless the page is told it may", () => {
     const html = formPage({ ...form, gtm_id: "GTM-ABC1234" });
-    assert.doesNotMatch(html, /googletagmanager|<script/);
+    assert.doesNotMatch(html, /googletagmanager/);
+    onlyRegionScript(html);
 });
 
 test("tracking: Tag Manager loads straight away, because the banner lives inside it", () => {

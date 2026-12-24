@@ -1,6 +1,6 @@
 import API from "../../API/api.js";
 import { Badge } from "../../Components/ui";
-import { REQUEST_TYPES } from "../../Functions/dsr.js";
+import { REQUEST_TYPES, formWording } from "../../Functions/dsr.js";
 import { formatDate } from "../../Functions/format.js";
 import { FRAMEWORK_LABELS } from "../../Functions/jurisdictionEngine.js";
 
@@ -49,3 +49,18 @@ async function readJson(response) {
 
 export const fetchDsr = (query = "") => fetch(`${API.dsr.url}${query}`, { headers: API.dsr.headers }).then(readJson);
 export const postDsr = (body) => fetch(API.dsr.url, { method: "POST", headers: API.dsr.headers, body: JSON.stringify(body) }).then(readJson);
+
+/**
+ * What the person told us through the public form, as [label, value] pairs: the follow-up
+ * question (in English, as asked), how they've been in contact, who it's for, their message.
+ */
+export function submissionFacts(request) {
+    const s = request?.submission;
+    if (!s || typeof s !== "object") return [];
+    return [
+        s.follow_up && [formWording("en", `fu_${request.type}`).replace(/\?.*$/, "?"), s.follow_up],
+        s.contact && ["How they've been in contact", s.contact === "other" ? "Another way" : s.contact],
+        s.on_behalf && ["Made for someone else", `${s.on_behalf.name} · ${s.on_behalf.relationship}`],
+        s.message && ["Their message", s.message],
+    ].filter(Boolean);
+}
