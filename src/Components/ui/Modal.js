@@ -14,7 +14,7 @@ const { useEffect, useRef, useId } = React;
 const MODAL_Z_INDEX = 400;
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export default function Modal({ open, onClose, title, children }) {
+export default function Modal({ open, onClose, title, children, width = 560 }) {
     const panel = useRef(null);
     const titleId = useId();
     const close = useRef(onClose);
@@ -51,7 +51,7 @@ export default function Modal({ open, onClose, title, children }) {
                 aria-labelledby={titleId}
                 tabIndex={-1}
                 className="tw-relative tw-flex tw-flex-col tw-w-full tw-bg-bg-raised tw-border tw-border-solid tw-border-border tw-rounded-xl tw-shadow-md focus-visible:tw-outline-none"
-                style={{ maxWidth: 560, maxHeight: "90vh" }}
+                style={{ maxWidth: width, maxHeight: "90vh" }}
             >
                 <header className="tw-flex tw-items-start tw-justify-between tw-gap-4 tw-p-5 tw-border-0 tw-border-b tw-border-solid tw-border-border-subtle">
                     <h2 id={titleId} className="tw-m-0 tw-text-lg tw-font-semibold tw-text-text-primary">{title}</h2>

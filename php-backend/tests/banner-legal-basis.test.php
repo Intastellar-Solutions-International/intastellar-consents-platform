@@ -3,7 +3,7 @@
 load_functions("$ROOT/analytics/settings/_banner-public.php", ['normalizeBannerDomain']);
 if (!defined('BANNER_LEGAL_BASIS_TTL')) define('BANNER_LEGAL_BASIS_TTL', 300);
 if (!defined('DOMAIN_PATTERN')) define('DOMAIN_PATTERN', '/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/');
-load_functions("$ROOT/analytics/settings/banner-legal-basis.php", ['legalBasisCandidateDomains', 'legalBasisCacheFresh', 'legalBasisForBanner', 'legalBasisCachePath']);
+load_functions("$ROOT/analytics/settings/banner-legal-basis.php", ['legalBasisCandidateDomains', 'legalBasisCacheFresh', 'legalBasisForBanner', 'jurisdictionForBanner', 'legalBasisCachePath']);
 
 test('banner legal basis: a subdomain is looked up through its parents, never a bare suffix', function () {
     eq(legalBasisCandidateDomains('shop.asasoftware.aero'), ['shop.asasoftware.aero', 'asasoftware.aero']);
@@ -55,4 +55,23 @@ test('domain owner: token claims from a plain or base64-wrapped JWT, never an ex
     $old = rtrim(strtr(base64_encode(json_encode(['email' => 'a@x.dk', 'exp' => time() - 1])), '+/', '-_'), '=');
     eq(bannerTokenClaims("Bearer h.$old.s"), null);
     eq(bannerTokenClaims('Basic abc'), null);
+});
+
+test('banner jurisdiction: managed only when the platform says so, known banner types only', function () {
+    eq(jurisdictionForBanner(null), ['mode' => 'auto']);
+    eq(jurisdictionForBanner(['mode' => 'auto', 'frameworks' => []]), ['mode' => 'auto']);
+    eq(jurisdictionForBanner(['mode' => 'managed']), ['mode' => 'auto'], 'no frameworks: auto');
+    $j = jurisdictionForBanner(['mode' => 'managed', 'frameworks' => [
+        'GDPR' => ['enabled' => true, 'bannerType' => 'opt-in'],
+        'CCPA' => ['enabled' => true, 'bannerType' => '<script>'],
+        'LGPD' => ['enabled' => 'yes'],
+        'bad key' => ['enabled' => true],
+    ]]);
+    eq($j['mode'], 'managed');
+    eq((array) $j['frameworks'], [
+        'GDPR' => ['enabled' => true, 'bannerType' => 'opt-in'],
+        'CCPA' => ['enabled' => true, 'bannerType' => 'auto'],
+        'LGPD' => ['enabled' => false, 'bannerType' => 'auto'],
+    ]);
+    eq(json_encode(jurisdictionForBanner(['mode' => 'managed', 'frameworks' => []])), '{"mode":"managed","frameworks":{}}', 'an object, never []');
 });

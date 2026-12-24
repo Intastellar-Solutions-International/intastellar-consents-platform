@@ -43,6 +43,9 @@ export function emailFacts(rows) {
  * brand replaces the Intastellar logo; badge is { text, tone }; cta is { label, href }.
  * preheader is the plain-text preview line inboxes show after the subject.
  */
+/** A "#rrggbb" colour from the caller, or the fallback: never anything that could break out of the attribute. */
+const emailColour = (value, fallback) => (/^#[0-9a-fA-F]{6}$/.test(String(value || "")) ? value : fallback);
+
 export function emailLayout({ lang = "en", brand = INTASTELLAR_BRAND, badge, heading, body, cta, note, footer, width = 520, preheader }) {
     const [color, tint] = TONES[badge?.tone] || TONES.brand;
     return `<!doctype html><html lang="${emailEsc(lang)}"><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f5f5f4">
@@ -53,7 +56,7 @@ ${preheader ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:al
 ${badge ? `<tr><td style="padding:20px 28px 0"><span style="display:inline-block;padding:4px 10px;background:${tint};border-radius:999px;${EMAIL_FONT}font-size:13px;font-weight:700;color:${color}">${badge.text}</span></td></tr>` : ""}
 <tr><td style="padding:${badge ? 12 : 24}px 28px 0;${EMAIL_FONT}font-size:24px;line-height:30px;font-weight:700;color:#1c1c1c">${emailEsc(heading)}</td></tr>
 <tr><td style="padding:10px 28px 0">${body}</td></tr>
-${cta ? `<tr><td style="padding:16px 28px 0"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="#8a6a1f" style="border-radius:8px"><a href="${emailEsc(cta.href)}" style="display:inline-block;padding:13px 22px;${EMAIL_FONT}font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px">${emailEsc(cta.label)}</a></td></tr></table></td></tr>` : ""}
+${cta ? `<tr><td style="padding:16px 28px 0"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${emailColour(cta.color, "#8a6a1f")}" style="border-radius:8px"><a href="${emailEsc(cta.href)}" style="display:inline-block;padding:13px 22px;${EMAIL_FONT}font-size:16px;font-weight:700;color:${emailColour(cta.textColor, "#ffffff")};text-decoration:none;border-radius:8px">${emailEsc(cta.label)}</a></td></tr></table></td></tr>` : ""}
 <tr><td style="padding:20px 28px 28px;${EMAIL_FONT}font-size:14px;line-height:21px;color:#5f5f5f">${note || ""}</td></tr>
 </table>
 ${footer ? `<p style="max-width:${width}px;margin:16px auto 0;${EMAIL_FONT}font-size:13px;line-height:19px;color:#5f5f5f">${footer}</p>` : ""}

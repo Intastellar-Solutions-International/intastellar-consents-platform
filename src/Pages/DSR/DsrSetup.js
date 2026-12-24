@@ -3,6 +3,7 @@ import { readCachedDomains, headerDomainIn } from "../../Functions/cachedDomains
 import { DomainContext } from "../../App.js";
 import { DEADLINE_RULES } from "../../Functions/dsr.js";
 import { FIELD, LABEL, fetchDsr, postDsr, regulationLabel } from "./dsrShared.js";
+import { FORM_THEMES, FORM_CORNERS, FORM_FONTS, formDesign, normalizeHex, designWarnings, formPreviewHtml } from "../../Functions/dsrFormDesign.js";
 
 const { useState, useEffect, useMemo, useContext } = React;
 const formLink = (form) => (form.custom_domain && form.custom_domain_status === "active" ? `https://${form.custom_domain}` : `https://www.intastellarconsents.com/privacy-request/${form.token}`);
@@ -219,13 +220,89 @@ function EditForm({ form, domains, onData, onDone }) {
             <p className="tw-m-0 tw-text-xs tw-text-text-muted">The visitor's location sets the regulation. This one applies when they choose "Somewhere else". Leave the email empty for no notifications.</p>
             <label className={LABEL}>Google Tag Manager ID (optional)
                 <input className={FIELD} placeholder="GTM-ABC1234" maxLength={20} value={values.gtm_id} onChange={(e) => { const { value } = e.target; setValues((v) => ({ ...v, gtm_id: value })); }} />
-                <span className="tw-mt-1">Only loads on this form's custom domain, as soon as the page opens. The container must include your cookie banner, with every other tag waiting for consent. Tags can read what people type, so don't add any that collect form fields.{!(form.custom_domain && form.custom_domain_status === "active") && " This form has no live custom domain yet, so tracking won't run."}</span>
+                <span className="tw-mt-1">Only loads on this form's custom domain, as soon as the page opens, after your Intastellar Consents banner (it loads there on its own). Every tag in the container must wait for consent. Tags can read what people type, so don't add any that collect form fields.{!(form.custom_domain && form.custom_domain_status === "active") && " This form has no live custom domain yet, so tracking won't run."}</span>
             </label>
             <LogoDropzone logo={form.logo_data} busy={logoState === "saving"} error={logoState && logoState !== "saving" ? logoState : null} onLogo={saveLogo} onRemove={() => saveLogo("")} />
             {state && state !== "saving" && <p role="alert" className="tw-m-0 tw-text-sm tw-text-danger-text">{state}</p>}
             <div className="tw-flex tw-gap-2">
                 <Button type="submit" variant="primary" loading={state === "saving"}>Save changes</Button>
                 <Button variant="ghost" onClick={onDone}>Cancel</Button>
+            </div>
+        </form>
+    );
+}
+
+/** Brand colour, theme, corners and font of a form, with a live preview of the real form. */
+function DesignForm({ form, onData, onDone }) {
+    const [design, setDesign] = useState(() => formDesign(form.design));
+    const [hex, setHex] = useState(design.accent);
+    const [side, setSide] = useState("light"); // which side of an automatic theme the preview shows
+    const [state, setState] = useState(null); // null | "saving" | error text
+    const set = (patch) => setDesign((d) => ({ ...d, ...patch }));
+    const warnings = designWarnings(design);
+    const preview = useMemo(() => formPreviewHtml(design, { company: form.company_name, logo: form.logo_data || "", preview: side }), [design, side, form.company_name, form.logo_data]);
+
+    function typeHex(value) {
+        setHex(value);
+        const v = normalizeHex(value);
+        if (v || !value.trim()) set({ accent: v });
+    }
+    async function save(e) {
+        e.preventDefault();
+        setState("saving");
+        try {
+            onData(await postDsr({ action: "form_save", token: form.token, enabled: form.enabled, company_name: form.company_name, domain: form.domain, notify_email: form.notify_email, default_regulation: form.default_regulation, design }));
+            onDone();
+        } catch (err) {
+            setState(err.message);
+        }
+    }
+    const choice = (name, options, value, onPick, render) => (
+        <fieldset className="tw-m-0 tw-p-0 tw-border-0">
+            <legend className="tw-mb-1 tw-text-xs tw-font-semibold tw-text-text-secondary">{name}</legend>
+            <div className="tw-grid tw-grid-cols-2 tw-gap-1">
+                {options.map((o) => (
+                    <label key={o.id} className={`tw-flex tw-items-center tw-gap-2 tw-px-2 tw-py-1.5 tw-rounded-md tw-border tw-border-solid tw-cursor-pointer tw-text-sm ${value === o.id ? "tw-border-accent tw-text-text-primary" : "tw-border-border-subtle"}`}>
+                        <input type="radio" name={name} checked={value === o.id} onChange={() => onPick(o.id)} />
+                        {render ? render(o) : o.label}
+                    </label>
+                ))}
+            </div>
+        </fieldset>
+    );
+    return (
+        <form className="tw-grid tw-gap-5 md:tw-grid-cols-[280px_1fr]" onSubmit={save}>
+            <div className="tw-flex tw-flex-col tw-gap-4">
+                <div>
+                    <span className="tw-block tw-mb-1 tw-text-xs tw-font-semibold tw-text-text-secondary">Brand colour</span>
+                    <div className="tw-flex tw-items-center tw-gap-2">
+                        <input type="color" aria-label="Pick a brand colour" value={design.accent || "#8a6a1f"} onChange={(e) => { setHex(e.target.value); set({ accent: e.target.value }); }} className="tw-w-10 tw-h-9 tw-p-0 tw-border-0 tw-bg-transparent tw-cursor-pointer" />
+                        <input className={FIELD} aria-label="Brand colour as hex" placeholder="Intastellar gold" maxLength={7} value={hex} onChange={(e) => typeHex(e.target.value)} />
+                        {design.accent && <Button size="sm" variant="ghost" onClick={() => { setHex(""); set({ accent: "" }); }}>Reset</Button>}
+                    </div>
+                    <span className="tw-block tw-mt-1 tw-text-xs tw-text-text-muted">Buttons, focus outlines and the button in the confirmation email. Text on buttons turns white or black, whichever reads better.</span>
+                    {warnings.map((w) => <p key={w} role="status" className="tw-m-0 tw-mt-1 tw-text-xs tw-text-warning">{w}</p>)}
+                </div>
+                {choice("Theme", FORM_THEMES, design.theme, (theme) => set({ theme }))}
+                {choice("Corners", FORM_CORNERS, design.corners, (corners) => set({ corners }))}
+                {choice("Font", FORM_FONTS, design.font, (font) => set({ font }), (o) => <span style={{ fontFamily: o.stack }}>{o.label}</span>)}
+                <p className="tw-m-0 tw-text-xs tw-text-text-muted">Fonts are the visitor's own system fonts: a privacy form shouldn't load fonts from another company's servers.</p>
+                {state && state !== "saving" && <p role="alert" className="tw-m-0 tw-text-sm tw-text-danger-text">{state}</p>}
+                <div className="tw-flex tw-gap-2">
+                    <Button type="submit" variant="primary" loading={state === "saving"}>Save design</Button>
+                    <Button variant="ghost" onClick={onDone}>Cancel</Button>
+                </div>
+            </div>
+            <div className="tw-flex tw-flex-col tw-gap-2 tw-min-w-0">
+                <div className="tw-flex tw-items-center tw-justify-between tw-gap-2">
+                    <span className="tw-text-xs tw-font-semibold tw-text-text-secondary">Preview</span>
+                    {design.theme === "auto" && (
+                        <div className="tw-flex tw-gap-1" role="group" aria-label="Preview the light or dark side">
+                            {["light", "dark"].map((s) => <Button key={s} size="sm" variant={side === s ? "secondary" : "ghost"} aria-pressed={side === s} onClick={() => setSide(s)}>{s === "light" ? "Light device" : "Dark device"}</Button>)}
+                        </div>
+                    )}
+                </div>
+                <iframe title="Preview of the privacy request form" srcDoc={preview} sandbox="" className="tw-w-full tw-rounded-lg tw-border tw-border-solid tw-border-border-subtle" style={{ height: 560 }} />
             </div>
         </form>
     );
@@ -250,6 +327,7 @@ function FormRow({ form, onOpen, onToggle, busy }) {
             <div className="tw-flex tw-flex-wrap tw-gap-1">
                 <Button size="sm" variant="secondary" onClick={copy}>{copied ? "Copied" : "Copy link"}</Button>
                 <Button size="sm" variant="ghost" onClick={() => onOpen({ type: "edit", token: form.token })}>Edit</Button>
+                <Button size="sm" variant="ghost" onClick={() => onOpen({ type: "design", token: form.token })}>Design</Button>
                 <Button size="sm" variant="ghost" onClick={() => onOpen({ type: "domain", token: form.token })}>Custom domain</Button>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={onToggle}>{form.enabled ? "Turn off" : "Turn on"}</Button>
             </div>
@@ -275,7 +353,7 @@ function FormsPanel({ forms, customDomains, onData, busy, setBusy }) {
             setBusy(false);
         }
     }
-    const title = modal?.type === "create" ? "New form" : modal?.type === "edit" ? `Edit ${open?.company_name || "form"}` : `Custom domain for ${open?.company_name || "form"}`;
+    const title = modal?.type === "create" ? "New form" : modal?.type === "edit" ? `Edit ${open?.company_name || "form"}` : modal?.type === "design" ? `Design of ${open?.company_name || "form"}` : `Custom domain for ${open?.company_name || "form"}`;
 
     return (
         <div className="tw-flex tw-flex-col tw-gap-4">
@@ -287,9 +365,10 @@ function FormsPanel({ forms, customDomains, onData, busy, setBusy }) {
             {forms.length === 0
                 ? <p className="tw-m-0 tw-text-sm tw-text-text-muted">No forms yet. Create one to start receiving requests.</p>
                 : <ul className="tw-m-0 tw-p-0 tw-list-none tw-flex tw-flex-col tw-gap-3">{forms.map((f) => <FormRow key={f.token} form={f} busy={busy} onOpen={setModal} onToggle={() => toggle(f)} />)}</ul>}
-            <Modal open={Boolean(modal)} onClose={close} title={title}>
+            <Modal open={Boolean(modal)} onClose={close} title={title} width={modal?.type === "design" ? 980 : 560}>
                 {modal?.type === "create" && <CreateForm domains={domains} onData={onData} onDone={(message) => { setError(message); close(); }} />}
                 {modal?.type === "edit" && open && <EditForm key={open.token} form={open} domains={domains} onData={onData} onDone={close} />}
+                {modal?.type === "design" && open && <DesignForm key={open.token} form={open} onData={onData} onDone={close} />}
                 {modal?.type === "domain" && open && (
                     <div className="tw-flex tw-flex-col tw-gap-3">
                         <p className="tw-m-0 tw-text-sm tw-text-text-muted">Show this form on your own subdomain, such as privacy.yourcompany.com. Root domains can't be used.</p>

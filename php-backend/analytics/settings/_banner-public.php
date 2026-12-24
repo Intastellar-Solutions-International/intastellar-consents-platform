@@ -25,13 +25,25 @@ function normalizeBannerDomain($raw): ?string
 /** The organisation's block from the platform. Null when it can't be read, so callers leave files alone. */
 function fetchLegalBasis(int $organisationId): ?array
 {
+    $settings = fetchBannerSettings($organisationId);
+    return $settings ? $settings['legalBasis'] : null;
+}
+
+/**
+ * Everything the platform serves the banner for an organisation, in one request:
+ * ['legalBasis' => …, 'jurisdiction' => …]. Jurisdiction is { mode: "auto" } when the platform
+ * sent none (an older platform). Null when the platform can't be reached.
+ */
+function fetchBannerSettings(int $organisationId): ?array
+{
     $ch = curl_init(LEGAL_BASIS_URL . $organisationId);
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
     $body = curl_exec($ch);
     $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     if ($body === false || $status !== 200) return null;
     $data = json_decode($body, true);
-    return is_array($data['legalBasis'] ?? null) ? $data['legalBasis'] : null;
+    if (!is_array($data['legalBasis'] ?? null)) return null;
+    return ['legalBasis' => $data['legalBasis'], 'jurisdiction' => is_array($data['jurisdiction'] ?? null) ? $data['jurisdiction'] : ['mode' => 'auto']];
 }
 
 /** The banner settings database, from db-config.php next to these files; null when it can't be reached. */

@@ -314,6 +314,8 @@ export async function ensureDsrTables(db) {
     `);
     await db.query(`ALTER TABLE dsr_public_forms ADD COLUMN IF NOT EXISTS logo_data TEXT`);
     await db.query(`ALTER TABLE dsr_public_forms ADD COLUMN IF NOT EXISTS gtm_id TEXT`);
+    // Brand colour, theme, corners and font of the public form (api/_dsr-form-design.js)
+    await db.query(`ALTER TABLE dsr_public_forms ADD COLUMN IF NOT EXISTS design JSONB`);
     await db.query(`
         ALTER TABLE dsr_public_forms
             ADD COLUMN IF NOT EXISTS custom_domain TEXT,

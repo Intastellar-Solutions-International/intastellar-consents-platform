@@ -5,6 +5,7 @@ import { isPlatformHost, normalizeHost } from "./_known-hosts.js";
 import { notifyNewRequest } from "./_dsr-notify.js";
 import { emailLayout, emailEsc, emailP, emailFacts, INTASTELLAR_LOGO_ATTACHMENT, EMAIL_FONT } from "./_email-layout.js";
 import { FORM_LANGUAGES, formT, pickFormLanguage } from "./_dsr-public-i18n.js";
+import { formPageCss, formDesign, accentFor } from "./_dsr-form-design.js";
 import { ensureDsrTables, createRequest, validateNewRequest, validatePublicSubmission, REQUEST_TYPES, PUBLIC_REGIONS } from "./_dsr.js";
 
 /**
@@ -31,18 +32,7 @@ function brandBar(form) {
 function page(title, body, form, lang = "en") {
     return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>
 <style>
-:root{color-scheme:light dark;--bg:#f5f5f4;--card:#fff;--text:#1c1c1c;--muted:#5f5f5f;--line:#d6d6d3;--accent:#8a6a1f;--on-accent:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#222;--card:#333;--text:#f2f2f2;--muted:#b5b5b5;--line:#555;--accent:#c9a653;--on-accent:#1c1c1c}}
-*{box-sizing:border-box}body{margin:0;padding:32px 16px;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
-main{max-width:520px;margin:0 auto;padding:28px;background:var(--card);border:1px solid var(--line);border-radius:12px}
-h1{margin:0 0 8px;font-size:24px;line-height:1.25}p{margin:0 0 16px;color:var(--muted)}label{display:block;margin:0 0 16px;font-size:14px;font-weight:600}
-input,select,textarea{display:block;width:100%;margin-top:4px;padding:10px;background:transparent;color:inherit;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:16px;font-weight:400}
-select{appearance:none;-webkit-appearance:none;padding-right:36px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center}
-select option{color:#1c1c1c}.opt{font-weight:400;color:var(--muted)}.hint{display:block;margin-top:4px;font-size:13px;font-weight:400;color:var(--muted)}
-button{padding:12px 20px;background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
-.brand{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 24px;padding:14px 16px;background:#fff;border-radius:8px}.brand img{display:block;height:32px;width:auto;max-width:47%;object-fit:contain}.brand .ics{margin-left:auto}
-.top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.lang{position:relative;flex-shrink:0;font-size:14px}.lang summary{display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;color:var(--muted);cursor:pointer;list-style:none}.lang summary::-webkit-details-marker{display:none}.lang ul{position:absolute;right:0;z-index:2;min-width:150px;margin:4px 0 0;padding:4px;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:8px}.lang a{display:block;padding:6px 10px;border-radius:6px;color:inherit;text-decoration:none}.lang a:hover,.lang a:focus-visible{background:var(--line)}.lang a[aria-current]{font-weight:600}
-.err{padding:10px 12px;border:1px solid #c44;border-radius:8px;color:inherit}.hp{position:absolute;left:-9999px}small{display:block;margin-top:20px;color:var(--muted)}
+${formPageCss(form?.design)}
 </style></head><body><main>${brandBar(form)}${body}</main></body></html>`;
 }
 
@@ -61,18 +51,43 @@ function languageMenu(form, lang, consentId) {
  * ever given to a page on the form's own custom domain: a container runs its
  * owner's scripts, and on our domain those could reach a dashboard user's session.
  */
+/** The same two scripts as the install snippet (src/Functions/installSnippet.js). */
+const BANNER_CORE = "https://consents.cdn.intastellarsolutions.com/uc.js";
+const HOST_RE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const cleanHost = (value) => String(value || "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").split(/[/?#:]/)[0].replace(/^www\./, "");
+
+/**
+ * The site whose banner the form's page shows: the form's domain, or else the custom domain's
+ * parent (privacy.example.com → example.com; root domains can't be custom domains). The banner
+ * sets its consent cookie on the root domain, so a visitor's choice on the site counts here too.
+ */
+export function bannerDomain(form) {
+    const own = cleanHost(form?.domain);
+    if (HOST_RE.test(own)) return own;
+    const custom = cleanHost(form?.custom_domain);
+    const parent = custom.split(".").slice(1).join(".");
+    return HOST_RE.test(parent) && parent.includes(".") ? parent : null;
+}
+
+/** The organisation's cookie banner, first in the page, so it decides before anything else runs. */
+export function bannerScripts(form) {
+    const domain = bannerDomain(form);
+    return domain ? `<script src="https://downloads.intastellarsolutions.com/cookieconsents/${esc(domain)}/config.js"></script><script src="${BANNER_CORE}"></script>` : "";
+}
+
 function trackingScript(form) {
     const id = JSON.stringify(form.gtm_id).replace(/</g, "\\u003c");
     return `<script>(function(){if(location.search.indexOf("consent_id=")>-1){var u=new URL(location.href);u.searchParams.delete("consent_id");history.replaceState(null,"",u)}window.dataLayer=window.dataLayer||[];dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});var s=document.createElement("script");s.async=true;s.src="https://www.googletagmanager.com/gtm.js?id="+encodeURIComponent(${id});document.head.appendChild(s)})();</script>`;
 }
 
-export function formPage(form, error = "", values = {}, lang = "en", { tracking = false } = {}) {
+export function formPage(form, error = "", values = {}, lang = "en", { tracking = false, banner = false } = {}) {
     const t = (key, vars) => esc(formT(lang, key, vars));
     const option = (id, label, current) => `<option value="${esc(id)}"${id === current ? " selected" : ""}>${label}</option>`;
     const optional = `<span class="opt">${t("optional")}</span>`;
     const company = form.company_name;
     return page(`${formT(lang, "title")}: ${company}`, `<div class="top"><h1>${t("title")}</h1>${languageMenu(form, lang, values.consent_id)}</div>
 <p>${t("intro", { company })}</p>
+${banner ? bannerScripts(form) : ""}
 ${tracking ? trackingScript(form) : ""}
 ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
 <form method="post" action="/privacy-request/${esc(form.token)}">
@@ -97,6 +112,11 @@ function notice(name, lang, form, vars) {
 }
 
 /** The logo travels as an inline attachment; one mail clients can't show falls back to the company name. */
+function emailButtonColours(form) {
+    const { accent, onAccent } = accentFor(formDesign(form?.design), "light");
+    return { color: accent, textColor: onAccent };
+}
+
 export function confirmationEmail(form, lang, link) {
     const company = form.company_name;
     const t = (key) => esc(formT(lang, key, { company }));
@@ -110,7 +130,8 @@ export function confirmationEmail(form, lang, link) {
             lang, brand,
             heading: formT(lang, "confirm_title"),
             body: emailP(t("mail_intro")),
-            cta: { label: formT(lang, "mail_button"), href: link },
+            // The form's brand colour on the button; emails are always light
+            cta: { label: formT(lang, "mail_button"), href: link, ...emailButtonColours(form) },
             note: `${t("mail_expires")}<br>${t("mail_ignore")}<br><br><span style="font-size:13px;word-break:break-all">${t("mail_fallback")}<br><a href="${esc(link)}" style="color:#8a6a1f">${esc(link)}</a></span>`,
             footer: t("mail_footer"),
         }),
@@ -154,6 +175,9 @@ async function sendEmail(to, subject, html, attachments) {
 }
 
 const BASE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'";
+// The cookie banner on a custom domain: its scripts and the requests it makes (config, legal basis,
+// geo, locale files, analytics.js, which records consents). Inline scripts stay allowed because the banner adds its own.
+const BANNER_POLICY = "default-src 'none'; script-src 'unsafe-inline' https://downloads.intastellarsolutions.com https://consents.cdn.intastellarsolutions.com https://cdn.intastellar.eu https://www.intastellarsolutions.com https://www.intastellarconsents.com; style-src 'unsafe-inline' https:; img-src data: https:; font-src data: https:; connect-src https:; frame-src https:; form-action 'self'; base-uri 'none'";
 // Tag Manager injects inline tags and loads from many hosts, so this can't be narrower.
 const TRACKING_POLICY = "default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: https:; font-src data: https:; connect-src https:; frame-src https:; form-action 'self'; base-uri 'none'";
 
@@ -178,11 +202,13 @@ async function loadForm(db, token) {
     return rows[0] || null;
 }
 
-async function submit(req, res, db, form, lang) {
+async function submit(req, res, db, form, lang, { banner = false } = {}) {
     const body = req.body || {};
     const values = validatePublicSubmission(body, form);
+    const again = (error) => formPage(form, error, body, lang, { banner });
+    const policy = banner ? BANNER_POLICY : BASE_POLICY;
     if (values.spam) return send(res, 200, notice("check", lang, form));
-    if (values.error) return send(res, 400, formPage(form, formT(lang, values.error), body, lang));
+    if (values.error) return send(res, 400, again(formT(lang, values.error)), policy);
 
     const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
     const ipHash = sha(`${ip}|${process.env.CRON_SECRET || ""}`);
@@ -204,7 +230,7 @@ async function submit(req, res, db, form, lang) {
     const sent = await sendEmail(values.requester_email, mail.subject, mail.html, mail.attachments);
     if (!sent) {
         await db.query(`DELETE FROM dsr_public_submissions WHERE token_hash = $1`, [sha(code)]);
-        return send(res, 503, formPage(form, formT(lang, "error_send"), body, lang));
+        return send(res, 503, again(formT(lang, "error_send")), policy);
     }
     return send(res, 200, notice("check", lang, form));
 }
@@ -259,9 +285,12 @@ export default async function handler(req, res) {
             }
         }
         if (!form) return send(res, 404, notice("missing", lang));
-        if (req.method === "POST") return await submit(req, res, db, form, lang);
+        // On the organisation's own subdomain the page is part of its site, so its banner shows
+        const banner = custom && Boolean(bannerDomain(form));
+        if (req.method === "POST") return await submit(req, res, db, form, lang, { banner });
         const tracking = custom && Boolean(form.gtm_id);
-        return send(res, 200, formPage(form, "", { consent_id: /^[\w-]{1,128}$/.test(String(req.query.consent_id || "")) ? req.query.consent_id : "" }, lang, { tracking }), tracking ? TRACKING_POLICY : BASE_POLICY);
+        const policy = tracking ? TRACKING_POLICY : banner ? BANNER_POLICY : BASE_POLICY;
+        return send(res, 200, formPage(form, "", { consent_id: /^[\w-]{1,128}$/.test(String(req.query.consent_id || "")) ? req.query.consent_id : "" }, lang, { tracking, banner }), policy);
     } catch (err) {
         console.error("[dsr-public]", err.message);
         return send(res, 500, notice("wrong", lang));

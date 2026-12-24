@@ -90,6 +90,26 @@ function legalBasisForBanner(?array $legalBasis): array
     return $purposes ? ['services' => $services, 'purposes' => $purposes] : ['services' => $services];
 }
 
+/**
+ * Jurisdiction Configuration as the banner reads it: { mode: "auto" }, or "managed" with each
+ * known regulation's { enabled, bannerType }. Anything else reads as auto, which keeps the
+ * banner's own behaviour.
+ */
+function jurisdictionForBanner(?array $jurisdiction): array
+{
+    if (($jurisdiction['mode'] ?? '') !== 'managed' || !is_array($jurisdiction['frameworks'] ?? null)) return ['mode' => 'auto'];
+    $frameworks = [];
+    foreach ($jurisdiction['frameworks'] as $id => $f) {
+        if (!is_string($id) || !preg_match('/^[A-Z0-9]{2,10}$/', $id) || !is_array($f)) continue;
+        $type = $f['bannerType'] ?? 'auto';
+        $frameworks[$id] = [
+            'enabled' => ($f['enabled'] ?? false) === true,
+            'bannerType' => in_array($type, ['auto', 'opt-in', 'opt-out', 'notice-only'], true) ? $type : 'auto',
+        ];
+    }
+    return ['mode' => 'managed', 'frameworks' => (object) $frameworks];
+}
+
 function sendLegalBasis(int $status, string $json, int $maxAge): void
 {
     http_response_code($status);
@@ -139,19 +159,24 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 
     $json = null;
     // Which step failed, for the 503 (no credentials or paths in it)
-    $reason = 'no-db-config';
-    $dbConfig = is_file(__DIR__ . '/db-config.php') ? require __DIR__ . '/db-config.php' : null;
-    if (is_array($dbConfig)) {
-        $reason = 'db-connect';
-        mysqli_report(MYSQLI_REPORT_OFF);
-        $db = @mysqli_connect($dbConfig['host'] ?? '', $dbConfig['username'] ?? '', $dbConfig['password'] ?? '', $dbConfig['dbname'] ?? '');
-        if ($db) {
-            $reason = 'platform';
-            $organisationId = legalBasisOrganisationFor($db, $domain);
-            $legalBasis = $organisationId ? fetchLegalBasis($organisationId) : ['services' => []];
-            if ($legalBasis !== null) {
-                $json = json_encode(['legalBasis' => legalBasisForBanner($legalBasis)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            }
+    $reason = 'db-connect';
+    mysqli_report(MYSQLI_REPORT_OFF);
+    $host       = "localhost";
+    $username   = "ch6gy21c2_intastellarsolutions_comblog";
+    $password   = "65N8e?7*mQ8jHc+=yuTqDzHd3-xART";
+    $dbname     = "ch6gy21c2_intastellarsolutions_comblog"; // will use later
+
+    $db = mysqli_connect($host, $username, $password, $dbname);
+    if ($db) {
+        $reason = 'platform';
+        $organisationId = legalBasisOrganisationFor($db, $domain);
+        // A domain no organisation has: nothing listed, and the banner decides the regulation itself
+        $settings = $organisationId ? fetchBannerSettings($organisationId) : ['legalBasis' => ['services' => []], 'jurisdiction' => ['mode' => 'auto']];
+        if ($settings !== null) {
+            $json = json_encode([
+                'legalBasis' => legalBasisForBanner($settings['legalBasis']),
+                'jurisdiction' => jurisdictionForBanner($settings['jurisdiction']),
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         }
     }
 
