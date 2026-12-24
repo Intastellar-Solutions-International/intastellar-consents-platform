@@ -9,6 +9,7 @@ export const REQUEST_TYPES = [
     { id: "portability", label: "Portability" },
     { id: "restriction", label: "Restriction of processing" },
     { id: "objection", label: "Objection to processing" },
+    { id: "withdraw_consent", label: "Withdrawal of consent" },
     { id: "opt_out", label: "Opt-out of sale / share" },
 ];
 
@@ -253,6 +254,8 @@ export async function ensureDsrTables(db) {
     `);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_dsr_events_request ON dsr_events (request_id, created_at)`);
     await db.query(`ALTER TABLE dsr_requests ADD COLUMN IF NOT EXISTS source TEXT`);
+    // What the person sent through the public form (follow-up, contact, made for someone else, message)
+    await db.query(`ALTER TABLE dsr_requests ADD COLUMN IF NOT EXISTS submission JSONB`);
     // The temporary default marks every existing request as already seen; new ones start empty.
     await db.query(`ALTER TABLE dsr_requests ADD COLUMN IF NOT EXISTS first_opened_at TIMESTAMPTZ DEFAULT NOW()`);
     await db.query(`ALTER TABLE dsr_requests ALTER COLUMN first_opened_at DROP DEFAULT`);
@@ -316,6 +319,8 @@ export async function ensureDsrTables(db) {
     await db.query(`ALTER TABLE dsr_public_forms ADD COLUMN IF NOT EXISTS gtm_id TEXT`);
     // Brand colour, theme, corners and font of the public form (api/_dsr-form-design.js)
     await db.query(`ALTER TABLE dsr_public_forms ADD COLUMN IF NOT EXISTS design JSONB`);
+    // The organisation's details shown on the form (controller, address, privacy notice…): validateFormDetails
+    await db.query(`ALTER TABLE dsr_public_forms ADD COLUMN IF NOT EXISTS details JSONB`);
     await db.query(`
         ALTER TABLE dsr_public_forms
             ADD COLUMN IF NOT EXISTS custom_domain TEXT,
@@ -357,10 +362,10 @@ export async function markRequestOpened(db, organisationId, id) {
     await db.query(`UPDATE dsr_requests SET first_opened_at = NOW() WHERE id = $1 AND organisation_id = $2 AND first_opened_at IS NULL`, [id, organisationId]);
 }
 
-const NEW_COLUMNS = ["domain", "requester_name", "requester_email", "consent_id", "type", "regulation", "received_at", "due_at", "assignee", "notes", "source"];
+const NEW_COLUMNS = ["domain", "requester_name", "requester_email", "consent_id", "type", "regulation", "received_at", "due_at", "assignee", "notes", "source", "submission"];
 
 export async function createRequest(db, organisationId, actor, values) {
-    const params = [organisationId, actor, ...NEW_COLUMNS.map((c) => values[c] ?? null)];
+    const params = [organisationId, actor, ...NEW_COLUMNS.map((c) => (c === "submission" ? (values.submission ? JSON.stringify(values.submission) : null) : values[c] ?? null))];
     const { rows } = await db.query(
         `WITH created AS (
             INSERT INTO dsr_requests (organisation_id, created_by, ${NEW_COLUMNS.join(", ")})
@@ -402,7 +407,7 @@ export async function anonymizeExpiredRequests(db) {
     const { rows } = await db.query(
         `UPDATE dsr_requests
             SET requester_name = NULL, requester_email = NULL, consent_id = NULL, assignee = NULL, created_by = NULL,
-                notes = '', outcome = NULL, rejection_reason = NULL, extension_reason = NULL, identity_note = NULL, identity_verified_by = NULL, paused_reason = NULL, anonymized_at = NOW()
+                notes = '', submission = NULL, outcome = NULL, rejection_reason = NULL, extension_reason = NULL, identity_note = NULL, identity_verified_by = NULL, paused_reason = NULL, anonymized_at = NOW()
           WHERE closed_at < NOW() - INTERVAL '${RETENTION_YEARS} years' AND anonymized_at IS NULL
           RETURNING id`
     );
@@ -613,15 +618,140 @@ export function validateLogo(value) {
     return value;
 }
 
-/** Cleaned public submission, { error } with a key from _dsr-public-i18n.js, or { spam: true } to discard silently. */
+// Request types whose form asks a follow-up question (wording: fu_<type> in _dsr-public-i18n.js)
+export const FOLLOW_UP_TYPES = ["rectification", "restriction", "objection", "withdraw_consent"];
+/** Opting out of sale or sharing is a Californian right; the form offers it only there. */
+export const typeAllowedIn = (type, regulation) => type !== "opt_out" || regulation === "CCPA";
+const MAX_SHORT = 200;
+const MAX_CHANNELS = 10;
+
+/** The regulation a region on the form stands for: "somewhere else" is the form's default. */
+export const regionRegulation = (region, form) => (region === "default" ? form?.default_regulation || "GDPR" : region);
+
+/**
+ * The reply time the form promises for a region: one month under GDPR and UK GDPR, the
+ * organisation's own number of days elsewhere, or the time limit set by law when it has none.
+ */
+export function replyTime(region, form) {
+    const regulation = regionRegulation(region, form);
+    if (DEADLINE_RULES[regulation]?.months === 1) return { key: "next_reply_month" };
+    const days = Number(form?.details?.reply_days);
+    return days ? { key: "next_reply_days", days } : { key: "next_reply_law" };
+}
+
+/** The details an organisation shows on its form. Each is optional; one left out isn't shown. */
+export const FORM_DETAIL_FIELDS = [
+    { id: "controller", label: "Data controller (legal name)" },
+    { id: "address", label: "Postal address", multiline: true },
+    { id: "registration", label: "Company registration number" },
+    { id: "privacy_email", label: "Privacy contact email" },
+    { id: "retention", label: "How long requests are kept" },
+    { id: "authority_name", label: "Supervisory authority" },
+    { id: "authority_url", label: "Supervisory authority website" },
+    { id: "privacy_url", label: "Privacy notice link" },
+    { id: "contact_channels", label: "Ways people contact you" },
+    { id: "reply_days", label: "Reply time outside the EU, EEA and UK (days)" },
+];
+const httpsUrl = (v) => {
+    try {
+        const url = new URL(v);
+        return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+    } catch {
+        return "";
+    }
+};
+
+/** Cleaned form details from DSR setup, or { error }. */
+export function validateFormDetails(input) {
+    const body = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+    const text = (key, max = MAX_SHORT) => clean(body[key], max) || null;
+    const details = {
+        controller: text("controller"),
+        address: text("address", 500),
+        registration: text("registration", 80),
+        privacy_email: (text("privacy_email") || "").toLowerCase() || null,
+        retention: text("retention"),
+        authority_name: text("authority_name"),
+        authority_url: null,
+        privacy_url: null,
+        contact_channels: [],
+        reply_days: null,
+    };
+    if (details.privacy_email && !isEmail(details.privacy_email)) return { error: "The privacy contact email doesn't look right" };
+    for (const key of ["authority_url", "privacy_url"]) {
+        const raw = clean(body[key], 500);
+        if (!raw) continue;
+        details[key] = httpsUrl(/^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`);
+        if (!details[key]) return { error: `${key === "privacy_url" ? "The privacy notice link" : "The supervisory authority website"} isn't a web address` };
+    }
+    const channels = (Array.isArray(body.contact_channels) ? body.contact_channels : String(body.contact_channels ?? "").split("\n"))
+        .map((c) => clean(c, 80)).filter(Boolean);
+    if (channels.length > MAX_CHANNELS) return { error: `Add at most ${MAX_CHANNELS} ways people contact you` };
+    details.contact_channels = [...new Set(channels)];
+    if (body.reply_days !== undefined && body.reply_days !== null && String(body.reply_days).trim() !== "") {
+        const days = Number(body.reply_days);
+        if (!Number.isInteger(days) || days < 1 || days > 90) return { error: "The reply time must be a whole number of days from 1 to 90" };
+        details.reply_days = days;
+    }
+    return { details };
+}
+
+/** Labels of the details the form doesn't show yet, for DSR setup. */
+export function missingFormDetails(stored) {
+    const details = stored && typeof stored === "object" ? stored : {};
+    return FORM_DETAIL_FIELDS.filter((f) => (Array.isArray(details[f.id]) ? !details[f.id].length : !details[f.id])).map((f) => f.label);
+}
+
+/**
+ * Cleaned public submission, or { spam: true } to discard silently, or { error, errors } where
+ * errors maps a field name to a wording key from _dsr-public-i18n.js (error is the first of them).
+ * Answers to questions that don't apply (a follow-up for another type, "for someone else" not
+ * ticked) are dropped, not stored.
+ */
 export function validatePublicSubmission(body, form, now = Date.now()) {
     if (clean(body?.website, 50)) return { spam: true };
     const started = Number(body?.started);
     if (!started || now - started < MIN_FILL_MS) return { spam: true };
+    const errors = {};
     const requester_email = clean(body.email, MAX_NAME).toLowerCase();
-    if (!isEmail(requester_email)) return { error: "error_email" };
-    if (!TYPE_IDS.has(body.type)) return { error: "error_type" };
-    const regulation = DEADLINE_RULES[body.region] ? body.region : form.default_regulation;
+    if (!isEmail(requester_email)) errors.email = "error_email";
+    const region = PUBLIC_REGIONS.some((r) => r.id === body.region) ? body.region : null;
+    if (!region) errors.region = "error_region";
+    const regulation = region ? regionRegulation(region, form) : null;
+    if (regulation && !DEADLINE_RULES[regulation]) errors.region = "error_region";
+    const type = TYPE_IDS.has(body.type) ? body.type : null;
+    if (!type) errors.type = "error_type";
+    else if (regulation && !typeAllowedIn(type, regulation)) errors.type = "error_opt_out_region";
+
+    const channels = Array.isArray(form?.details?.contact_channels) ? form.details.contact_channels : [];
+    const contact = clean(body.contact, 80);
+    if (contact && contact !== "other" && !channels.includes(contact)) errors.contact = "error_contact";
+
+    const onBehalf = body.on_behalf === "1" || body.on_behalf === "on" || body.on_behalf === true;
+    const behalfName = onBehalf ? clean(body.behalf_name, MAX_NAME) : "";
+    const behalfRelationship = onBehalf ? clean(body.behalf_relationship, MAX_SHORT) : "";
+    if (onBehalf && !behalfName) errors.behalf_name = "error_behalf_name";
+    if (onBehalf && !behalfRelationship) errors.behalf_relationship = "error_behalf_relationship";
+
+    const fields = Object.keys(errors);
+    if (fields.length) return { error: errors[fields[0]], errors };
+
+    const followUp = FOLLOW_UP_TYPES.includes(type) ? clean(body[`follow_up_${type}`], MAX_TEXT) : "";
     const consentId = clean(body.consent_id, 128);
-    return { requester_email, requester_name: clean(body.name, MAX_NAME) || null, consent_id: /^[\w-]+$/.test(consentId) ? consentId : null, type: body.type, regulation, notes: clean(body.message, MAX_TEXT) };
+    const submission = {
+        ...(followUp ? { follow_up: followUp } : {}),
+        ...(contact ? { contact } : {}),
+        ...(onBehalf ? { on_behalf: { name: behalfName, relationship: behalfRelationship } } : {}),
+        ...(clean(body.message, MAX_TEXT) ? { message: clean(body.message, MAX_TEXT) } : {}),
+    };
+    return {
+        requester_email,
+        requester_name: clean(body.name, MAX_NAME) || null,
+        consent_id: /^[\w-]+$/.test(consentId) ? consentId : null,
+        type,
+        regulation,
+        region,
+        submission: Object.keys(submission).length ? submission : null,
+        notes: "",
+    };
 }

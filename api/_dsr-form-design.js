@@ -93,8 +93,8 @@ export function designWarnings(design) {
 const vars = (theme, design) => {
     const { accent, onAccent } = accentFor(design, theme);
     return theme === "dark"
-        ? `--bg:#222;--card:#333;--text:#f2f2f2;--muted:#b5b5b5;--line:#555;--accent:${accent};--on-accent:${onAccent}`
-        : `--bg:#f5f5f4;--card:#fff;--text:#1c1c1c;--muted:#5f5f5f;--line:#d6d6d3;--accent:${accent};--on-accent:${onAccent}`;
+        ? `--bg:#222;--card:#333;--text:#f2f2f2;--muted:#b5b5b5;--line:#555;--field-line:#8f8f8f;--danger:#ff9e94;--accent:${accent};--on-accent:${onAccent}`
+        : `--bg:#f5f5f4;--card:#fff;--text:#1c1c1c;--muted:#5f5f5f;--line:#d6d6d3;--field-line:#858581;--danger:#b3261e;--accent:${accent};--on-accent:${onAccent}`;
 };
 
 /**
@@ -112,16 +112,31 @@ export function formPageCss(stored, { preview } = {}) {
         : `:root{color-scheme:${design.theme};${vars(design.theme, design)};${shape}}`;
     return `${themes}
 *{box-sizing:border-box}body{margin:0;padding:32px 16px;background:var(--bg);color:var(--text);font:16px/1.5 var(--font)}
-main{max-width:520px;margin:0 auto;padding:28px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-card)}
+main{max-width:600px;margin:0 auto;padding:28px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-card)}
 h1{margin:0 0 8px;font-size:24px;line-height:1.25}p{margin:0 0 16px;color:var(--muted)}label{display:block;margin:0 0 16px;font-size:14px;font-weight:600}
-input,select,textarea{display:block;width:100%;margin-top:4px;padding:10px;background:transparent;color:inherit;border:1px solid var(--line);border-radius:var(--r-field);font:inherit;font-size:16px;font-weight:400}
+input,select,textarea{display:block;width:100%;margin-top:4px;padding:10px;background:transparent;color:inherit;border:1px solid var(--field-line);border-radius:var(--r-field);font:inherit;font-size:16px;font-weight:400}
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 select{appearance:none;-webkit-appearance:none;padding-right:36px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center}
 select option{color:#1c1c1c}.opt{font-weight:400;color:var(--muted)}.hint{display:block;margin-top:4px;font-size:13px;font-weight:400;color:var(--muted)}
 button{padding:12px 20px;background:var(--accent);color:var(--on-accent);border:0;border-radius:var(--r-button);font:inherit;font-weight:600;cursor:pointer}
 .brand{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 24px;padding:14px 16px;background:#fff;border-radius:var(--r-field)}.brand img{display:block;height:32px;width:auto;max-width:47%;object-fit:contain}.brand .ics{margin-left:auto}
 .top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.lang{position:relative;flex-shrink:0;font-size:14px}.lang summary{display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:var(--r-field);color:var(--muted);cursor:pointer;list-style:none}.lang summary::-webkit-details-marker{display:none}.lang ul{position:absolute;right:0;z-index:2;min-width:150px;margin:4px 0 0;padding:4px;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:var(--r-field)}.lang a{display:block;padding:6px 10px;border-radius:6px;color:inherit;text-decoration:none}.lang a:hover,.lang a:focus-visible{background:var(--line)}.lang a[aria-current]{font-weight:600}
-.err{padding:10px 12px;border:1px solid #c44;border-radius:var(--r-field);color:inherit}.hp{position:absolute;left:-9999px}small{display:block;margin-top:20px;color:var(--muted)}`;
+.err{margin:0 0 20px;padding:12px 14px;border:2px solid var(--danger);border-radius:var(--r-field);color:inherit}.err p{margin:0 0 4px;color:inherit}.err ul{margin:0;padding-left:20px}.err a{color:inherit}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}small{display:block;margin-top:20px;color:var(--muted)}
+a{color:inherit;text-decoration:underline;text-underline-offset:2px}h2{margin:0 0 8px;font-size:17px;line-height:1.3}
+.langrow{display:flex;justify-content:flex-end;margin:-8px 0 12px}
+.next{margin:0 0 24px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-field)}.next ol{margin:0;padding-left:20px;color:var(--muted)}.next li+li{margin-top:4px}
+.field{margin:0 0 18px}.field label{margin:0 0 4px}.field .hint{margin-top:6px}.field-err{display:block;margin-top:6px;font-size:14px;font-weight:600;color:var(--danger)}.hint.warn{color:var(--text)}
+[aria-invalid="true"]{border-color:var(--danger);border-width:2px}
+fieldset{margin:0 0 18px;padding:0;border:0;min-width:0}legend{margin:0 0 8px;padding:0;font-size:14px;font-weight:600}
+.cards{display:grid;gap:8px}.card{display:flex;align-items:flex-start;gap:12px;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-field);font-weight:400;cursor:pointer}
+.card:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}.card:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}.card input:focus-visible{outline:0}
+.plain{display:block;font-weight:600}.term{display:block;font-size:13px;color:var(--muted)}
+input[type=radio],input[type=checkbox]{display:inline-block;flex-shrink:0;width:18px;height:18px;margin:3px 0 0;padding:0;accent-color:var(--accent)}
+.check{display:flex;align-items:flex-start;gap:10px;margin:0 0 18px}.check label{margin:0;font-weight:600}
+.behalf{margin:0 0 0 28px}
+.about{margin-top:28px;padding-top:20px;border-top:1px solid var(--line);font-size:14px}.about dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 20px;margin:0 0 14px}.about dt{color:var(--muted)}.about dd{margin:0}.about p{margin:0 0 8px}
+@media (max-width:480px){body{padding:0}main{border:0;border-radius:0;padding:20px 16px}.behalf{margin-left:0}}`;
 }
 
 
@@ -132,16 +147,21 @@ const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;
  * stylesheet and markup classes as api/dsr-public.js, with example fields and no form action.
  */
 export function formPreviewHtml(stored, { company = "Your company", logo = "", preview } = {}) {
-    const t = (key) => escHtml(formT("en", key, { company }));
+    const t = (key, vars) => escHtml(formT("en", key, { company, ...vars }));
     const brand = `<div class="brand">${logo ? `<img src="${escHtml(logo)}" alt="">` : `<strong style="color:#1c1c1c">${escHtml(company)}</strong>`}</div>`;
+    const card = (id, checked) => {
+        const [, plain, term] = /^(.*?)\s*\(([^()]+)\)$/.exec(formT("en", `type_${id}`)) || [];
+        return `<label class="card"><input type="radio" name="type"${checked ? " checked" : ""}><span><span class="plain">${escHtml(plain)}</span><span class="term">${escHtml(term.charAt(0).toUpperCase() + term.slice(1))}</span></span></label>`;
+    };
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${formPageCss(stored, { preview })}</style></head><body><main>${brand}
-<div class="top"><h1>${t("title")}</h1><details class="lang"><summary>English</summary></details></div>
-<p>${t("intro")}</p>
+<div class="langrow"><details class="lang"><summary>English</summary></details></div>
+<h1>${t("title")}</h1><p>${t("intro")} ${t("intro_free")}</p>
+<section class="next"><h2>${t("next_title")}</h2><ol><li>${t("next_confirm")}</li><li>${t("next_handle")}</li><li>${t("next_reply_month")}</li></ol></section>
 <form onsubmit="return false">
-<label>${t("email")}<input type="email" placeholder="name@example.com"></label>
-<label>${t("name")} <span class="opt">${t("optional")}</span><input></label>
-<label>${t("type_q")}<select><option>${t("type_access")}</option></select></label>
-<label>${t("message_q")} <span class="opt">${t("optional")}</span><textarea rows="3"></textarea></label>
+<fieldset><legend>${t("type_q")}</legend><div class="cards">${card("access", true)}${card("rectification")}${card("erasure")}</div></fieldset>
+<div class="field"><label>${t("email")}</label><input type="email" placeholder="name@example.com"><span class="hint">${t("email_hint")}</span></div>
+<div class="field"><label>${t("region_q")}</label><select><option>${t("region_GDPR")}</option></select></div>
+<div class="check"><input type="checkbox" id="p-b"><label for="p-b">${t("behalf_check")}</label></div>
 <button type="button">${t("send")}</button>
 </form><small>${t("footer")}</small></main></body></html>`;
 }
