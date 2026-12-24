@@ -26,6 +26,20 @@ export function jurisdictionForBanner(row) {
     };
 }
 
+/** A save from Settings → Jurisdiction: { managed, config } with only known regulations and types, or { error }. */
+export function validateJurisdictionConfig(body) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "The jurisdiction settings are missing" };
+    const config = body.config && typeof body.config === "object" && !Array.isArray(body.config) ? body.config : {};
+    const unknown = Object.keys(config).filter((fw) => !JURISDICTION_FRAMEWORKS.includes(fw));
+    if (unknown.length) return { error: `Unknown regulation: ${unknown[0].slice(0, 20)}` };
+    const badType = Object.values(config).find((f) => f?.bannerType !== undefined && !BANNER_TYPES.includes(f.bannerType));
+    if (badType) return { error: "Unknown banner type" };
+    return {
+        managed: body.managed === true,
+        config: Object.fromEntries(Object.entries(config).map(([fw, f]) => [fw, { enabled: f?.enabled === true, bannerType: f?.bannerType || "auto" }])),
+    };
+}
+
 /** The organisation's setting for the banner; auto when none is saved or it can't be read. */
 export async function readJurisdictionForBanner(db, organisationId) {
     try {

@@ -1,6 +1,6 @@
 import { getPool } from "./_db.js";
-import { requireMember, PLATFORM_ORGANISATION } from "./_member-auth.js";
-import { normalizeBannerDomain } from "./_banner-domain.js";
+import { requireMember } from "./_member-auth.js";
+import { actingFor } from "./_acting-for.js";
 import { readJurisdictionForBanner } from "./_jurisdiction.js";
 import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasis, validateMatrix, validateServices } from "./_legal-basis.js";
 
@@ -21,46 +21,9 @@ import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasi
  *
  * Headers: Authorization (Bearer), Organisation, X-User-Email
  */
-const OWNER_URL = "https://apis.intastellarsolutions.com/analytics/settings/domain-owner";
 
-/**
- * What domain-owner.php answered, as { organisationId } or { status, error }.
- * Anything but a positive organisation id is an error, so a PHP warning page or a bare
- * "Err_Token_Not_Found" can never pick an organisation.
- */
-export function ownerResult(status, text) {
-    let body = null;
-    try { body = JSON.parse(text); } catch { /* not JSON */ }
-    const id = parseInt(body?.organisationId, 10);
-    if (status === 200 && id > 0) return { organisationId: id };
-    if (status === 404) return { status: 404, error: body?.error || "That domain isn't registered to any organisation" };
-    if (status === 403) return { status: 403, error: body?.error || "Only Intastellar Solutions can change another organisation's settings" };
-    const REASONS = { "no-db-config": "db-config.php is missing next to domain-owner.php", "db-connect": "the login in db-config.php was refused" };
-    const detail = typeof body?.error === "string" ? body.error + (REASONS[body.reason] ? ` (${REASONS[body.reason]})` : "") : typeof body === "string" ? body : String(text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
-    return { status: 502, error: `The domain's organisation couldn't be looked up${detail ? `: ${detail}` : ` (the server answered ${status})`}` };
-}
+export { ownerResult, clientAccessError } from "./_acting-for.js";
 
-/** Why the signed-in member may not open a client's settings, or null when they may. */
-export function clientAccessError(signedIn) {
-    return signedIn.organisationId === PLATFORM_ORGANISATION ? null : { status: 403, error: "Only Intastellar Solutions can change another organisation's settings" };
-}
-
-/** The organisation that owns `domain`, asked as the signed-in admin. */
-async function clientOrganisation(req, signedIn, domain, fetchImpl = fetch) {
-    const wanted = normalizeBannerDomain(domain);
-    if (!wanted) return { status: 400, error: "Choose a client domain" };
-    try {
-        const response = await fetchImpl(OWNER_URL, {
-            method: "POST",
-            headers: { Authorization: req.headers.authorization, "X-User-Email": signedIn.email, "Content-Type": "application/json" },
-            body: JSON.stringify({ domain: wanted }),
-            signal: AbortSignal.timeout(15000),
-        });
-        return ownerResult(response.status, await response.text());
-    } catch (err) {
-        return { status: 502, error: `The domain's organisation couldn't be looked up (${err.message})` };
-    }
-}
 const ALLOWED_ORIGINS = [
     "https://www.intastellarconsents.com",
     "https://www.consentsmanagement.com",
@@ -142,16 +105,9 @@ export default async function handler(req, res) {
         res.setHeader("Cache-Control", "private, no-store");
 
         // Acting for a client: same login, the client's organisation
-        let member = signedIn;
-        let client = null;
-        if (req.query.client) {
-            const denied = clientAccessError(signedIn);
-            if (denied) return res.status(denied.status).json({ error: denied.error });
-            const owner = await clientOrganisation(req, signedIn, req.query.client);
-            if (owner.error) return res.status(owner.status).json({ error: owner.error });
-            member = { ...signedIn, organisationId: owner.organisationId };
-            client = { domain: normalizeBannerDomain(req.query.client), organisationId: owner.organisationId };
-        }
+        const acting = await actingFor(req, signedIn);
+        if (acting.error) return res.status(acting.status).json({ error: acting.error });
+        const { member, client } = acting;
 
         if (req.method === "POST") {
             const matrix = validateMatrix(req.body?.matrix);
