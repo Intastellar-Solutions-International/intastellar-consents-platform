@@ -544,12 +544,12 @@ const API = {
         get: {
             url: `${ScannerHost}/api/jurisdiction-config`,
             method: "GET",
-            headers: { "Authorization": Authentication.getToken(), "Organisation": Authentication.getOrganisation(), "Content-Type": "application/json" }
+            headers: { "Authorization": Authentication.getToken(), "Organisation": Authentication.getOrganisation(), "X-User-Email": Authentication.getUserId(), "Content-Type": "application/json" }
         },
         save: {
             url: `${ScannerHost}/api/jurisdiction-config`,
             method: "POST",
-            headers: { "Authorization": Authentication.getToken(), "Organisation": Authentication.getOrganisation(), "Content-Type": "application/json" }
+            headers: { "Authorization": Authentication.getToken(), "Organisation": Authentication.getOrganisation(), "X-User-Email": Authentication.getUserId(), "Content-Type": "application/json" }
         },
     },
     dsr: {

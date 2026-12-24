@@ -72,3 +72,24 @@ test("jurisdiction for the banner: auto unless managed, all 13 regulations, know
     const failing = { query: async () => { throw new Error('relation "jurisdiction_config" does not exist'); } };
     assert.deepEqual(await readJurisdictionForBanner(failing, 7), { mode: "auto" }, "no table yet: auto");
 });
+
+test("jurisdiction: a save keeps only known regulations and banner types", async () => {
+    const { validateJurisdictionConfig } = await import("../api/_jurisdiction.js");
+    assert.deepEqual(validateJurisdictionConfig({ managed: true, config: { GDPR: { enabled: true, bannerType: "opt-in" }, CCPA: { enabled: "yes" } } }), { managed: true, config: { GDPR: { enabled: true, bannerType: "opt-in" }, CCPA: { enabled: false, bannerType: "auto" } } });
+    assert.equal(validateJurisdictionConfig({ managed: "true" }).managed, false, "only true turns managed on");
+    assert.match(validateJurisdictionConfig({ config: { MARS: {} } }).error, /Unknown regulation/);
+    assert.match(validateJurisdictionConfig({ config: { GDPR: { bannerType: "<script>" } } }).error, /Unknown banner type/);
+    assert.ok(validateJurisdictionConfig(null).error);
+});
+
+test("acting for a client: only Intastellar Solutions, and the owner comes from the domain lookup", async () => {
+    const { actingFor } = await import("../api/_acting-for.js");
+    const me = { organisationId: 1, email: "a@intastellar.com" };
+    assert.deepEqual(await actingFor({ query: {}, headers: {} }, me), { member: me, client: null });
+    assert.equal((await actingFor({ query: { client: "asasoftware.aero" }, headers: {} }, { ...me, organisationId: 13 })).status, 403);
+    const owner = async () => ({ status: 200, text: async () => JSON.stringify({ organisationId: 13 }) });
+    const acting = await actingFor({ query: { client: "www.asasoftware.aero" }, headers: { authorization: "Bearer x" } }, me, owner);
+    assert.deepEqual(acting, { member: { ...me, organisationId: 13 }, client: { domain: "asasoftware.aero", organisationId: 13 } });
+    const unknown = async () => ({ status: 404, text: async () => "{}" });
+    assert.equal((await actingFor({ query: { client: "nobody.example" }, headers: {} }, me, unknown)).status, 404);
+});

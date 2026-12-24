@@ -1,4 +1,4 @@
-const { useState, useEffect } = window.React;
+const { useState, useEffect, useRef } = window.React;
 import API from "../../../API/api.js";
 import SideNav from "../../../Components/Header/SideNav.js";
 import { reportsLinks } from "../../../Components/Header/SideNavLinks/index.js";
@@ -18,6 +18,27 @@ const BANNER_TYPE_OPTIONS = [
     { value: "opt-out",     label: "Opt-out banner" },
     { value: "notice-only", label: "Notice only" },
 ];
+
+// Intastellar Solutions runs the platform and may set up a client's settings on its behalf
+const PLATFORM_ORGANISATION = 1;
+
+/** Client domains for the picker: the header's domain list (every domain, for organisation 1). */
+function clientDomains() {
+    try {
+        const list = JSON.parse(localStorage.getItem("domains")) || [];
+        const names = list.map((d) => (typeof d === "string" ? d : d?.domain)).filter((d) => d && d !== "combined view");
+        return [...new Set(names.map((d) => d.toLowerCase().replace(/^www\./, "")))].sort();
+    } catch {
+        return [];
+    }
+}
+
+/** The answer's JSON, or an Error carrying the server's message. */
+async function readJson(response) {
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.error) throw new Error(data?.error || `The server answered ${response.status}`);
+    return data;
+}
 
 const DEFAULT_FRAMEWORK_CONFIG = Object.fromEntries(
     FRAMEWORK_IDS.map((fw) => [fw, { enabled: fw === "GDPR", bannerType: "auto" }])
@@ -65,23 +86,37 @@ export default function JurisdictionConfig() {
     const [config, setConfig] = useState(DEFAULT_FRAMEWORK_CONFIG);
     const [saving, setSaving] = useState(false);
     const [status, setStatus] = useState(null);
+    const [error, setError] = useState(null);
+    // Save stays blocked until the saved settings are in: saving the defaults would overwrite them
+    const [loaded, setLoaded] = useState(false);
+    const isPlatformOrg = Number(API.jurisdictionConfig.get.headers.Organisation) === PLATFORM_ORGANISATION;
+    // "" = the signed-in organisation; otherwise a client domain whose owner's settings are open
+    const [client, setClient] = useState(() => (isPlatformOrg ? (new URLSearchParams(window.location.search).get("client") || "").toLowerCase().replace(/^www\./, "") : ""));
+    const [clientInfo, setClientInfo] = useState(null);
+    const withClient = (url) => (client ? `${url}?client=${encodeURIComponent(client)}` : url);
+    // Only the latest load may fill the page (switching clients quickly)
+    const latest = useRef(0);
+
+    function apply(data) {
+        setManaged(Boolean(data.managed));
+        setConfig({ ...DEFAULT_FRAMEWORK_CONFIG, ...(data.config && typeof data.config === "object" ? data.config : {}) });
+        setClientInfo(data.client || null);
+    }
 
     useEffect(() => {
-        fetch(API.jurisdictionConfig.get.url, {
-            method: API.jurisdictionConfig.get.method,
-            headers: API.jurisdictionConfig.get.headers,
-        })
-            .then((r) => r.json())
+        const load = ++latest.current;
+        setLoaded(false);
+        setError(null);
+        setStatus(null);
+        fetch(withClient(API.jurisdictionConfig.get.url), { method: API.jurisdictionConfig.get.method, headers: API.jurisdictionConfig.get.headers })
+            .then(readJson)
             .then((data) => {
-                if (data && !data.error) {
-                    setManaged(Boolean(data.managed));
-                    if (data.config && typeof data.config === "object") {
-                        setConfig({ ...DEFAULT_FRAMEWORK_CONFIG, ...data.config });
-                    }
-                }
+                if (load !== latest.current) return;
+                apply(data);
+                setLoaded(true);
             })
-            .catch(() => {});
-    }, []);
+            .catch((e) => load === latest.current && setError(`Couldn't load the saved settings: ${e.message}`));
+    }, [client]);
 
     function toggleFramework(fw) {
         setConfig((prev) => ({
@@ -98,16 +133,18 @@ export default function JurisdictionConfig() {
     }
 
     function save() {
+        if (!loaded) return;
         setSaving(true);
         setStatus(null);
-        fetch(API.jurisdictionConfig.save.url, {
+        setError(null);
+        fetch(withClient(API.jurisdictionConfig.save.url), {
             method: API.jurisdictionConfig.save.method,
             headers: API.jurisdictionConfig.save.headers,
             body: JSON.stringify({ managed, config }),
         })
-            .then((r) => r.json())
-            .then(() => setStatus("saved"))
-            .catch(() => setStatus("error"))
+            .then(readJson)
+            .then((data) => { apply(data); setStatus("saved"); })
+            .catch((e) => setError(`Couldn't save: ${e.message}`))
             .finally(() => setSaving(false));
     }
 
@@ -120,15 +157,30 @@ export default function JurisdictionConfig() {
         <>
             <SideNav links={reportsLinks} title="Settings" />
             <main className="dashboard-content settings-subpage settings-subpage--wide">
-                <StickyPageTitle title="Jurisdiction Configuration" />
+                <StickyPageTitle title="Jurisdiction Configuration" toolbar={isPlatformOrg ? (
+                    <label className="tw-flex tw-items-center tw-gap-2 tw-text-sm tw-text-text-muted">
+                        Settings for
+                        <select className="settings-subpage__select" style={{ maxWidth: 280 }} value={client} disabled={saving}
+                            onChange={(e) => setClient(e.target.value)}>
+                            <option value="">Intastellar Solutions</option>
+                            {[...new Set([...(client ? [client] : []), ...clientDomains()])].map((d) => <option key={d} value={d}>{d}</option>)}
+                        </select>
+                    </label>
+                ) : null} />
 
-                {status === "saved" && (
-                    <p className="settings-subpage__status">Configuration saved.</p>
-                )}
-                {status === "error" && (
-                    <p className="settings-subpage__status settings-subpage__status--error">
-                        Failed to save — please try again.
+                {clientInfo && (
+                    <p className="settings-subpage__status">
+                        You're editing the settings of the client organisation that owns {clientInfo.domain} (organisation {clientInfo.organisationId}),
+                        on its behalf. They apply to every domain it has.
                     </p>
+                )}
+                {status === "saved" && (
+                    <p className="settings-subpage__status" role="status">
+                        Saved. The banner on {clientInfo ? "the client's sites" : "your sites"} picks it up within 5 minutes.
+                    </p>
+                )}
+                {error && (
+                    <p className="settings-subpage__status settings-subpage__status--error" role="alert">{error}</p>
                 )}
 
                 {/* Mode selector */}
@@ -138,7 +190,7 @@ export default function JurisdictionConfig() {
                             <Toggle on={managed} onToggle={() => setManaged((v) => !v)} label="Managed mode" />
                             <p style={{ margin: "8px 0 0", fontSize: "var(--text-xs)", color: "rgb(var(--c-text-muted) / 0.85)", lineHeight: 1.5 }}>
                                 {managed
-                                    ? "Only the regulations you enable below get a banner. Visitors anywhere else see no banner, and scripts run for them. Opt-in holds scripts until the visitor consents; opt-out and notice only run them until the visitor says no (a US opt-out, including Global Privacy Control, still keeps marketing off). Your Intastellar Consents banner picks up changes within 5 minutes, on every domain of your organisation."
+                                    ? "Only the regulations you enable below get a banner. Visitors anywhere else see no banner, and scripts run for them. Opt-in holds scripts until the visitor consents; opt-out and notice only run them until the visitor says no (a US opt-out, including Global Privacy Control, still keeps marketing off). Your Intastellar Consents banner picks up changes within 5 minutes, on every domain of the organisation."
                                     : "The banner automatically applies any matching regulation based on the visitor's location, and holds scripts until consent. Ideal for simple sites that just want a compliant banner without manual configuration."}
                             </p>
                         </div>
@@ -209,9 +261,9 @@ export default function JurisdictionConfig() {
                     type="button"
                     className="settings-subpage__submit"
                     onClick={save}
-                    disabled={saving}
+                    disabled={saving || !loaded}
                 >
-                    {saving ? "Saving…" : "Save changes"}
+                    {saving ? "Saving…" : clientInfo ? `Save for ${clientInfo.domain}` : "Save changes"}
                 </button>
             </main>
         </>
