@@ -2,18 +2,22 @@ import { Readable } from "stream";
 import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
 import {
-    ensureEvidenceTables, listDocuments, getDocument, saveDocument, deleteDocument, fileHeaders, validateUpload,
+    ensureEvidenceTables, listDocuments, getDocument, saveDocument, updateDocument, archiveDocument, fileHeaders, validateUpload,
     validateInvite, createInvite, renewInviteToken, revokeInvite, listInvites, listAccessLog, VENDOR_TYPES, ORGANISATION_TYPES,
 } from "./_evidence.js";
 import { inviteEmail, sendEvidenceEmail } from "./_evidence-mail.js";
+import { evidenceCoverage } from "./_evidence-coverage.js";
+import { listRecords } from "./vendor-compliance.js";
 
 /**
  * /api/evidence — the organisation's evidence catalog and the control persons it invited.
  *
- * GET                       → { documents, invites, log, types }
+ * GET                       → { documents, invites, log, types, coverage }
  * GET ?file=ID[&download=1] → the file, inline for the preview unless download
- * POST { action: "upload", vendor?, doc_type, title?, filename, content_type, data (base64) }
- * POST { action: "delete", id }
+ * POST { action: "upload", vendor?, doc_type, title?, signed_on?, review_on?, version?, includes_sccs?, filename, content_type, data (base64) }
+ * POST { action: "update", id, title?, signed_on?, review_on?, version?, includes_sccs? }
+ * POST { action: "archive", id } / { action: "restore", id }: evidence is archived, never deleted
+ *      ("delete" archives too, for pages still open on the old version)
  * POST { action: "invite", email, name?, note?, expires_on, organisation_name }
  * POST { action: "resend", id } → a new room link (the old one stops working)
  * POST { action: "revoke", id }
@@ -39,8 +43,11 @@ async function sendFile(res, db, organisationId, id, download) {
 }
 
 async function catalog(db, organisationId) {
-    const [documents, invites, log] = await Promise.all([listDocuments(db, organisationId), listInvites(db, organisationId), listAccessLog(db, organisationId)]);
-    return { documents, invites, log, types: { vendor: VENDOR_TYPES, organisation: ORGANISATION_TYPES } };
+    const [documents, invites, log, records] = await Promise.all([
+        listDocuments(db, organisationId), listInvites(db, organisationId), listAccessLog(db, organisationId),
+        listRecords(db, organisationId).catch(() => ({})),
+    ]);
+    return { documents, invites, log, types: { vendor: VENDOR_TYPES, organisation: ORGANISATION_TYPES }, coverage: evidenceCoverage(documents, records) };
 }
 
 export default async function handler(req, res) {
@@ -72,9 +79,14 @@ export default async function handler(req, res) {
             const document = await saveDocument(db, organisationId, upload, email, put);
             return res.json({ document, ...(await catalog(db, organisationId)) });
         }
-        if (body.action === "delete") {
-            const { delPrivate } = await import("./_blob-stores.js");
-            if (!await deleteDocument(db, organisationId, String(body.id ?? ""), delPrivate)) return res.status(404).json({ error: "Document not found" });
+        if (body.action === "update") {
+            const updated = await updateDocument(db, organisationId, String(body.id ?? ""), body, email);
+            if (!updated) return res.status(404).json({ error: "Document not found" });
+            if (updated.error) return res.status(400).json({ error: updated.error });
+            return res.json(await catalog(db, organisationId));
+        }
+        if (["archive", "delete", "restore"].includes(body.action)) {
+            if (!await archiveDocument(db, organisationId, String(body.id ?? ""), email, body.action !== "restore")) return res.status(404).json({ error: "Document not found" });
             return res.json(await catalog(db, organisationId));
         }
         if (body.action === "invite") {

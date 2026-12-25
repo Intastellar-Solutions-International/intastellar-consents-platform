@@ -66,6 +66,19 @@ export async function ensureEvidenceTables(db) {
             superseded_at   TIMESTAMPTZ
         )
     `);
+    // When it was signed, when it needs a review (a reminder goes out before), its version, whether
+    // a DPA includes the SCCs, and archiving instead of deleting (who and when, the file is kept).
+    await db.query(`
+        ALTER TABLE compliance_documents
+            ADD COLUMN IF NOT EXISTS signed_on          DATE,
+            ADD COLUMN IF NOT EXISTS review_on          DATE,
+            ADD COLUMN IF NOT EXISTS version            TEXT,
+            ADD COLUMN IF NOT EXISTS includes_sccs      BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS archived_at        TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS archived_by        TEXT,
+            ADD COLUMN IF NOT EXISTS updated_by         TEXT,
+            ADD COLUMN IF NOT EXISTS review_reminded_on DATE
+    `);
     await db.query(`CREATE INDEX IF NOT EXISTS compliance_documents_org ON compliance_documents (organisation_id, vendor)`);
     // One current DPA per vendor; replacing it marks the old one superseded.
     await db.query(`
@@ -136,6 +149,24 @@ async function migrateVendorEvidence(db) {
     await db.query(`UPDATE vendor_compliance SET evidence_blob_path = NULL WHERE evidence_blob_path IS NOT NULL`);
 }
 
+const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+
+/**
+ * Signed date, review date, version and (for a DPA) whether it includes the SCCs, or { error }.
+ * Empty values clear them.
+ */
+export function validateDetails(body, docType) {
+    const signedOn = String(body?.signed_on ?? "").trim() || null;
+    const reviewOn = String(body?.review_on ?? "").trim() || null;
+    if (signedOn && !isDay(signedOn)) return { error: "Enter the signed date as a date" };
+    if (reviewOn && !isDay(reviewOn)) return { error: "Enter the review date as a date" };
+    if (signedOn && reviewOn && reviewOn < signedOn) return { error: "The review date can't be before the signed date" };
+    return { signedOn, reviewOn, version: clean(body?.version, 40) || null, includesSccs: docType === "dpa" && body?.includes_sccs === true };
+}
+
+/** "Cloudflare DPA", "Privacy policy": what a document is called when no title is given. */
+export const defaultTitle = (vendor, docType) => (vendor ? `${vendor} ${typeLabel(vendor, docType)}` : typeLabel(vendor, docType));
+
 /** Decoded upload, or { error } for the page to show. */
 export function validateUpload(body) {
     const vendor = vendorCompany(clean(body?.vendor, 255)) || null;
@@ -148,8 +179,10 @@ export function validateUpload(body) {
     if (data.length > MAX_FILE_BYTES) return { error: "The file is larger than 3 MB" };
     if (!signature.every((byte, i) => data[i] === byte)) return { error: "The file's content doesn't match its type" };
     const filename = String(body?.filename ?? "document").replace(/[^\w.-]+/g, "_").slice(-100) || "document";
-    const title = clean(body?.title, 160) || typeLabel(vendor, body.doc_type);
-    return { vendor, docType: body.doc_type, title, filename, contentType: body.content_type, data };
+    const details = validateDetails(body, body.doc_type);
+    if (details.error) return details;
+    const title = clean(body?.title, 160) || defaultTitle(vendor, body.doc_type);
+    return { vendor, docType: body.doc_type, title, filename, contentType: body.content_type, data, ...details };
 }
 
 /** Private store path, scoped to the organisation so one can never name another's file. */
@@ -158,7 +191,9 @@ export function documentPath(organisationId, vendor, filename, now = Date.now())
     return `evidence/${organisationId}/${folder}/${now}-${randomBytes(4).toString("hex")}-${filename}`;
 }
 
-const DOC_COLUMNS = `id, vendor, doc_type, title, filename, content_type, size_bytes, uploaded_by, uploaded_at, superseded_at`;
+const DOC_COLUMNS = `id, vendor, doc_type, title, filename, content_type, size_bytes, uploaded_by, uploaded_at, superseded_at,
+    to_char(signed_on, 'YYYY-MM-DD') AS signed_on, to_char(review_on, 'YYYY-MM-DD') AS review_on, version, includes_sccs,
+    archived_at, archived_by`;
 
 export async function listDocuments(db, organisationId) {
     const { rows } = await db.query(
@@ -190,9 +225,11 @@ export async function saveDocument(db, organisationId, upload, email, put) {
             );
         }
         const { rows } = await client.query(
-            `INSERT INTO compliance_documents (organisation_id, vendor, doc_type, title, filename, content_type, size_bytes, sha256, blob_path, uploaded_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${DOC_COLUMNS}`,
-            [organisationId, upload.vendor, upload.docType, upload.title, upload.filename, upload.contentType, upload.data.length, sha(upload.data), path, email]
+            `INSERT INTO compliance_documents (organisation_id, vendor, doc_type, title, filename, content_type, size_bytes, sha256, blob_path, uploaded_by,
+                                               signed_on, review_on, version, includes_sccs)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING ${DOC_COLUMNS}`,
+            [organisationId, upload.vendor, upload.docType, upload.title, upload.filename, upload.contentType, upload.data.length, sha(upload.data), path, email,
+             upload.signedOn ?? null, upload.reviewOn ?? null, upload.version ?? null, upload.includesSccs === true]
         );
         await client.query("COMMIT");
         return rows[0];
@@ -204,13 +241,56 @@ export async function saveDocument(db, organisationId, upload, email, put) {
     }
 }
 
-/** Deletes one document and its file. Deleting the current DPA doesn't bring back an older one. */
-export async function deleteDocument(db, organisationId, id, del) {
+/** Title, dates, version and "includes SCCs" of a document. False when there is no such document. */
+export async function updateDocument(db, organisationId, id, body, email) {
     const doc = await getDocument(db, organisationId, id);
     if (!doc) return false;
-    await db.query(`DELETE FROM compliance_documents WHERE organisation_id = $1 AND id = $2`, [organisationId, doc.id]);
-    await del(doc.blob_path).catch((err) => console.error("[evidence] file not removed:", err.message));
+    const details = validateDetails(body, doc.doc_type);
+    if (details.error) return details;
+    const title = clean(body?.title, 160) || defaultTitle(doc.vendor && vendorCompany(doc.vendor), doc.doc_type);
+    await db.query(
+        `UPDATE compliance_documents SET title = $3, signed_on = $4, review_on = $5, version = $6, includes_sccs = $7, updated_by = $8,
+                review_reminded_on = CASE WHEN review_on IS DISTINCT FROM $5::date THEN NULL ELSE review_reminded_on END
+          WHERE organisation_id = $1 AND id = $2`,
+        [organisationId, doc.id, title, details.signedOn, details.reviewOn, details.version, details.includesSccs, email]
+    );
     return true;
+}
+
+/**
+ * Archives a document, or restores it: evidence is never deleted. The file stays, the row says who
+ * archived it and when; control persons no longer see it. Archiving the current DPA doesn't bring
+ * back an older one.
+ */
+export async function archiveDocument(db, organisationId, id, email, archived = true) {
+    if (!validId(id)) return false;
+    const { rowCount } = await db.query(
+        archived
+            ? `UPDATE compliance_documents SET archived_at = NOW(), archived_by = $3 WHERE organisation_id = $1 AND id = $2 AND archived_at IS NULL`
+            : `UPDATE compliance_documents SET archived_at = NULL, archived_by = NULL, updated_by = $3 WHERE organisation_id = $1 AND id = $2 AND archived_at IS NOT NULL`,
+        [organisationId, id, email]
+    );
+    return rowCount > 0;
+}
+
+/** Documents whose review date is within `days` and that haven't had a reminder for that date. */
+export async function reviewsDue(db, days) {
+    const { rows } = await db.query(
+        `SELECT d.id, d.organisation_id, d.vendor, d.doc_type, d.title, to_char(d.review_on, 'YYYY-MM-DD') AS review_on,
+                COALESCE(d.updated_by, d.uploaded_by) AS email
+           FROM compliance_documents d
+          WHERE d.review_on IS NOT NULL AND d.review_on <= CURRENT_DATE + $1::int
+            AND d.archived_at IS NULL AND d.superseded_at IS NULL
+            AND d.review_reminded_on IS DISTINCT FROM d.review_on
+            AND COALESCE(d.updated_by, d.uploaded_by) IS NOT NULL
+          ORDER BY d.organisation_id, d.review_on`,
+        [days]
+    );
+    return rows;
+}
+
+export async function markReminded(db, ids) {
+    if (ids.length) await db.query(`UPDATE compliance_documents SET review_reminded_on = review_on WHERE id = ANY($1::bigint[])`, [ids]);
 }
 
 /** Headers for a stored file: inline for the preview, attachment for a download. */

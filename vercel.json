@@ -78,6 +78,10 @@
       "schedule": "30 5 * * *"
     },
     {
+      "path": "/api/cron-evidence-reviews",
+      "schedule": "30 7 * * *"
+    },
+    {
       "path": "/api/cron-ab-test-lifecycle",
       "schedule": "0 6 * * *"
     },

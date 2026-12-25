@@ -1,6 +1,7 @@
 import { Readable } from "stream";
 import { getPool } from "./_db.js";
 import { recordsByCompany } from "./_vendor-companies.js";
+import { evidenceCoverage } from "./_evidence-coverage.js";
 import { LOGO_DATA_URI } from "./_report-logo.js";
 import {
     ensureEvidenceTables, inviteByToken, createLoginCode, redeemLoginCode, sessionValid, logAccess, listDocuments,
@@ -44,6 +45,7 @@ button,.btn{display:inline-block;padding:10px 18px;background:var(--accent);colo
 td a{color:var(--accent);font-weight:600}.chip{display:inline-block;padding:2px 8px;border-radius:99px;background:var(--chip);font-size:12px;font-weight:600}.old{color:var(--muted)}
 .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:0 0 20px;font-size:14px}.meta div{padding:10px 12px;border:1px solid var(--line);border-radius:8px}.meta span{display:block;color:var(--muted);font-size:12px}
 .preview{width:100%;height:75vh;border:1px solid var(--line);border-radius:8px;background:#fff}.preview-img{max-width:100%;border:1px solid var(--line);border-radius:8px}
+.cov-present{background:#dcefdc;color:#1d4d1d}.cov-missing,.cov-overdue{background:#f6dcdc;color:#6b1a1a}.cov-due{background:#f6ead0;color:#5a4110}.cov-not_needed{background:transparent;border:1px solid var(--line);color:var(--muted)}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}small{display:block;margin-top:24px;color:var(--muted)}
 </style></head><body><main><div class="brand"><img src="${LOGO_DATA_URI}" alt="Intastellar Consents"></div>${body}</main></body></html>`;
 }
@@ -73,11 +75,25 @@ ${notice ? `<p role="status"><strong>${esc(notice)}</strong></p>` : ""}
 <small>Access until ${esc(day(invite.expires_at))}. Every document you open is logged.</small>`);
 }
 
-function catalogPage(invite, token, documents, records) {
+const COVERAGE = { present: "Present", due: "Review due", overdue: "Review overdue", missing: "Missing", not_needed: "Not needed" };
+const ORGANISATION_LABELS = { privacy_policy: "Privacy policy", cookie_policy: "Cookie policy", dpia: "DPIA", ropa: "RoPA", toms: "TOMs" };
+const cell = (c) => `<span class="chip cov-${esc(c.status)}">${esc(COVERAGE[c.status] || c.status)}</span>${c.note ? `<br><span class="old">${esc(c.note)}</span>` : ""}`;
+
+/** What is there and what is missing, before the documents themselves. */
+function coverageSection(coverage) {
+    const vendorRows = coverage.vendors.map((v) => `<tr><td>${esc(v.vendor)}</td><td>${cell(v.dpa)}</td><td>${cell(v.transfer)}</td><td>${cell(v.tia)}</td></tr>`).join("");
+    const orgRows = coverage.organisation.map((o) => `<tr><td>${esc(ORGANISATION_LABELS[o.type] || o.type)}</td><td>${cell(o)}</td></tr>`).join("");
+    return `<h2>Coverage</h2>
+${vendorRows ? `<div class="wrap"><table><thead><tr><th>Vendor</th><th>DPA</th><th>Transfer basis</th><th>TIA</th></tr></thead><tbody>${vendorRows}</tbody></table></div>` : "<p>No vendors recorded yet.</p>"}
+<div class="wrap" style="margin-top:16px"><table><thead><tr><th>Organisation document</th><th>Status</th></tr></thead><tbody>${orgRows}</tbody></table></div>`;
+}
+
+function catalogPage(invite, token, documents, records, coverage) {
     const base = `${ROOM_BASE}/${esc(token)}`;
+    const dates = (d) => [d.version && `Version ${d.version}`, d.signed_on && `Signed ${day(d.signed_on)}`, d.review_on && `Review ${day(d.review_on)}`].filter(Boolean).join(" · ");
     const row = (d) => `<tr${d.superseded_at ? ' class="old"' : ""}><td><a href="${base}/view/${d.id}">${esc(d.title)}</a><br><span class="old">${esc(d.filename)} ${esc(size(d.size_bytes))}</span></td>
-<td><span class="chip">${esc(typeLabel(d.vendor, d.doc_type))}</span>${d.superseded_at ? `<br><span class="old">Replaced ${esc(day(d.superseded_at))}</span>` : ""}</td><td>${esc(day(d.uploaded_at))}</td></tr>`;
-    const table = (rows, first) => `<div class="wrap"><table><thead><tr><th>${first}</th><th>Type</th><th>Uploaded</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+<td><span class="chip">${esc(typeLabel(d.vendor, d.doc_type))}</span>${d.includes_sccs ? `<br><span class="old">Includes SCCs</span>` : ""}${d.superseded_at ? `<br><span class="old">Replaced ${esc(day(d.superseded_at))}</span>` : ""}</td><td>${esc(dates(d) || "—")}</td><td>${esc(day(d.uploaded_at))}</td></tr>`;
+    const table = (rows, first) => `<div class="wrap"><table><thead><tr><th>${first}</th><th>Type</th><th>Dates</th><th>Uploaded</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 
     const organisationDocs = documents.filter((d) => !d.vendor);
     const vendors = [...new Set([...documents.filter((d) => d.vendor).map((d) => d.vendor), ...records.map((r) => r.vendor)])].sort((a, b) => a.localeCompare(b));
@@ -94,6 +110,7 @@ ${docs.length ? table(docs.map(row).join(""), "Document") : "<p>No documents upl
 
     return page("Evidence room", `<h1>${esc(invite.organisation_name || "Compliance")} evidence room</h1>
 <p>Read-only access for ${esc(invite.name || invite.email)}, until ${esc(day(invite.expires_at))}. Open a document to preview or download it.</p>
+${coverage ? coverageSection(coverage) : ""}
 <h2>Organisation documents</h2>${organisationDocs.length ? table(organisationDocs.map(row).join(""), "Document") : "<p>None uploaded.</p>"}
 ${vendorSections || "<h2>Vendors</h2><p>No vendor documents yet.</p>"}
 <small>Every document you open is logged for the organisation that invited you.</small>`, true);
@@ -150,7 +167,8 @@ export default async function handler(req, res) {
 
         if (req.query.file || req.query.view) {
             const doc = await getDocument(db, invite.organisation_id, String(req.query.file || req.query.view));
-            if (!doc) return notFound(res);
+            // Archived evidence is the organisation's history, not something it presents
+            if (!doc || doc.archived_at) return notFound(res);
             if (req.query.view) {
                 await logAccess(db, invite, "view", doc.id);
                 return send(res, 200, documentPage(token, doc));
@@ -166,14 +184,15 @@ export default async function handler(req, res) {
         }
 
         const [documents, records] = await Promise.all([
-            listDocuments(db, invite.organisation_id),
+            listDocuments(db, invite.organisation_id).then((docs) => docs.filter((d) => !d.archived_at)),
             db.query(
                 `SELECT vendor, mechanism, to_char(mechanism_confirmed_at, 'YYYY-MM-DD') AS mechanism_confirmed_at, dpa_status, owner
                    FROM vendor_compliance WHERE organisation_id = $1`,
                 [invite.organisation_id]
             ).then((r) => Object.values(recordsByCompany(r.rows))).catch(() => []),
         ]);
-        return send(res, 200, catalogPage(invite, token, documents, records));
+        const coverage = evidenceCoverage(documents, Object.fromEntries(records.map((r) => [r.vendor, r])));
+        return send(res, 200, catalogPage(invite, token, documents, records, coverage));
     } catch (err) {
         console.error("[evidence-room]", err.message);
         return send(res, 500, page("Something went wrong", "<h1>Something went wrong</h1><p>Try again in a moment.</p>"));
