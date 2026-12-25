@@ -51,12 +51,21 @@ export function newReportEntry(type, domain, fromYmd, toYmd) {
 
 /** Resolves { ok: true, blob } or { ok: false, error }; an expired login redirects. */
 export async function requestReportPdf(platformId, type, domain, fromYmd, toYmd) {
+    return postReportPdf(platformId, { reportType: type, domain, fromDate: fromYmd, toDate: toYmd });
+}
+
+/** The Portfolio benchmark PDF for up to five domains; same result shape as requestReportPdf. */
+export async function requestPortfolioPdf(platformId, domains, fromYmd, toYmd) {
+    return postReportPdf(platformId, { reportType: "portfolio", domains, fromDate: fromYmd, toDate: toYmd });
+}
+
+async function postReportPdf(platformId, body) {
     if (!API[platformId]?.reportPdf) throw new Error("Export not configured");
 
     const response = await fetch(API[platformId].reportPdf.url, {
         method: API[platformId].reportPdf.method,
         headers: { ...API[platformId].reportPdf.headers },
-        body: JSON.stringify({ reportType: type, domain, fromDate: fromYmd, toDate: toYmd }),
+        body: JSON.stringify(body),
     });
 
     if (response.status === 401 || response.status === 403) {

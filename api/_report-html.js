@@ -14,11 +14,13 @@
 import { LOGO_DATA_URI } from "./_report-logo.js";
 import { vendorChapterV, chapterVSummary, chapterVLabels, NO_CONSENT_NEEDED_BEFORE, isLoaderHost } from "./_transfer-compliance.js";
 import { recordFor } from "./_vendor-companies.js";
+import { portfolioBenchmark, BENCHMARK_METRICS, MIN_BENCHMARK_RECORDS } from "./_portfolio-benchmark.js";
 
 export const REPORT_TYPES = {
     audit: { title: "Consent audit", filename: "Consent_Audit" },
     summary: { title: "Consent summary", filename: "Consent_Summary" },
     snapshot: { title: "Compliance snapshot", filename: "Compliance_Snapshot" },
+    portfolio: { title: "Portfolio benchmark", filename: "Portfolio_Benchmark" },
 };
 
 const STALE_SCAN_DAYS = 14;
@@ -478,6 +480,112 @@ function auditBody(data) {
         <section class="appendix"><h2>Appendix C: Cookie scan</h2>${scanBlock(scan, data.domain)}${chapterVTable(scan)}</section>`;
 }
 
+// ── Portfolio benchmark ──────────────────────────────────────────────────────
+// data: { domains: [name], consents: [{ name, consent }], fromDate, toDate, generatedAt, excludeBots }
+
+function diffText(v) {
+    if (v == null) return "";
+    if (Math.abs(v) < 0.05) return "same as portfolio";
+    return `${signed(v, " pts")} vs portfolio`;
+}
+
+function diffClass(v, goodWhen) {
+    if (v == null || Math.abs(v) < 0.05 || !goodWhen) return "";
+    return (goodWhen === "up" ? v > 0 : v < 0) ? "good" : "bad";
+}
+
+function portfolioKpis(b) {
+    const p = b.portfolio;
+    const tiles = [
+        ["Banner acceptance", pct(p.rates.accept), "All records of these domains together"],
+        ["Essential only", pct(p.rates.essential), ""],
+        ["Consent records", num(p.counts.total), ""],
+        ["Domains compared", num(b.domains.length), b.comparable < b.domains.length ? `${plural(b.domains.length - b.comparable, "domain")} with too little data` : ""],
+    ];
+    return `<section class="kpis">${tiles.map(([label, value, sub]) => `<div><p class="label">${label}</p><p class="value">${value}</p>${sub ? `<p class="delta"><span>${esc(sub)}</span></p>` : ""}</div>`).join("")}</section>`;
+}
+
+function acceptanceBars(b) {
+    const avg = b.portfolio.rates.accept;
+    const rows = [...b.domains].sort((x, y) => (y.rates.accept ?? -1) - (x.rates.accept ?? -1));
+    return `<section class="block"><div class="block-head"><h2>Banner acceptance by domain</h2><p class="legend"><span class="sw in"></span>Domain <span class="sw dash"></span>Portfolio ${pct(avg)}</p></div>
+        ${rows.map((d) => {
+            const tag = d.lowData ? `<span class="tag">Too little data</span>` : d.highest ? `<span class="tag good">Highest</span>` : d.lowest ? `<span class="tag bad">Lowest</span>` : "";
+            const rate = d.rates.accept;
+            return `<div class="bench">
+                <div class="cat-head"><h3>${esc(d.name)} ${tag}</h3><p><span>${plural(d.counts.total, "record")}</span><span class="gap"></span><b>${pct(rate)}</b> <span class="${d.lowData ? "" : diffClass(d.diff.accept, "up")}">${esc(diffText(d.diff.accept))}</span></p></div>
+                <div class="bench-track">${rate == null ? "" : `<i class="${d.lowData ? "thin" : ""}" style="width:${Math.min(100, rate)}%"></i>`}${avg == null ? "" : `<b style="left:${Math.min(100, avg)}%"></b>`}</div>
+            </div>`;
+        }).join("")}
+    </section>`;
+}
+
+function benchmarkTable(b) {
+    const cell = (d, m) => {
+        const rate = d.rates[m.key];
+        const diff = d.diff?.[m.key];
+        const sub = diff == null || Math.abs(diff) < 0.05 ? "" : `<br><span class="small ${d.lowData ? "" : diffClass(diff, m.goodWhen)}">${signed(diff, " pts")}</span>`;
+        return `<td class="r">${pct(rate)}${sub}</td>`;
+    };
+    const row = (d, cls = "") => `<tr class="${cls}"><td>${esc(d.name)}</td><td class="r">${num(d.counts.total)}</td>${BENCHMARK_METRICS.map((m) => cell(d, m)).join("")}</tr>`;
+    return `<section class="block"><div class="block-head"><h2>Benchmark</h2><p class="legend">Difference in percentage points vs the portfolio</p></div>
+        <table><thead><tr><th>Domain</th><th class="r">Records</th>${BENCHMARK_METRICS.map((m) => `<th class="r">${m.label}</th>`).join("")}</tr></thead><tbody>
+        ${b.domains.map((d) => row(d)).join("")}
+        ${row({ name: "Portfolio", counts: b.portfolio.counts, rates: b.portfolio.rates, diff: null }, "total")}
+        </tbody></table>
+        <p class="note">Marketing, Functional and Analytics are opt-in rates per category and include visitors who accepted all. A custom choice currently records one category per decision, so these rates are a lower bound.</p>
+    </section>`;
+}
+
+function deviceTable(b) {
+    const row = (name, dv, cls = "") => `<tr class="${cls}"><td>${esc(name)}</td>${["mobile", "desktop", "tablet"].map((k) => `<td class="r">${dv.total > 0 ? pct(dv[k]) : "—"}</td>`).join("")}</tr>`;
+    return `<section class="block keep"><div class="block-head"><h2>Devices</h2></div>
+        <table><thead><tr><th>Domain</th><th class="r">Mobile</th><th class="r">Desktop</th><th class="r">Tablet</th></tr></thead><tbody>
+        ${b.domains.map((d) => row(d.name, d.devices)).join("")}${row("Portfolio", b.portfolio.devices, "total")}
+        </tbody></table></section>`;
+}
+
+function portfolioFindings(b) {
+    const out = [];
+    const low = b.domains.filter((d) => d.lowData);
+    if (low.length) out.push({ severity: "warning", title: `${plural(low.length, "domain")} with too little data`, detail: `${low.map((d) => d.name).join(", ")} recorded fewer than ${MIN_BENCHMARK_RECORDS} consent decisions in this period, so their rates are not ranked.` });
+    const top = b.domains.find((d) => d.highest), bottom = b.domains.find((d) => d.lowest);
+    if (top && bottom) {
+        out.push({ severity: "ok", title: `Highest acceptance: ${top.name}`, detail: `${pct(top.rates.accept)} accepted all, ${signed(top.diff.accept, " pts")} vs the portfolio.` });
+        const sameStyle = top.bannerStyle && bottom.bannerStyle && top.bannerStyle === bottom.bannerStyle;
+        out.push({ severity: "warning", title: `Lowest acceptance: ${bottom.name}`, detail: `${pct(bottom.rates.accept)} accepted all, ${signed(bottom.diff.accept, " pts")} vs the portfolio.${!sameStyle && top.bannerStyle && bottom.bannerStyle ? ` It uses the ${bottom.bannerStyle} banner style; ${top.name} uses ${top.bannerStyle}.` : ""}` });
+    }
+    const empty = b.domains.filter((d) => d.counts.total === 0);
+    if (empty.length) out.push({ severity: "danger", title: `No consent records on ${plural(empty.length, "domain")}`, detail: `${empty.map((d) => d.name).join(", ")} recorded no banner decisions in this period. Check that the banner is installed and loading.` });
+    if (!out.length) out.push({ severity: "ok", title: "Nothing to flag", detail: "Every domain recorded enough decisions to compare." });
+    return out;
+}
+
+function portfolioBody(data) {
+    const b = portfolioBenchmark(data.consents);
+    const facts = [
+        ["Domains", data.domains.join(", ")],
+        ["Period", `${dateMedium(utc(data.fromDate))} – ${dateMedium(utc(data.toDate))}`],
+        ["Generated", dateLong(data.generatedAt)],
+        ["Suspected bots", data.excludeBots ? "Excluded" : "Included"],
+    ];
+    const rows = [
+        ["Portfolio", "Every consent record of the domains in this report counted together, so a busier domain weighs more."],
+        ["Banner acceptance", "Records of accept-all divided by all consent records. Essential only and custom choice are computed the same way, and the three add up to 100%."],
+        ["Difference", "A domain's rate minus the portfolio rate, in percentage points (pts)."],
+        ["Highest / lowest", `Ranked on banner acceptance among domains with at least ${MIN_BENCHMARK_RECORDS} records; shown only when two or more domains qualify.`],
+        ["Bot exclusion", data.excludeBots ? "Records from hosting or data-centre IP addresses and records showing automated behaviour are excluded." : "Suspected bot records are included in this report."],
+    ];
+    return `${masthead("Portfolio benchmark", "How visitors answered the cookie banner on each domain, measured against the portfolio as a whole.", facts)}
+        ${portfolioKpis(b)}
+        <section class="block"><div class="block-head"><h2>Findings</h2></div>${findingsList(portfolioFindings(b))}</section>
+        ${acceptanceBars(b)}
+        ${benchmarkTable(b)}
+        ${deviceTable(b)}
+        <section class="method keep"><h2>Methodology and definitions</h2><dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl></section>
+        <p class="quality">Differences in banner setup, audience and traffic affect consent rates, so a gap between domains shows where to look, not its cause. This report is not legal advice.</p>`;
+}
+
 const STYLES = `
 @page { size: A4; margin: 20mm 16mm 18mm; }
 * { box-sizing: border-box; }
@@ -554,9 +662,19 @@ td.meter { width: 45%; vertical-align: middle; }
 .quality { margin-top: 4mm; font-size: 8pt; color: #5f5f5f; }
 .appendix { break-before: page; }
 .appendix h2 { padding-bottom: 2mm; border-bottom: 2px solid #c09f53; margin-bottom: 4mm; }
+.portfolio .facts { grid-template-columns: 2.2fr 1.6fr 1.1fr 1fr; }
+.bench { margin-top: 3.5mm; break-inside: avoid; }
+.bench-track { position: relative; height: 4mm; margin-top: 1mm; background: #e6e6e6; border-radius: 1mm; }
+.bench-track i { display: block; height: 100%; background: #3f8f66; border-radius: 1mm; } .bench-track i.thin { background: #a8a8a8; }
+.bench-track b { position: absolute; top: -1mm; bottom: -1mm; width: 0; border-left: 2px dashed #1f1f1f; }
+.cat-head .good, .small.good { color: #1f7a4d; } .cat-head .bad, .small.bad { color: #b42318; }
+.tag { display: inline-block; margin-left: 1.5mm; padding: 0 1.5mm; border: 1px solid #c9c9c9; border-radius: 3mm; font-size: 7.5pt; font-weight: 500; color: #5f5f5f; vertical-align: 1px; }
+.tag.good { border-color: #1f7a4d; color: #1f7a4d; } .tag.bad { border-color: #b42318; color: #b42318; }
+.small { font-size: 7.5pt; color: #5f5f5f; }
+tr.total td { font-weight: 600; border-top: 1px solid #c9c9c9; border-bottom: 0; }
 `;
 
-const BODIES = { audit: auditBody, summary: summaryBody, snapshot: snapshotBody };
+const BODIES = { audit: auditBody, summary: summaryBody, snapshot: snapshotBody, portfolio: portfolioBody };
 
 export function buildReportHtml(type, data) {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(REPORT_TYPES[type].title)} · ${esc(data.domain)}</title>

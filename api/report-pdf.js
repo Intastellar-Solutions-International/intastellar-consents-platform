@@ -8,12 +8,14 @@
  *
  * Headers: Authorization (Bearer), Organisation, ExcludeBots ("0" includes bots)
  * Body:    { reportType: "audit"|"summary"|"snapshot", domain, fromDate, toDate }
+ *          { reportType: "portfolio", domains: [up to five], fromDate, toDate }
  */
 
 import { domainToASCII } from "node:url";
 import chromium from "@sparticuz/chromium";
 import puppeteer from "puppeteer-core";
 import { buildReportHtml, REPORT_TYPES, esc } from "./_report-html.js";
+import { normalizePortfolioDomains } from "./_portfolio-benchmark.js";
 import { validateJwt, withMembership } from "./_member-auth.js";
 
 const CONSENT_API = "https://apis.intastellarsolutions.com/analytics/gdpr";
@@ -124,6 +126,31 @@ async function renderPdf(html, title, domain) {
     }
 }
 
+/** Portfolio benchmark: getInteractions per domain, each with the caller's own credentials. */
+async function portfolioReport(req, res, fromDate, toDate) {
+    const domains = normalizePortfolioDomains(req.body?.domains).map((d) => domainToASCII(d)).filter(Boolean);
+    if (!domains.length) return res.status(400).json({ error: "Missing domains" });
+    try {
+        const consents = await Promise.all(domains.map(async (name) => ({ name, consent: await fetchConsentApi("getInteractions", req, name, fromDate, toDate) })));
+        const type = REPORT_TYPES.portfolio;
+        const label = domains.length === 1 ? domains[0] : `${domains.length} domains`;
+        const html = buildReportHtml("portfolio", {
+            domain: label, domains, consents, fromDate, toDate,
+            generatedAt: new Date(),
+            excludeBots: req.headers.excludebots !== "0",
+        });
+        const pdf = await renderPdf(html, type.title, label);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", `attachment; filename="${type.filename}_${fromDate}_to_${toDate}.pdf"`);
+        res.setHeader("Cache-Control", "private, no-store");
+        return res.status(200).send(Buffer.from(pdf));
+    } catch (err) {
+        if (err instanceof ReportError) return res.status(err.status).json({ error: err.message });
+        console.error("[report-pdf] portfolio", err.message);
+        return res.status(500).json({ error: "The report could not be generated." });
+    }
+}
+
 async function handler(req, res) {
     setCors(req, res);
     if (req.method === "OPTIONS") return res.status(204).end();
@@ -135,10 +162,11 @@ async function handler(req, res) {
     if (!parseInt(req.headers.organisation || "0", 10)) return res.status(400).json({ error: "Missing Organisation header" });
 
     const { reportType, domain: rawDomain, fromDate, toDate } = req.body || {};
-    const domain = domainToASCII(String(rawDomain || "").trim().toLowerCase());
     if (!Object.hasOwn(REPORT_TYPES, reportType)) return res.status(400).json({ error: "Unknown report type" });
-    if (!domain) return res.status(400).json({ error: "Missing domain" });
     if (!YMD.test(fromDate || "") || !YMD.test(toDate || "") || fromDate > toDate) return res.status(400).json({ error: "Invalid date range" });
+    if (reportType === "portfolio") return portfolioReport(req, res, fromDate, toDate);
+    const domain = domainToASCII(String(rawDomain || "").trim().toLowerCase());
+    if (!domain) return res.status(400).json({ error: "Missing domain" });
 
     try {
         const needsConsent = reportType !== "snapshot";

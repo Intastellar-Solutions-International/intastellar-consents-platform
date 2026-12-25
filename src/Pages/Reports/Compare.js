@@ -1,193 +1,143 @@
-const { useState, useMemo } = React;
+const { useState, useMemo, useEffect } = React;
 import StickyPageTitle from "../../Components/Header/Sticky";
 import { defaultCompareWindowForPrimary } from "../../Components/Filter/filterDatePresets.js";
 import API from "../../API/api";
 const useParams = window.ReactRouterDOM.useParams;
-import Fetch from "../../Functions/fetch";
-import "../Dashboard/Style.css";
-import "./Style.css";
-import appStorage from '../../Functions/storage.js';
-import { appLocale } from "../../Functions/format.js";
+import { fetchJsonWithTimeout } from "../../Functions/fetchWithTimeout.js";
+import { useExcludeBots } from "../../Functions/botFilter.js";
+import { requestPortfolioPdf, downloadBlob } from "../../Functions/auditReportPdf.js";
+import appStorage from "../../Functions/storage.js";
 import { redirectToLogin } from "../../Functions/session.js";
+import { appLocale } from "../../Functions/format.js";
+import { t } from "../../i18n/index.js";
+import { Badge, Button, Card, KpiTile, Table, EmptyState, ErrorState, SkeletonCard } from "../../Components/ui";
+import {
+    portfolioBenchmark, BENCHMARK_METRICS, MAX_PORTFOLIO_DOMAINS, MIN_BENCHMARK_RECORDS,
+} from "../../../api/_portfolio-benchmark.js";
 
-const SLOT_COUNT = 5;
+const FIELD = "tw-h-10 tw-w-full tw-px-2 tw-bg-bg-sunken tw-text-text-primary tw-border tw-border-solid tw-border-border-strong tw-rounded-md tw-font-sans tw-text-sm focus-visible:tw-outline-none focus-visible:tw-shadow-focus";
+const LABEL = "tw-flex tw-flex-col tw-gap-1 tw-text-xs tw-text-text-muted tw-min-w-0";
+const SLOTS_KEY = "portfolioBenchmarkDomains";
+const DEVICE_COLOURS = { mobile: "rgb(var(--c-data))", desktop: "rgb(var(--c-data-2))", tablet: "rgb(var(--c-data-3))" };
+const DEVICE_LABELS = { mobile: "Mobile", desktop: "Desktop", tablet: "Tablet" };
 
-function downloadBlob(blob, filename) {
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.style.display = "none";
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+const ymd = (d) => d.toISOString().split("T")[0];
+const pct = (v) => (v == null ? "—" : `${new Intl.NumberFormat(appLocale(), { maximumFractionDigits: 1 }).format(v)}%`);
+const num = (v) => new Intl.NumberFormat(appLocale()).format(Number(v) || 0);
+const pts = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${new Intl.NumberFormat(appLocale(), { maximumFractionDigits: 1 }).format(Math.abs(v))} ${t("pts")}`;
+const isSame = (v) => v == null || Math.abs(v) < 0.05;
+
+function diffTone(v, goodWhen) {
+    if (isSame(v) || !goodWhen) return "tw-text-text-muted";
+    return (goodWhen === "up" ? v > 0 : v < 0) ? "tw-text-success" : "tw-text-danger-text";
 }
 
-function primaryDevice(deviceType) {
-    const num = deviceType?.deviceTypeNum;
-    if (!num || typeof num !== "object") return { key: null, label: "—", pct: "" };
-    const keys = Object.keys(num);
-    if (!keys.length) return { key: null, label: "—", pct: "" };
-    const best = keys.reduce((a, b) => (Number(num[a]) > Number(num[b]) ? a : b));
-    return { key: best, label: best, pct: num[best] };
+/** The saved selection, kept to domains the user still has; else the first five. */
+function initialSlots(domainNames) {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(SLOTS_KEY) || "[]"); } catch { /* ignore */ }
+    const kept = Array.isArray(saved) ? saved.filter((d) => domainNames.includes(d)) : [];
+    const picked = kept.length ? kept : domainNames.slice(0, MAX_PORTFOLIO_DOMAINS);
+    return Array.from({ length: MAX_PORTFOLIO_DOMAINS }, (_, i) => picked[i] || "");
 }
 
-export default function Compare({ organisations: _organisations, domains }) {
-    document.title = "Portfolio Benchmark | Intastellar Consents | CMP";
+export default function Compare({ domains }) {
+    document.title = `${t("Portfolio benchmark")} | Intastellar Consents | CMP`;
     const { id } = useParams();
-    const [activeData, setActiveData] = useState(null);
-    const initialLastDays =
-        localStorage.getItem("settings") != null ? JSON.parse(localStorage.getItem("settings")).dateRange : 30;
+    const [excludeBots] = useExcludeBots();
+
+    const initialLastDays = localStorage.getItem("settings") != null ? JSON.parse(localStorage.getItem("settings")).dateRange : 30;
     const [getLastDays, setLastDays] = useState(initialLastDays);
-    const today = new Date();
-    const [fromDate, setFromDate] = useState(new Date(new Date().setDate(today.getDate() - (initialLastDays - 1))));
-    const [toDate, setToDate] = useState(new Date());
+    const [fromDate, setFromDate] = useState(() => new Date(new Date().setDate(new Date().getDate() - (initialLastDays - 1))));
+    const [toDate, setToDate] = useState(() => new Date());
     const [compareRange, setCompareRange] = useState(0);
-    const [previousPeriod, setPreviousPeriod] = useState(() =>
-        defaultCompareWindowForPrimary(
-            new Date(new Date().setDate(new Date().getDate() - (initialLastDays - 1))),
-            new Date()
-        ).start
-    );
-    const [previousPeriod2, setPreviousPeriod2] = useState(() =>
-        defaultCompareWindowForPrimary(
-            new Date(new Date().setDate(new Date().getDate() - (initialLastDays - 1))),
-            new Date()
-        ).end
-    );
+    const [previousPeriod, setPreviousPeriod] = useState(() => defaultCompareWindowForPrimary(fromDate, toDate).start);
+    const [previousPeriod2, setPreviousPeriod2] = useState(() => defaultCompareWindowForPrimary(fromDate, toDate).end);
 
-    const [loading, setLoading] = useState(false);
-    const [loadingCountry, setLoadingCountry] = useState(false);
-    const [loadingExport, setLoadingExport] = useState(false);
-
-    const [comparisonData, setComparisonData] = useState(null);
-    const [domainSlots, setDomainSlots] = useState(() => Array(SLOT_COUNT).fill(""));
-
-    const domainList = useMemo(
-        () => (domains || []).filter((d) => d?.domain && d.domain !== "combined view"),
+    const domainNames = useMemo(
+        () => (domains || []).map((d) => d?.domain).filter((d) => d && d !== "combined view"),
         [domains]
     );
+    const [slots, setSlots] = useState(() => initialSlots(domainNames));
+    // Domains arrive after the first render on a cold load.
+    useEffect(() => {
+        if (domainNames.length && !slots.some(Boolean)) setSlots(initialSlots(domainNames));
+    }, [domainNames]);
+    const chosen = useMemo(() => slots.filter(Boolean), [slots]);
 
-    const comparisonDomains = useMemo(() => domainSlots.filter(Boolean), [domainSlots]);
+    const [rows, setRows] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+    const [attempt, setAttempt] = useState(0);
+    const [exporting, setExporting] = useState(false);
+    const [exportError, setExportError] = useState(null);
 
-    function setDomainSlot(index, value) {
-        const v = value || "";
-        setDomainSlots((prev) => {
-            const next = [...prev];
-            if (v) {
-                for (let j = 0; j < next.length; j++) {
-                    if (j !== index && next[j] === v) next[j] = "";
-                }
+    function setSlot(index, value) {
+        setSlots((prev) => {
+            const next = prev.map((d, j) => (j !== index && d === value ? "" : d));
+            next[index] = value || "";
+            try { localStorage.setItem(SLOTS_KEY, JSON.stringify(next.filter(Boolean))); } catch { /* ignore */ }
+            return next;
+        });
+    }
+
+    // One getInteractions call per domain, the same figures the dashboard and
+    // the PDF use. Any change of domains, period or bot filter reloads.
+    useEffect(() => {
+        if (!chosen.length) { setRows(null); setError(null); return undefined; }
+        const ac = new AbortController();
+        const onLoginExpired = () => { appStorage.removeItem("globals"); redirectToLogin(); };
+        setLoading(true);
+        setError(null);
+        Promise.all(chosen.map((name) => fetchJsonWithTimeout(API[id].getInteractions.url, {
+            method: API[id].getInteractions.method,
+            headers: { ...API[id].getInteractions.headers, Domains: name, FromDate: ymd(fromDate), ToDate: ymd(toDate) },
+            body: JSON.stringify({ workspaceId: null }),
+        }, { signal: ac.signal, onLoginExpired }).then((consent) => {
+            if (!consent || typeof consent !== "object" || consent.error != null) {
+                throw new Error(typeof consent?.error === "string" ? consent.error : t("The server returned no statistics."));
             }
-            next[index] = v;
-            return next;
-        });
-    }
-
-    function removeSelectedDomain(domain) {
-        setDomainSlots((prev) => {
-            const next = [...prev];
-            const idx = next.indexOf(domain);
-            if (idx !== -1) next[idx] = "";
-            return next;
-        });
-    }
-
-    async function handlePDFEExport() {
-        setLoadingExport(true);
-        API[id].exportPDF.headers.FromDate = fromDate.toISOString().split("T")[0];
-        API[id].exportPDF.headers.ToDate = toDate.toISOString().split("T")[0];
-
-        try {
-            const response = await fetch(API[id].exportPDF.url, {
-                method: API[id].exportPDF.method,
-                headers: {
-                    ...API[id].exportPDF.headers,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    domains: comparisonDomains,
-                    reportType: "portfolio_audit",
-                }),
+            return { name, consent };
+        })))
+            .then((result) => { if (!ac.signal.aborted) { setRows(result); setLoading(false); } })
+            .catch((err) => {
+                if (err.kind === "aborted" || ac.signal.aborted) return;
+                setRows(null);
+                setError(err.message);
+                setLoading(false);
             });
-            if (response.status === 401 || response.status === 403) {
-                appStorage.removeItem("globals");
-                redirectToLogin();
-                return;
-            }
-            if (response.headers.get("content-type")?.includes("application/pdf")) {
-                const blob = await response.blob();
-                downloadBlob(
-                    blob,
-                    `Consent_Audit_Report_${fromDate.toISOString().split("T")[0]}_to_${toDate.toISOString().split("T")[0]}.pdf`
-                );
-            } else {
-                const data = await response.json();
-                if (data === "Err_Login_Expired") {
-                    appStorage.removeItem("globals");
-                    redirectToLogin();
-                    return;
-                }
-                alert("Failed to generate PDF: " + (data?.error || JSON.stringify(data)));
-            }
-        } catch {
-            alert("An error occurred while exporting the PDF.");
+        return () => ac.abort();
+    }, [id, chosen.join("|"), ymd(fromDate), ymd(toDate), excludeBots, attempt]);
+
+    const bench = useMemo(() => (rows ? portfolioBenchmark(rows) : null), [rows]);
+
+    async function exportPdf() {
+        setExporting(true);
+        setExportError(null);
+        try {
+            const result = await requestPortfolioPdf(id, chosen, ymd(fromDate), ymd(toDate));
+            if (result.ok) downloadBlob(result.blob, `Portfolio_Benchmark_${ymd(fromDate)}_to_${ymd(toDate)}.pdf`);
+            else if (result.error) setExportError(result.error);
+        } catch (err) {
+            setExportError(err.message);
         } finally {
-            setLoadingExport(false);
+            setExporting(false);
         }
     }
 
-    function handleDomainCompare() {
-        if (comparisonDomains.length === 0) return;
-
-        setLoading(true);
-
-        API[id].compareDomains.headers.FromDate = fromDate.toISOString().split("T")[0];
-        API[id].compareDomains.headers.ToDate = toDate.toISOString().split("T")[0];
-
-        Fetch(
-            API[id].compareDomains.url,
-            API[id].compareDomains.method,
-            API[id].compareDomains.headers,
-            JSON.stringify({ domains: comparisonDomains })
-        )
-            .then((data) => {
-                if (data === "Err_Login_Expired") {
-                    appStorage.removeItem("globals");
-                    redirectToLogin();
-                    return;
-                }
-                setActiveData(data);
-                setComparisonData(data);
-            })
-            .catch(() => {
-                setActiveData(null);
-                setComparisonData(null);
-            })
-            .finally(() => {
-                setLoading(false);
-            });
-    }
-
-    const url = API[id].getInteractions.url;
-    const method = API[id].getInteractions.method;
-    const header = API[id].getInteractions.headers;
-
-    const cardCount = comparisonData?.length ? Math.min(comparisonData.length, SLOT_COUNT) : 1;
+    const toolbar = (
+        <Button variant="secondary" size="sm" icon="download" loading={exporting} disabled={!bench || loading || exporting} onClick={exportPdf}>
+            {exporting ? t("Exporting…") : t("Export PDF")}
+        </Button>
+    );
 
     return (
         <>
             <StickyPageTitle
-                loadingUpdated={loading}
-                finalLoaded={loadingCountry}
-                title="Portfolio Benchmark"
-                url={url}
-                method={method}
-                header={header}
+                title={t("Portfolio benchmark")}
+                toolbar={toolbar}
                 numberofDays={setLastDays}
                 getLastDays={getLastDays}
-                setActiveData={setActiveData}
                 fromDate={fromDate}
                 toDate={toDate}
                 setFromDate={setFromDate}
@@ -199,275 +149,168 @@ export default function Compare({ organisations: _organisations, domains }) {
                 setCompareWindowStart={setPreviousPeriod}
                 setCompareWindowEnd={setPreviousPeriod2}
             />
-            <div className="dashboard-content compare-page">
-                <header className="compare-hero">
-                    <h1 className="compare-hero__title">Portfolio benchmark</h1>
-                    <p className="compare-hero__lead">
-                        Compare consent performance across domains for the selected period. Select up to five properties,
-                        then run the comparison.
-                    </p>
-                    <p className="compare-hero__note">You can compare up to five domains at a time.</p>
-                </header>
-
-                <section className="compare-panel" aria-labelledby="compare-select-heading">
-                    <h2 id="compare-select-heading" className="compare-panel__title">
-                        Domains to compare
-                    </h2>
-                    <div className="compare-slots">
-                        {Array.from({ length: SLOT_COUNT }, (_, i) => (
-                            <label key={i} className="compare-slot">
-                                <span className="compare-slot__label">Domain {i + 1}</span>
-                                <select
-                                    className="compare-slot__select"
-                                    value={domainSlots[i]}
-                                    onChange={(e) => setDomainSlot(i, e.target.value)}
-                                >
-                                    <option value="">Choose domain…</option>
-                                    {domainList.map((d) => {
-                                        const takenElsewhere = domainSlots.some((x, j) => j !== i && x === d.domain);
-                                        return (
-                                            <option key={d.domain} value={d.domain} disabled={takenElsewhere}>
-                                                {d.domain}
-                                            </option>
-                                        );
-                                    })}
+            <div className="dashboard-content tw-flex tw-flex-col tw-gap-5">
+                <Card
+                    title={t("Domains to compare")}
+                    description={t("Choose up to five domains. Each is measured against the portfolio: every consent record of the chosen domains counted together.")}
+                >
+                    <div className="tw-grid tw-grid-cols-1 sm:tw-grid-cols-2 lg:tw-grid-cols-5 tw-gap-3">
+                        {slots.map((value, i) => (
+                            <label key={i} className={LABEL}>
+                                {t("Domain {n}", { n: i + 1 })}
+                                <select className={FIELD} value={value} onChange={(e) => setSlot(i, e.target.value)} style={{ colorScheme: "dark" }}>
+                                    <option value="">{t("None")}</option>
+                                    {domainNames.map((d) => (
+                                        <option key={d} value={d} disabled={slots.some((x, j) => j !== i && x === d)}>{d}</option>
+                                    ))}
                                 </select>
                             </label>
                         ))}
                     </div>
-                    {comparisonDomains.length > 0 ? (
-                        <div className="compare-chips" aria-live="polite">
-                            <span className="compare-chips__label">Selected</span>
-                            {comparisonDomains.map((d) => (
-                                <span key={d} className="compare-chip">
-                                    <span className="compare-chip__name">{d}</span>
-                                    <button
-                                        type="button"
-                                        className="compare-chip__remove"
-                                        onClick={() => removeSelectedDomain(d)}
-                                        aria-label={`Remove ${d} from comparison`}
-                                    >
-                                        <span aria-hidden="true">×</span>
-                                    </button>
-                                </span>
-                            ))}
-                        </div>
-                    ) : null}
-                    <div className="compare-actions">
-                        <button
-                            type="button"
-                            className="compare-btn compare-btn--primary"
-                            disabled={loading || domainList.length < 1 || comparisonDomains.length < 1}
-                            onClick={handleDomainCompare}
-                        >
-                            {loading ? "Comparing…" : "Run comparison"}
-                        </button>
-                    </div>
-                </section>
+                    {exportError && <p className="tw-m-0 tw-mt-3 tw-text-sm tw-text-danger-text" role="alert">{t("The PDF could not be created: {error}", { error: exportError })}</p>}
+                </Card>
 
-                <section className="compare-results" aria-labelledby="compare-results-heading">
-                    <div className="compare-results__head">
-                        <h2 id="compare-results-heading" className="compare-results__title">
-                            Results
-                        </h2>
-                        <button
-                            type="button"
-                            className="compare-btn compare-btn--secondary compare-btn--with-icon"
-                            disabled={!comparisonData?.length || loadingExport}
-                            onClick={handlePDFEExport}
-                        >
-                            <svg
-                                className="compare-btn__icon"
-                                width="18"
-                                height="18"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                xmlns="http://www.w3.org/2000/svg"
-                                aria-hidden="true"
-                            >
-                                <path
-                                    d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z"
-                                    stroke="currentColor"
-                                    strokeWidth="1.75"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                />
-                                <path
-                                    d="M14 2v6h6"
-                                    stroke="currentColor"
-                                    strokeWidth="1.75"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                />
-                                <path
-                                    d="M12 11v7M9 15l3 3 3-3"
-                                    stroke="currentColor"
-                                    strokeWidth="1.75"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                />
-                            </svg>
-                            <span>{loadingExport ? "Exporting…" : "Export audit report (PDF)"}</span>
-                        </button>
-                    </div>
-
-                    {comparisonData?.length > 0 ? (
-                        <div className="compare-body">
-                            <h3 className="compare-section-title">Acceptance overview</h3>
-                            <div
-                                className="compare-summary-grid"
-                                style={{ gridTemplateColumns: `repeat(${cardCount}, minmax(0, 1fr))` }}
-                            >
-                                {comparisonData.map((domain, index) => (
-                                    <article key={domain.name || index} className="compare-card">
-                                        <div className="compare-card__accent" aria-hidden />
-                                        <header className="compare-card__head">
-                                            <h3 className="compare-card__name">{domain.name}</h3>
-                                            <p className="compare-card__total">
-                                                {Intl.NumberFormat(appLocale()).format(domain.Total)} interactions
-                                            </p>
-                                            <p className="compare-card__meta">Banner: {domain.style ?? "—"}</p>
-                                        </header>
-                                        <dl className="compare-card__stats">
-                                            {[
-                                                ["Accepted", domain.Accepted],
-                                                ["Declined", domain.Declined],
-                                                ["Functional", domain.Functional],
-                                                ["Channel Analytics", domain.Marketing],
-                                                ["Statistics", domain.Statics],
-                                            ].map(([label, val]) => (
-                                                <div key={label} className="compare-stat">
-                                                    <dt>{label}</dt>
-                                                    <dd className={Number(val) >= 50 ? "compare-stat--strong" : ""}>
-                                                        {val}%
-                                                    </dd>
-                                                </div>
-                                            ))}
-                                        </dl>
-                                    </article>
-                                ))}
-                            </div>
-
-                            <h3 className="compare-section-title">Detailed comparison</h3>
-                            <div className="compare-table-wrap">
-                                <table className="compare-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Domain</th>
-                                            <th>Total</th>
-                                            <th>Accepted</th>
-                                            <th>Declined</th>
-                                            <th>Marketing</th>
-                                            <th>Functional</th>
-                                            <th>Statistics</th>
-                                            <th>Primary device</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {comparisonData.map((domain, index) => {
-                                            const dev = primaryDevice(domain.device_type);
-                                            return (
-                                                <tr key={domain.name || index}>
-                                                    <td className="compare-table__domain">{domain.name}</td>
-                                                    <td>{Intl.NumberFormat(appLocale()).format(domain.Total)}</td>
-                                                    <td>
-                                                        <span className="compare-pill compare-pill--pos">{domain.Accepted}%</span>
-                                                    </td>
-                                                    <td>
-                                                        <span className="compare-pill compare-pill--neg">{domain.Declined}%</span>
-                                                    </td>
-                                                    <td>{domain.Marketing}%</td>
-                                                    <td>{domain.Functional}%</td>
-                                                    <td>{domain.Statics}%</td>
-                                                    <td>
-                                                        {dev.key
-                                                            ? `${dev.label} (${dev.pct}%)`
-                                                            : "—"}
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
-
-                            <h3 className="compare-section-title">Device mix</h3>
-                            <div
-                                className="compare-device-grid"
-                                style={{
-                                    gridTemplateColumns: `repeat(${Math.min(comparisonData.length, SLOT_COUNT)}, minmax(0, 1fr))`,
-                                }}
-                            >
-                                {comparisonData.map((domain, index) => {
-                                    const m = domain.device_type?.deviceTypeNum?.mobile ?? 0;
-                                    const t = domain.device_type?.deviceTypeNum?.tablet ?? 0;
-                                    const desk = domain.device_type?.deviceTypeNum?.desktop ?? 0;
-                                    return (
-                                        <div key={domain.name || index} className="compare-device-card">
-                                            <h4 className="compare-device-card__title">{domain.name}</h4>
-                                            <div className="compare-device-bar" role="img" aria-label={`Device mix for ${domain.name}`}>
-                                                <div
-                                                    className="compare-device-bar__seg compare-device-bar__seg--mobile"
-                                                    style={{ width: `${m}%` }}
-                                                />
-                                                <div
-                                                    className="compare-device-bar__seg compare-device-bar__seg--tablet"
-                                                    style={{ width: `${t}%` }}
-                                                />
-                                                <div
-                                                    className="compare-device-bar__seg compare-device-bar__seg--desktop"
-                                                    style={{ width: `${desk}%` }}
-                                                />
-                                            </div>
-                                            <ul className="compare-device-legend">
-                                                <li>
-                                                    <span className="compare-device-legend__swatch compare-device-bar__seg--mobile" />{" "}
-                                                    Mobile {m}%
-                                                </li>
-                                                <li>
-                                                    <span className="compare-device-legend__swatch compare-device-bar__seg--tablet" />{" "}
-                                                    Tablet {t}%
-                                                </li>
-                                                <li>
-                                                    <span className="compare-device-legend__swatch compare-device-bar__seg--desktop" />{" "}
-                                                    Desktop {desk}%
-                                                </li>
-                                            </ul>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-
-                            <h3 className="compare-section-title">Raw interaction counts</h3>
-                            <div className="compare-interaction-grid">
-                                {comparisonData.map((domain, index) => (
-                                    <div key={domain.name || index} className="compare-interaction-card">
-                                        <h4>{domain.name}</h4>
-                                        <ul className="compare-interaction-list">
-                                            {[
-                                                ["Accepted", domain.interactions_number?.accept],
-                                                ["Declined", domain.interactions_number?.decline],
-                                                ["Channel Analytics", domain.interactions_number?.marketing],
-                                                ["Functional", domain.interactions_number?.functional],
-                                                ["Statistics", domain.interactions_number?.statics],
-                                            ].map(([label, n]) => (
-                                                <li key={label}>
-                                                    <span>{label}</span>
-                                                    <span>{n != null ? Intl.NumberFormat(appLocale()).format(n) : "—"}</span>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="compare-empty">
-                            <p>No comparison yet. Choose one or more domains and select <strong>Run comparison</strong>.</p>
-                        </div>
-                    )}
-                </section>
+                {!chosen.length ? (
+                    <Card><EmptyState title={t("No domains chosen")} message={t("Choose one or more domains above to compare them.")} /></Card>
+                ) : error ? (
+                    <Card><ErrorState title={t("Couldn't load the comparison")} message={error} onRetry={() => setAttempt((n) => n + 1)} /></Card>
+                ) : loading || !bench ? (
+                    <>
+                        <SkeletonCard height={110} label={t("Loading the comparison…")} />
+                        <SkeletonCard height={280} label={t("Loading the comparison…")} />
+                    </>
+                ) : (
+                    <Results bench={bench} />
+                )}
             </div>
         </>
+    );
+}
+
+function Results({ bench }) {
+    const { portfolio, domains, comparable } = bench;
+    const thin = domains.length - comparable;
+    return (
+        <>
+            <div className="tw-grid tw-grid-cols-2 lg:tw-grid-cols-4 tw-gap-4">
+                <KpiTile label={t("Banner acceptance")} value={pct(portfolio.rates.accept)} hint={t("Portfolio, all records together")} />
+                <KpiTile label={t("Essential only")} value={pct(portfolio.rates.essential)} hint={t("Portfolio, all records together")} />
+                <KpiTile label={t("Consent records")} value={num(portfolio.counts.total)} />
+                <KpiTile
+                    label={t("Domains compared")}
+                    value={num(domains.length)}
+                    hint={thin > 0 ? t("{n} with too little data to rank", { n: thin }) : undefined}
+                />
+            </div>
+            <div className="tw-grid tw-grid-cols-1 xl:tw-grid-cols-5 tw-gap-5">
+                <AcceptanceCard bench={bench} className="xl:tw-col-span-3" />
+                <DeviceCard bench={bench} className="xl:tw-col-span-2" />
+            </div>
+            <BenchmarkTable bench={bench} />
+        </>
+    );
+}
+
+function RankBadge({ d }) {
+    if (d.lowData) return <Badge tone="neutral" icon="info" title={t("Fewer than {n} consent decisions in this period", { n: MIN_BENCHMARK_RECORDS })}>{t("Too little data")}</Badge>;
+    if (d.highest) return <Badge tone="success" icon="arrow-up">{t("Highest")}</Badge>;
+    if (d.lowest) return <Badge tone="warning" icon="arrow-down">{t("Lowest")}</Badge>;
+    return null;
+}
+
+function AcceptanceCard({ bench, className }) {
+    const avg = bench.portfolio.rates.accept;
+    const rows = [...bench.domains].sort((a, b) => (b.rates.accept ?? -1) - (a.rates.accept ?? -1));
+    return (
+        <Card
+            className={className}
+            title={t("Banner acceptance by domain")}
+            description={t("Share of banner decisions that accepted all. The dashed line is the portfolio: {rate}.", { rate: pct(avg) })}
+        >
+            <ul className="tw-m-0 tw-p-0 tw-list-none tw-flex tw-flex-col tw-gap-4">
+                {rows.map((d) => (
+                    <li key={d.name} className="tw-min-w-0">
+                        <div className="tw-flex tw-flex-wrap tw-items-baseline tw-justify-between tw-gap-x-3 tw-gap-y-1">
+                            <span className="tw-flex tw-items-center tw-gap-2 tw-min-w-0">
+                                <span className="tw-text-sm tw-text-text-primary tw-truncate">{d.name}</span>
+                                <RankBadge d={d} />
+                            </span>
+                            <span className="tw-text-sm tw-tabular-nums tw-whitespace-nowrap">
+                                <span className="tw-font-semibold tw-text-text-primary">{pct(d.rates.accept)}</span>
+                                {!isSame(d.diff.accept) && <span className={`tw-ml-2 tw-text-xs ${diffTone(d.diff.accept, d.lowData ? null : "up")}`}>{pts(d.diff.accept)}</span>}
+                                <span className="tw-ml-2 tw-text-xs tw-text-text-muted">{t("{n} records", { n: num(d.counts.total) })}</span>
+                            </span>
+                        </div>
+                        <div className="tw-relative tw-h-3 tw-mt-2 tw-rounded-full tw-bg-white/10" role="img" aria-label={t("{domain}: {rate} accepted all, portfolio {avg}", { domain: d.name, rate: pct(d.rates.accept), avg: pct(avg) })}>
+                            {d.rates.accept != null && <div className={`tw-h-full tw-rounded-full ${d.lowData ? "tw-bg-white/30" : "tw-bg-data"}`} style={{ width: `${Math.min(100, d.rates.accept)}%` }} />}
+                            {avg != null && <div className="tw-absolute tw--top-1 tw--bottom-1 tw-border-0 tw-border-l-2 tw-border-dashed tw-border-text-primary" style={{ left: `${Math.min(100, avg)}%` }} aria-hidden="true" />}
+                        </div>
+                    </li>
+                ))}
+            </ul>
+        </Card>
+    );
+}
+
+function DeviceCard({ bench, className }) {
+    const rows = [...bench.domains.map((d) => ({ name: d.name, devices: d.devices })), { name: t("Portfolio"), devices: bench.portfolio.devices, total: true }];
+    return (
+        <Card className={className} title={t("Devices")} description={t("Share of banner decisions by device.")}>
+            <ul className="tw-m-0 tw-p-0 tw-list-none tw-flex tw-flex-col tw-gap-3">
+                {rows.map((r) => (
+                    <li key={r.name} className="tw-min-w-0">
+                        <p className={`tw-m-0 tw-text-sm tw-truncate ${r.total ? "tw-font-semibold tw-text-text-primary" : "tw-text-text-secondary"}`}>{r.name}</p>
+                        {r.devices.total > 0 ? (
+                            <div className="tw-flex tw-h-3 tw-mt-1 tw-rounded-full tw-overflow-hidden tw-bg-white/10" role="img"
+                                aria-label={Object.keys(DEVICE_LABELS).map((k) => `${t(DEVICE_LABELS[k])} ${pct(r.devices[k])}`).join(", ")}>
+                                {Object.keys(DEVICE_LABELS).map((k) => (r.devices[k] > 0
+                                    ? <div key={k} style={{ width: `${r.devices[k]}%`, background: DEVICE_COLOURS[k] }} title={`${t(DEVICE_LABELS[k])} ${pct(r.devices[k])}`} />
+                                    : null))}
+                            </div>
+                        ) : <p className="tw-m-0 tw-mt-1 tw-text-xs tw-text-text-muted">{t("No data recorded for this period.")}</p>}
+                    </li>
+                ))}
+            </ul>
+            <p className="tw-m-0 tw-mt-4 tw-flex tw-flex-wrap tw-gap-x-4 tw-gap-y-1 tw-text-xs tw-text-text-muted">
+                {Object.keys(DEVICE_LABELS).map((k) => (
+                    <span key={k} className="tw-flex tw-items-center tw-gap-1">
+                        <span className="tw-w-3 tw-h-3 tw-rounded-xs" style={{ background: DEVICE_COLOURS[k] }} />
+                        {t(DEVICE_LABELS[k])} {pct(bench.portfolio.devices[k])}
+                    </span>
+                ))}
+            </p>
+        </Card>
+    );
+}
+
+function BenchmarkTable({ bench }) {
+    const metricCell = (m) => (row) => (
+        <span className="tw-inline-flex tw-flex-col tw-items-end tw-tabular-nums">
+            <span className={row.portfolio ? "tw-font-semibold tw-text-text-primary" : "tw-text-text-primary"}>{pct(row.rates[m.key])}</span>
+            {!row.portfolio && !isSame(row.diff[m.key]) && <span className={`tw-text-xs ${diffTone(row.diff[m.key], row.lowData ? null : m.goodWhen)}`}>{pts(row.diff[m.key])}</span>}
+        </span>
+    );
+    const columns = [
+        {
+            key: "name", header: t("Domain"),
+            render: (row) => row.portfolio
+                ? <span className="tw-font-semibold tw-text-text-primary">{t("Portfolio")}</span>
+                : <span className="tw-flex tw-items-center tw-gap-2 tw-min-w-0"><span className="tw-text-text-primary tw-truncate">{row.name}</span><RankBadge d={row} /></span>,
+        },
+        { key: "records", header: t("Records"), align: "right", render: (row) => <span className="tw-tabular-nums">{num(row.counts.total)}</span> },
+        ...BENCHMARK_METRICS.map((m, i) => ({ key: m.key, header: t(m.label), align: "right", hideOnMobile: i > 1, render: metricCell(m) })),
+    ];
+    const rows = [...bench.domains, { name: "__portfolio", portfolio: true, counts: bench.portfolio.counts, rates: bench.portfolio.rates }];
+    return (
+        <Card
+            padding="none"
+            title={t("Benchmark")}
+            description={t("Each rate with its difference from the portfolio in percentage points. Green is better for the site, red is worse.")}
+        >
+            <Table columns={columns} rows={rows} getRowKey={(r) => r.name} caption={t("Portfolio benchmark")} stickyHeader={false} />
+            <p className="tw-m-0 tw-px-5 tw-py-4 tw-text-xs tw-text-text-muted">
+                {t("Marketing, Functional and Analytics are opt-in rates and include visitors who accepted all. A custom choice records one category per decision, so these rates are a lower bound.")}
+            </p>
+        </Card>
     );
 }
