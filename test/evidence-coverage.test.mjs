@@ -22,7 +22,7 @@ test("coverage: SCCs inside the DPA count as the transfer basis", () => {
 
 test("coverage: the Data Privacy Framework needs its certificate but no TIA", () => {
     const missing = vendorCoverage("Google Analytics & Tag Manager", [doc(1, "Google Analytics & Tag Manager", "dpa")], { mechanism: "dpf" }, NOW);
-    assert.deepStrictEqual([missing.transfer.status, missing.transfer.note, missing.tia.status], ["missing", "DPF certificate or list entry", "not_needed"]);
+    assert.deepStrictEqual([missing.transfer.status, missing.transfer.note, missing.tia.status], ["missing", "DPF certificate or link", "not_needed"]);
     const done = vendorCoverage("Google Analytics & Tag Manager", [doc(2, "Google Analytics & Tag Manager", "dpf")], { mechanism: "dpf" }, NOW);
     assert.strictEqual(done.transfer.status, "present");
 });
@@ -72,10 +72,15 @@ test("coverage: a DPF list link with the date it was checked proves the DPF, and
     assert.deepStrictEqual([c.transfer.status, c.transfer.note, c.transfer.checked_on, c.tia.status], ["present", "DPF list entry", "2026-06-01", "not_needed"]);
     assert.strictEqual(vendorCoverage("Cloudflare", [], { ...record, mechanism_confirmed_at: "2026-01-10" }, NOW).transfer.status, "due");
     assert.strictEqual(vendorCoverage("Cloudflare", [], { ...record, mechanism_confirmed_at: "2025-11-01" }, NOW).transfer.status, "overdue");
-    // Not the official list, or no date: still missing
-    assert.strictEqual(vendorCoverage("Cloudflare", [], { ...record, evidence_url: "https://www.cloudflare.com/trust-hub/gdpr/" }, NOW).transfer.status, "missing");
-    assert.strictEqual(vendorCoverage("Cloudflare", [], { ...record, evidence_url: "https://dataprivacyframework.gov.evil.example/x" }, NOW).transfer.status, "missing");
+    // The vendor's own page counts where the record says DPF (the list has no link for every entry)
+    const own = vendorCoverage("Meta", [], { ...record, evidence_url: "https://www.facebook.com/privacy/policies/dpf" }, NOW).transfer;
+    assert.deepStrictEqual([own.status, own.note], ["present", "Vendor's DPF statement"]);
+    // Without a recorded mechanism only the official list counts; never without a date or https
+    assert.strictEqual(vendorCoverage("Meta", [], { ...record, mechanism: null, evidence_url: "https://www.facebook.com/privacy/policies/dpf" }, NOW).transfer.status, "missing");
+    assert.strictEqual(vendorCoverage("Meta", [], { ...record, mechanism: null }, NOW).transfer.status, "present");
+    assert.strictEqual(vendorCoverage("Meta", [], { ...record, mechanism: null, evidence_url: "https://dataprivacyframework.gov.evil.example/x" }, NOW).transfer.status, "missing");
     assert.strictEqual(vendorCoverage("Cloudflare", [], { ...record, mechanism_confirmed_at: null }, NOW).transfer.status, "missing");
+    assert.strictEqual(vendorCoverage("Cloudflare", [], { ...record, evidence_url: "http://example.com/dpf" }, NOW).transfer.status, "missing");
     // Recorded as SCCs: a DPF link doesn't change that
     assert.strictEqual(vendorCoverage("Cloudflare", [], { ...record, mechanism: "sccs" }, NOW).transfer.status, "missing");
 });

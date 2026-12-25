@@ -10,7 +10,7 @@ import {
     formatDay, formatBytes, EVIDENCE_ACCEPT, EVIDENCE_MAX_BYTES,
 } from "../../../Functions/evidenceClient.js";
 import { t } from "../../../i18n/index.js";
-import { isDpfListLink } from "../../../../api/_evidence-coverage.js";
+import { isProofLink } from "../../../../api/_evidence-coverage.js";
 import { vendorCompany } from "../../../Functions/vendorCompanies.js";
 import "../Style.css";
 
@@ -50,7 +50,8 @@ const NOTES = {
     "SCCs": () => t("SCCs"),
     "DPF certificate": () => t("DPF certificate"),
     "SCCs or DPF certificate": () => t("SCCs or DPF certificate"),
-    "DPF certificate or list entry": () => t("DPF certificate or list entry"),
+    "DPF certificate or link": () => t("DPF certificate or link"),
+    "Vendor's DPF statement": () => t("Vendor's DPF statement"),
     "DPF list entry": () => t("DPF list entry"),
     "Data Privacy Framework": () => t("Data Privacy Framework"),
     "Needed for SCCs": () => t("Needed for SCCs"),
@@ -146,7 +147,7 @@ function DocumentForm({ types, vendors, doc, preset, onDone, onClose, records = 
                 <fieldset className="tw-m-0 tw-p-0 tw-border-0 tw-flex tw-flex-wrap tw-gap-4 tw-text-sm tw-text-text-secondary">
                     <legend className="tw-p-0 tw-mb-1 tw-text-xs tw-text-text-muted">{t("Proof of certification")}</legend>
                     <label className="tw-inline-flex tw-items-center tw-gap-2"><input type="radio" name="dpf-proof" checked={proof === "file"} onChange={() => setProof("file")} />{t("Certificate file")}</label>
-                    <label className="tw-inline-flex tw-items-center tw-gap-2"><input type="radio" name="dpf-proof" checked={proof === "link"} onChange={() => setProof("link")} />{t("Link to the DPF list")}</label>
+                    <label className="tw-inline-flex tw-items-center tw-gap-2"><input type="radio" name="dpf-proof" checked={proof === "link"} onChange={() => setProof("link")} />{t("Link")}</label>
                 </fieldset>
             )}
             {linkMode ? (
@@ -219,10 +220,10 @@ function CoverageCell({ cell, onOpen, onUpload, onDpfLink }) {
             <Badge tone={badge.tone} icon={badge.icon}>{badge.label()}</Badge>
             {cell.note && <span className="tw-text-xs tw-text-text-muted">{noteText(cell.note)}{cell.checked_on ? `, ${t("checked {date}", { date: formatDay(cell.checked_on) })}` : ""}</span>}
             {cell.document_id && <button type="button" className={LINK_BUTTON} onClick={() => onOpen(cell.document_id)}>{t("Open")}</button>}
-            {cell.url && <a href={cell.url} target="_blank" rel="noopener noreferrer" className="tw-text-xs tw-text-accent-strong">{t("Open the list entry")}</a>}
+            {cell.url && <a href={cell.url} target="_blank" rel="noopener noreferrer" className="tw-text-xs tw-text-accent-strong">{t("Open the link")}</a>}
             {cell.url && onDpfLink && <button type="button" className={LINK_BUTTON} onClick={onDpfLink}>{t("Checked again")}</button>}
             {cell.status === "missing" && onUpload && <button type="button" className={LINK_BUTTON} onClick={onUpload}>{t("Upload")}</button>}
-            {cell.status === "missing" && onDpfLink && <button type="button" className={LINK_BUTTON} onClick={onDpfLink}>{t("Add DPF list link")}</button>}
+            {cell.status === "missing" && onDpfLink && <button type="button" className={LINK_BUTTON} onClick={onDpfLink}>{t("Add DPF link")}</button>}
         </span>
     );
 }
@@ -233,13 +234,13 @@ function CoverageCell({ cell, onOpen, onUpload, onDpfLink }) {
  * date the Compliance page shows), which also records the DPF as the transfer basis.
  */
 function DpfLinkForm({ vendor, record, onSaved, onClose }) {
-    const [url, setUrl] = useState(isDpfListLink(record?.evidence_url) ? record.evidence_url : "");
+    const [url, setUrl] = useState(record?.mechanism === "dpf" && isProofLink(record?.evidence_url) ? record.evidence_url : "");
     const [checked, setChecked] = useState(today());
     const [state, setState] = useState(null);
     async function save(e) {
         e.preventDefault();
         if (!vendor) { setState(t("Enter the vendor first.")); return; }
-        if (!isDpfListLink(url.trim())) { setState(t("Paste the link to the vendor's entry on dataprivacyframework.gov.")); return; }
+        if (!isProofLink(url.trim())) { setState(t("Paste a link that starts with https://.")); return; }
         setState("busy");
         try {
             const api = API.gdpr.vendorCompliance;
@@ -257,12 +258,12 @@ function DpfLinkForm({ vendor, record, onSaved, onClose }) {
     return (
         <form onSubmit={save} className="tw-flex tw-flex-col tw-gap-3">
             <p className="tw-m-0 tw-text-sm tw-text-text-secondary">
-                {t("Find {vendor} on the official Data Privacy Framework list, check that its certification is active, and paste the link to its entry. This records the Data Privacy Framework as its transfer basis; we ask for a new check a year later.", { vendor: vendor || t("the vendor") })}
+                {t("Paste a link that shows {vendor} is certified under the Data Privacy Framework: the vendor's own page about it, or its entry on the official list. Check that the certification is active and add the date. This records the Data Privacy Framework as its transfer basis; we ask for a new check a year later.", { vendor: vendor || t("the vendor") })}
             </p>
             <div className="tw-grid tw-gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
                 <label className={LABEL}>
-                    {t("Link to the list entry")}
-                    <input className={FIELD} type="url" required value={url} placeholder="https://www.dataprivacyframework.gov/participant/…" onChange={(e) => { setUrl(e.target.value); setState(null); }} />
+                    {t("Link to the certification")}
+                    <input className={FIELD} type="url" required value={url} placeholder="https://" onChange={(e) => { setUrl(e.target.value); setState(null); }} />
                 </label>
                 <label className={LABEL}>
                     {t("Checked on")}
@@ -270,7 +271,7 @@ function DpfLinkForm({ vendor, record, onSaved, onClose }) {
                 </label>
             </div>
             <div className="tw-flex tw-flex-wrap tw-items-center tw-justify-between tw-gap-3">
-                <a href="https://www.dataprivacyframework.gov/list" target="_blank" rel="noopener noreferrer" className="tw-text-xs tw-text-accent-strong">{t("Open the Data Privacy Framework list")}</a>
+                <a href="https://www.dataprivacyframework.gov/list" target="_blank" rel="noopener noreferrer" className="tw-text-xs tw-text-accent-strong">{t("Search the Data Privacy Framework list")}</a>
                 <span className="tw-inline-flex tw-gap-2">
                     <Button type="button" size="sm" variant="ghost" onClick={onClose}>{t("Cancel")}</Button>
                     <Button type="submit" size="sm" variant="primary" loading={state === "busy"}>{t("Save")}</Button>
@@ -399,7 +400,7 @@ function DocumentsTab({ catalog, setCatalog, vendors, upload, setUpload, records
             <Modal open={Boolean(upload)} onClose={() => setUpload(null)} title="Upload a document" width={640}>
                 {upload && <DocumentForm types={catalog.types} vendors={vendors} preset={upload} onDone={setCatalog} onClose={() => setUpload(null)} records={records} reload={reload} />}
             </Modal>
-            <Modal open={Boolean(dpfVendor)} onClose={() => setDpfVendor(null)} title={dpfVendor ? t("DPF list entry for {vendor}", { vendor: dpfVendor }) : ""} width={600}>
+            <Modal open={Boolean(dpfVendor)} onClose={() => setDpfVendor(null)} title={dpfVendor ? t("DPF certification of {vendor}", { vendor: dpfVendor }) : ""} width={600}>
                 {dpfVendor && <DpfLinkForm vendor={dpfVendor} record={records[dpfVendor]} onSaved={reload} onClose={() => setDpfVendor(null)} />}
             </Modal>
             <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title={editing ? `Edit “${editing.title}”` : ""} width={640}>
