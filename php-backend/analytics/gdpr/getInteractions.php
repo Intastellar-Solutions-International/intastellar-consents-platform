@@ -24,10 +24,15 @@ $workspaceId = (int)($body['workspaceId'] ?? 0);
 // clause exists, below.
 $workspaceDomains = [];
 if ($workspaceId > 0 && $domains == "combined view") {
-    $query = mysqli_query($db, "SELECT domain FROM workspace_domains WHERE workspace_id = $workspaceId");
     $values = [];
-    while ($query && ($row = mysqli_fetch_assoc($query))) {
-        $values[] = $row['domain'];
+    try {
+        $query = mysqli_query($db, "SELECT domain FROM workspace_domains WHERE workspace_id = $workspaceId");
+        while ($query && ($row = mysqli_fetch_assoc($query))) {
+            $values[] = $row['domain'];
+        }
+    } catch (Throwable $e) {
+        // Unreadable workspace: no domains, so the view shows nothing rather than failing
+        error_log("[getInteractions] workspace $workspaceId: " . $e->getMessage());
     }
     $workspaceDomains = splitDomainList($values);
 }
@@ -815,9 +820,11 @@ $allTotal = $getFullNumberQuery ? (int) (mysqli_fetch_assoc($getFullNumberQuery)
 
 // Active users: uid lives on user_consents_tracking; consent (LONGTEXT) + consents_timestamp align with banner scope
 $activeUsers = 0;
+// The workspace filter names cookiebanner_tracking_settings.domain (some queries join
+// organisation_domains); this table has its own `domain`, so the qualifier has to go too.
 $userConsentsWhere = str_replace(
-    ["`type` != ''", "consentsGiving"],
-    ["(TRIM(COALESCE(`consent`, '')) <> '')", "consents_timestamp"],
+    ["`type` != ''", "consentsGiving", "cookiebanner_tracking_settings.domain"],
+    ["(TRIM(COALESCE(`consent`, '')) <> '')", "consents_timestamp", "`domain`"],
     $whereClause
 );
 $userConsentsAnd = str_replace("consentsGiving", "consents_timestamp", $andClause);
@@ -827,7 +834,13 @@ $activeUsersSql =
     . " "
     . $userConsentsAnd
     . " AND `uid` IS NOT NULL AND TRIM(CAST(`uid` AS CHAR)) <> ''";
-$activeUsersQuery = mysqli_query($db, $activeUsersSql);
+// One figure: if it can't be counted, the rest of the answer still goes out (mysqli throws on errors)
+try {
+    $activeUsersQuery = mysqli_query($db, $activeUsersSql);
+} catch (Throwable $e) {
+    error_log("[getInteractions] active users: " . $e->getMessage());
+    $activeUsersQuery = false;
+}
 if ($activeUsersQuery) {
     $activeUsersRow = mysqli_fetch_assoc($activeUsersQuery);
     $activeUsers = (int) ($activeUsersRow["active_users"] ?? 0);
