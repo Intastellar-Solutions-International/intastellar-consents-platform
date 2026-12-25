@@ -70,3 +70,10 @@ test("hostnames saved as vendor names map to the vendor, only for whole domains"
     assert.deepStrictEqual(Object.keys(merged), ["Intastellar Solutions"]);
     assert.strictEqual(merged["Intastellar Solutions"].dpa_status, "signed");
 });
+
+test("splash.simply.com is Simply.com, a Danish host, in the EU", () => {
+    const hit = SCAN.classifyHost("splash.simply.com");
+    assert.deepStrictEqual([hit?.service, hit?.dataRegion, hit?.dataCountry], ["Simply.com", "eu", "DK"]);
+    assert.strictEqual(SCAN.VENDOR_META["Simply.com"].transferMechanism, "EEA");
+    assert.strictEqual(SCAN.classifyHost("simply.com.example.net"), null);
+});

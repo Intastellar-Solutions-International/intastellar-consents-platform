@@ -29,6 +29,8 @@ export const TRACKERS = [
     { domains: ["plausible.io"],                                  service: "Plausible",               category: "analytics"    },
     { domains: ["statcounter.com"],                               service: "StatCounter",             category: "analytics"    },
     { domains: ["analytics.ahrefs.com"],                         service: "Ahrefs Pte. Ltd.",         category: "analytics"    },
+    // Simply.com A/S (Skanderborg, Denmark): its placeholder page for a new domain loads from splash.simply.com
+    { domains: ["simply.com"],                                   service: "Simply.com",               category: "functional"   },
     { domains: ["seora.dk"],                                     service: "Seora",                    category: "analytics"    },
     { domains: ["sentry.io", "browser.sentry-cdn.com"],           service: "Sentry",                  category: "analytics"    },
     { domains: ["cloudflareinsights.com"],                        service: "Cloudflare Web Analytics", category: "analytics"   },
@@ -243,6 +245,7 @@ export const VENDOR_META = {
     "Jetpack / WP.com Stats": { description: "WordPress.com site statistics and performance tools", privacyUrl: "https://automattic.com/privacy/", legalBasis: "legitimate_interest", transferMechanism: "EU-US Data Privacy Framework" },
     "Ahrefs Pte. Ltd.":   { description: "SEO analytics platform", privacyUrl: "https://ahrefs.com/legal/privacy-policy", legalBasis: "legitimate_interest", transferMechanism: "Standard Contractual Clauses" },
     "Seora":              { description: "AI-powered marketing automation platform trained on your own content", privacyUrl: "https://seora.dk/privatliv", legalBasis: "consent", transferMechanism: "EEA" },
+    "Simply.com":         { description: "Danish web hosting and domain provider (Simply.com A/S, part of team.blue); splash.simply.com serves its placeholder page for a domain that has no website yet", privacyUrl: "https://www.simply.com/en/trust-center/privacy-policy/", legalBasis: "legitimate_interest", transferMechanism: "EEA" },
     "Inspectlet":         { description: "Session recording and heatmap analytics", privacyUrl: "https://www.inspectlet.com/privacy", legalBasis: "consent", transferMechanism: "Standard Contractual Clauses" },
     "StatCounter":        { description: "Web analytics and visitor tracking service", privacyUrl: "https://statcounter.com/privacy/", legalBasis: "consent", transferMechanism: "EEA" },
     "Zoho PageSense":     { description: "Conversion optimisation and personalisation platform by Zoho", privacyUrl: "https://www.zoho.com/privacy.html", legalBasis: "consent", transferMechanism: "Standard Contractual Clauses" },
