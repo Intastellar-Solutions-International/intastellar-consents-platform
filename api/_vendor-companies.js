@@ -21,7 +21,7 @@ const COMPANY_PRODUCTS = {
     "Adobe": ["Adobe Analytics", "Adobe Audience Manager", "Adobe Experience Platform", "Adobe Marketo", "Adobe Target"],
     "Freshworks": ["Freshworks", "Freshchat"],
     "Reddit Ads": ["Reddit Ads", "Reddit Pixel"],
-    "Intastellar Solutions": ["Intastellar Analytics", "Intastellar Consents", "Intastellar Shield"],
+    "Intastellar Solutions": ["Intastellar Accounts", "Intastellar Analytics", "Intastellar Consents", "Intastellar Shield"],
 };
 
 const COMPANY_OF = new Map();

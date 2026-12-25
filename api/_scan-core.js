@@ -189,6 +189,8 @@ export const TRACKERS = [
     // Intastellar Shield (form spam protection, no cookies). Before Intastellar
     // Consents: its "cdn.intastellar.eu" would otherwise claim this subdomain.
     { domains: ["shield.cdn.intastellar.eu"], service: "Intastellar Shield", category: "security" },
+    // Intastellar Accounts: sign-in and account APIs (apis., my., www.intastellaraccounts.com)
+    { domains: ["intastellaraccounts.com"], service: "Intastellar Accounts", category: "functional" },
     { domains: ["cdn.intastellar.eu", "consents.cdn.intastellarsolutions.com", "intastellarsolutions.com", "consentsmanagement.com", "www.consentsmanagement.com", "intastellar-consents.com", "www.intastellar-consents.com", "intastellarconsents.com", "www.intastellarconsents.com"], service: "Intastellar Consents", category: "cmp" },
 ];
 
@@ -258,6 +260,7 @@ export const DATA_COUNTRIES = {
     "Seora": "DK",
     "Intastellar Consents": "DK",
     "Intastellar Shield": "DK",
+    "Intastellar Accounts": "DK",
 };
 
 export const DATA_REGIONS = {
@@ -342,6 +345,7 @@ export const DATA_REGIONS = {
     "Seora": "eu",
     "Intastellar Consents": "eu",
     "Intastellar Shield": "eu",
+    "Intastellar Accounts": "eu",
 };
 
 // ── Per-vendor enrichment metadata ────────────────────────────────────────────
@@ -495,6 +499,7 @@ export const VENDOR_META = {
     "Intastellar Analytics": { description: "Privacy-preserving first-party web analytics by Intastellar — event tracking, session analysis, and conversion reporting processed in the EU", privacyUrl: "https://intastellar.eu/legal/privacy", legalBasis: "legitimate_interest", transferMechanism: "EEA" },
     "Intastellar Consents": { description: "Consent management platform by Intastellar Solutions", privacyUrl: "https://intastellar.eu/legal/privacy", legalBasis: "legal_obligation", transferMechanism: "EEA" },
     "Intastellar Shield":   { description: "Spam and bot protection for website forms by Intastellar Solutions — no cookies, no stored messages", privacyUrl: "https://intastellar.eu/legal/privacy", legalBasis: "legitimate_interest", transferMechanism: "EEA" },
+    "Intastellar Accounts": { description: "Sign-in and account services by Intastellar Solutions, International", privacyUrl: "https://intastellar.eu/legal/privacy", legalBasis: "legitimate_interest", transferMechanism: "EEA" },
     "OpenAI":               { description: "AI platform operator; sets a first-party conversion identity cookie and a consent-preference cookie for its advertising pixel integration", privacyUrl: "https://openai.com/policies/privacy-policy", legalBasis: "consent", transferMechanism: "Standard Contractual Clauses" },
 };
 
