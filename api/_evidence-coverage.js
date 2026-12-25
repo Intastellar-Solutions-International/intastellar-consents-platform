@@ -15,6 +15,9 @@ import { vendorCompany, companyNames } from "./_vendor-companies.js";
  *   SCCs inside a DPA count (the DPA's "includes SCCs" box).
  * - TIA: needed when the transfer rests on SCCs (or binding corporate rules); not for the EU, an
  *   adequacy decision or the EU–US Data Privacy Framework, itself an adequacy decision.
+ *   DPF proof can be the certificate file, or a link to the vendor's entry on the official DPF
+ *   list (dataprivacyframework.gov) with the date it was checked (the vendor record's evidence link
+ *   and confirmation date); the check is due again a year later.
  * A vendor we can't place is treated as outside the EU: better a question than a missed gap.
  */
 export const REVIEW_SOON_DAYS = 30;
@@ -39,6 +42,25 @@ export function reviewState(doc, now = Date.now()) {
     return days <= REVIEW_SOON_DAYS ? "due" : null;
 }
 
+/** Whether a link points at the official Data Privacy Framework list. */
+export function isDpfListLink(url) {
+    try {
+        const { protocol, hostname } = new URL(String(url));
+        return protocol === "https:" && (hostname === "dataprivacyframework.gov" || hostname.endsWith(".dataprivacyframework.gov"));
+    } catch {
+        return false;
+    }
+}
+
+/** A DPF list link from the vendor record, checked on mechanism_confirmed_at: due a year on. */
+function dpfLink(record, now) {
+    if (!isDpfListLink(record?.evidence_url) || !record?.mechanism_confirmed_at) return null;
+    const next = new Date(`${record.mechanism_confirmed_at}T00:00:00Z`);
+    next.setUTCFullYear(next.getUTCFullYear() + 1);
+    const reviewOn = next.toISOString().slice(0, 10);
+    return { status: reviewState({ review_on: reviewOn }, now) || "present", note: "DPF list entry", checked_on: record.mechanism_confirmed_at, review_on: reviewOn, url: record.evidence_url };
+}
+
 const present = (docs, now) => {
     const doc = docs[0];
     return { status: reviewState(doc, now) || "present", document_id: doc.id, review_on: doc.review_on || null };
@@ -59,12 +81,16 @@ export function vendorCoverage(vendor, docs, record = {}, now = Date.now()) {
     const sccs = [...of("sccs"), ...dpa.filter((d) => d.includes_sccs)];
     const dpf = of("dpf");
     const basisDocs = mechanism === "dpf" ? [...dpf, ...sccs] : [...sccs, ...dpf];
+    // A DPF list link counts where the transfer rests on the DPF, or nothing else is recorded
+    const link = mechanism === "dpf" || !mechanism ? dpfLink(record, now) : null;
     const transfer = inEu ? { status: "not_needed", note: region === "eu" ? "Data stays in the EU" : "Adequacy decision" }
+        : mechanism === "dpf" && !dpf.length && link ? link
         : basisDocs.length ? { ...present(basisDocs, now), note: sccs.includes(basisDocs[0]) ? (basisDocs[0].doc_type === "dpa" ? "SCCs in the DPA" : "SCCs") : "DPF certificate" }
-        : { status: "missing", note: mechanism === "dpf" ? "DPF certificate" : mechanism === "sccs" ? "SCCs" : "SCCs or DPF certificate" };
+        : link ? link
+        : { status: "missing", note: mechanism === "dpf" ? "DPF certificate or list entry" : mechanism === "sccs" ? "SCCs" : "SCCs or DPF certificate" };
 
     // DPF is an adequacy decision: no TIA. Otherwise SCCs (recorded, uploaded, or assumed) need one.
-    const onDpf = mechanism === "dpf" || (!mechanism && dpf.length > 0 && sccs.length === 0);
+    const onDpf = mechanism === "dpf" || (!mechanism && (dpf.length > 0 || link) && sccs.length === 0);
     const tiaDocs = of("tia");
     const tia = inEu || onDpf ? { status: "not_needed", note: inEu ? null : "Data Privacy Framework" }
         : tiaDocs.length ? present(tiaDocs, now)

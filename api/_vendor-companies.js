@@ -33,7 +33,24 @@ for (const [company, products] of Object.entries(COMPANY_PRODUCTS)) {
 /** The group (shared agreement) a vendor or product name belongs to; a name we don't group is its own. */
 export function vendorCompany(name) {
     const raw = String(name ?? "").trim();
-    return COMPANY_OF.get(raw.toLowerCase()) || raw;
+    return COMPANY_OF.get(raw.toLowerCase()) || COMPANY_OF.get(hostVendor(raw)?.toLowerCase()) || hostVendor(raw) || raw;
+}
+
+/**
+ * Hosts the scanner recognises now but listed by hostname before, so records saved then
+ * (e.g. "apis.intastellaraccounts.com") count for the vendor. Keep in step with TRACKERS in
+ * api/_scan-core.js for the vendors grouped above.
+ */
+const HOST_VENDORS = {
+    "intastellaraccounts.com": "Intastellar Accounts",
+    "intastellarsolutions.com": "Intastellar Consents",
+    "intastellar.eu": "Intastellar Consents",
+};
+function hostVendor(name) {
+    const host = name.toLowerCase();
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return null;
+    const match = Object.keys(HOST_VENDORS).find((d) => host === d || host.endsWith(`.${d}`));
+    return match ? HOST_VENDORS[match] : null;
 }
 
 /** Every name that counts as the group: its name and its products. */

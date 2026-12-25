@@ -128,7 +128,21 @@ export async function ensureEvidenceTables(db) {
         )
     `);
     await migrateVendorEvidence(db);
+    await nameBareTitles(db);
     tablesReady = true;
+}
+
+/**
+ * Vendor documents uploaded without a title were called just "DPA"; they become "Cloudflare DPA",
+ * like new uploads. Only titles that are exactly a type's name, so a title someone typed stays.
+ */
+async function nameBareTitles(db) {
+    const labels = VENDOR_TYPES.filter((t) => t.id !== "other").map((t) => t.label);
+    const { rows } = await db.query(`SELECT id, vendor, doc_type, title FROM compliance_documents WHERE vendor IS NOT NULL AND title = ANY($1::text[])`, [labels]);
+    for (const row of rows) {
+        if (row.title !== typeLabel(row.vendor, row.doc_type)) continue;
+        await db.query(`UPDATE compliance_documents SET title = $2 WHERE id = $1 AND title = $3`, [row.id, defaultTitle(vendorCompany(row.vendor), row.doc_type), row.title]);
+    }
 }
 
 /** The single evidence file vendor_compliance used to hold becomes an "Other" document. Runs once per file. */
