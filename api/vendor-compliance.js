@@ -10,11 +10,11 @@ import { vendorCompany, companyNames, recordsByCompany } from "./_vendor-compani
  * evidence) are in the evidence catalog, /api/evidence.
  * A contract is with the organisation, so records apply across its domains.
  *
- * Records belong to the company, not the product (_vendor-companies.js): saving for Google
- * Analytics saves Google's record, and one saved earlier under a product name counts for the
- * company until the company has its own.
+ * Records belong to the group of products under one agreement (_vendor-companies.js): saving
+ * for Google Tag Manager saves "Google Analytics & Tag Manager", and one saved earlier under a
+ * product name counts for the group until the group has its own.
  *
- * GET                → { records: { [company]: record } }
+ * GET                → { records: { [group or vendor]: record } }
  * POST { vendor, mechanism, mechanism_confirmed_at, dpa_status, owner, notes, evidence_url }
  *                    → saves; all empty clears it
  *
@@ -113,7 +113,7 @@ export async function listRecords(db, organisationId) {
 
 export async function saveRecord(db, organisationId, { vendor, mechanism, mechanism_confirmed_at, dpa_status, owner = "", notes, evidence_url = null }) {
     if (!mechanism && !mechanism_confirmed_at && (!dpa_status || dpa_status === "unknown") && !owner && !notes && !evidence_url) {
-        // Clearing the company clears what its products had too, or an older one would show again
+        // Clearing the group clears what its products had too, or an older one would show again
         await db.query(`DELETE FROM vendor_compliance WHERE organisation_id = $1 AND vendor = ANY($2::text[])`, [organisationId, companyNames(vendor)]);
         return null;
     }

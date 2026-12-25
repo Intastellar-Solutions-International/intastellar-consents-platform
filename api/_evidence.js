@@ -4,9 +4,9 @@ import { vendorCompany, companyNames } from "./_vendor-companies.js";
 /**
  * Evidence catalog: compliance documents per vendor (one current DPA, older ones kept as
  * history, plus SCCs, DPF certificates, TIAs …) and organisation-wide documents, all in the
- * private Blob store. A vendor is the company (_vendor-companies.js): Google's DPA covers
- * Google Analytics, Tag Manager and the rest; documents saved under a product name earlier
- * are listed under the company. External control persons get read-only access through an invite,
+ * private Blob store. Products under one agreement share a vendor (_vendor-companies.js): one
+ * DPA covers Google Analytics and Tag Manager; documents saved under a product name earlier
+ * are listed under the group. External control persons get read-only access through an invite,
  * an emailed one-time sign-in link and a short session; everything they open is logged.
  */
 

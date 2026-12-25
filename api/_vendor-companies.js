@@ -1,26 +1,26 @@
 /**
- * The company behind each product name the scanner gives a vendor (api/_scan-core.js).
- * A DPA, the transfer mechanism and the DPA status belong to the company, so Google
- * Analytics, Google Tag Manager and "Google Inc." share one record and one DPA.
+ * Vendors that share one agreement (DPA, transfer mechanism, DPA status). Product names come
+ * from the scanner (api/_scan-core.js); a group's name is what records and documents are kept
+ * under. Older ones saved under a product name still count for the group until it has its own.
  *
- * Products keep their own names in the scan (their hosts and categories differ); records
- * and documents are kept under the company name. Older ones saved under a product name
- * still count for the company until it has its own. Pure, shared with the dashboard.
+ * Grouped only where one agreement covers the products, not by company:
+ * - Google: business.safety.google/adsservices (checked 2026-12-25). Analytics, Tag Manager and
+ *   the Marketing Platform products are Processor Services under the Ads Data Processing Terms;
+ *   Google Ads and Customer Reviews are Controller Services under the Controller-Controller
+ *   terms. Fonts, YouTube, reCAPTCHA, Maps and Sign-In are on neither list, so they stay apart.
+ * - Microsoft, Meta, Amazon, X, LinkedIn and Automattic stay per product: their products come
+ *   under different terms, or we couldn't confirm that they don't.
+ * Pure, shared with the dashboard.
  */
 const COMPANY_PRODUCTS = {
-    "Google": ["Google", "Google Ads", "Google Analytics", "Google CDN", "Google Fonts", "Google Inc.", "Google LLC", "Google Marketing Platform", "Google Reviews", "Google Sign-In", "Google Static Assets", "Google Tag Manager", "Google reCAPTCHA", "YouTube"],
-    "Meta": ["Facebook / Meta Pixel", "Instagram (Meta)"],
-    "Microsoft": ["Microsoft Advertising", "Microsoft Azure", "Microsoft Clarity"],
-    "Adobe": ["Adobe Analytics", "Adobe Audience Manager", "Adobe Experience Platform", "Adobe Marketo", "Adobe Target"],
-    "Amazon": ["Amazon Advertising", "AWS CloudFront"],
+    "Google Analytics & Tag Manager": ["Google Analytics", "Google Tag Manager", "Google Marketing Platform"],
+    "Google Ads": ["Google Ads", "Google Inc.", "Google LLC", "Google Reviews"],
     "Salesforce": ["Salesforce", "Pardot", "Salesforce Pardot"],
-    "X (Twitter)": ["Twitter / X", "Twitter / X CDN", "Twitter / X Pixel", "Twitter / X Widgets"],
-    "LinkedIn": ["LinkedIn Insight Tag", "LinkedIn Widgets"],
-    "Reddit": ["Reddit", "Reddit Ads", "Reddit Pixel"],
     "HubSpot": ["HubSpot", "HubSpot Cookie Banner"],
     "Cloudflare": ["Cloudflare", "Cloudflare CDN", "Cloudflare Web Analytics"],
-    "Automattic": ["Gravatar (Automattic)", "Jetpack / WP.com Stats", "WordPress (Automattic)"],
+    "Adobe": ["Adobe Analytics", "Adobe Audience Manager", "Adobe Experience Platform", "Adobe Marketo", "Adobe Target"],
     "Freshworks": ["Freshworks", "Freshchat"],
+    "Reddit Ads": ["Reddit Ads", "Reddit Pixel"],
     "Intastellar Solutions": ["Intastellar Analytics", "Intastellar Consents", "Intastellar Shield"],
 };
 
@@ -30,13 +30,13 @@ for (const [company, products] of Object.entries(COMPANY_PRODUCTS)) {
     for (const product of products) COMPANY_OF.set(product.toLowerCase(), company);
 }
 
-/** The company a vendor or product name belongs to; a name we don't group is its own company. */
+/** The group (shared agreement) a vendor or product name belongs to; a name we don't group is its own. */
 export function vendorCompany(name) {
     const raw = String(name ?? "").trim();
     return COMPANY_OF.get(raw.toLowerCase()) || raw;
 }
 
-/** Every name that counts as `company`: the company and its products. */
+/** Every name that counts as the group: its name and its products. */
 export function companyNames(company) {
     const name = vendorCompany(company);
     return [...new Set([name, ...(COMPANY_PRODUCTS[name] || [])])];
