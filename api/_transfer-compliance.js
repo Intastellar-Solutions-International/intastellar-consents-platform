@@ -216,6 +216,18 @@ export function complianceStatus(findings, { scanned = true, phaseKnown = true }
     return { level, count, breakdown, scanned };
 }
 
+/** The kinds of issue, worst first, with their English labels. */
+export const ISSUE_KINDS = [
+    { kind: "consent", label: "Tracking before consent" },
+    { kind: "mechanism", label: "No mechanism on record" },
+    { kind: "unconfirmed", label: "Mechanism unconfirmed" },
+    { kind: "dpa", label: "No confirmed DPA" },
+];
+
+/** The non-zero counts of a breakdown, worst first: [{ kind, label, count }]. */
+export const issueBreakdownParts = (breakdown) =>
+    ISSUE_KINDS.map((k) => ({ ...k, count: Number(breakdown?.[k.kind]) || 0 })).filter((k) => k.count > 0);
+
 /** What an issue count is made of, for tooltips. Only tracking vendors count as a consent issue. */
 export function issueBreakdownText(breakdown) {
     const parts = [
