@@ -795,6 +795,9 @@
     }
 
     .sidebar.expand .collapsed {
+        /* Pinned to the screen edge: without left, a fixed element sits where it would be in the
+           page, which in the new shell's layout isn't the edge, so the drawer opened half off-screen. */
+        left: 0;
         transform: translateX(-100%);
         transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
         width: min(86vw, 300px) !important;
@@ -865,6 +868,34 @@
     .main-content:has(.sidebar-mobile-toggle) .infoHeader .dashboard-content {
         padding-left: var(--space-14);
     }
+
+    /* New shell: the header has the main menu button, so a second fixed one would sit
+       under it and over the page heading. This one goes in the page flow, above the
+       title, labelled with its section ("Settings"). */
+    .shell-new .sidebar-mobile-toggle {
+        position: static;
+        margin: var(--space-3) var(--space-4) 0;
+        box-shadow: none;
+    }
+    .shell-new .sidebar-mobile-toggle__label {
+        position: static;
+        width: auto;
+        height: auto;
+        margin: 0;
+        overflow: visible;
+        clip: auto;
+    }
+    .shell-new .main-content:has(.sidebar-mobile-toggle) .infoHeader .dashboard-content {
+        padding-left: var(--space-4);
+    }
+    /* Its drawer opens like the main menu's (Shell.css): full height, over the two-row header. */
+    .shell-new .sidebar.expand .collapsed {
+        top: 0;
+        height: 100dvh !important;
+        min-height: 100dvh !important;
+        z-index: 151;
+    }
+    .shell-new .sidebar-backdrop { z-index: 150; }
 }
 
 @media (min-width: 769px) {

@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { test } from "./_harness.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SRC = fs.readFileSync(path.join(__dirname, "..", "api", "_scan-core.js"), "utf8")
+// The region tables live in their own file, which _scan-core imports
+const SRC = (fs.readFileSync(path.join(__dirname, "..", "api", "_vendor-regions.js"), "utf8") + "\n" + fs.readFileSync(path.join(__dirname, "..", "api", "_scan-core.js"), "utf8"))
     .replace(/^import .*$/gm, "")
     .replace(/^export default /gm, "")
     .replace(/^export /gm, "")

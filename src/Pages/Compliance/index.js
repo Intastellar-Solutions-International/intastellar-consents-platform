@@ -20,6 +20,7 @@ import { formatDate, formatDateTime, formatNumber } from "../../Functions/format
 import TransferVendors from "./TransferVendors.js";
 import { loadEvidence, vendorDocuments } from "../../Functions/evidenceClient.js";
 import { chapterVLabels } from "../../Functions/transferCompliance.js";
+import { vendorCompany, companyNames } from "../../Functions/vendorCompanies.js";
 import { COMPLIANCE_CHANGED_EVENT } from "../../Components/Shell/useDomainCompliance.js";
 import { scanConsentStep, consentPhaseLabel, filterByConsentPhase, staleScanDays, scanRegionLabel } from "../../Functions/scanHistory.js";
 import ScanHistoryPanel from "./ScanHistoryPanel.js";
@@ -321,13 +322,16 @@ export default function CompliancePage() {
         const response = await fetch(api.url, { method: "POST", headers: { ...api.headers }, body: JSON.stringify({ vendor, ...values }) });
         if (!response.ok) throw new Error("save failed");
         const { record } = await response.json();
-        applyVendorRecord(vendor, record);
+        // Saved for the group under one agreement, so each of its products shows it
+        applyVendorRecord(vendorCompany(vendor), record);
     };
 
     const applyVendorRecord = (vendor, record) => {
         setVendorRecords((all) => {
             const next = { ...all };
-            if (record) next[vendor] = record; else delete next[vendor];
+            if (record) next[vendor] = record;
+            // Cleared: the group's, and any its products had before
+            else for (const name of companyNames(vendor)) delete next[name];
             return next;
         });
         window.dispatchEvent(new Event(COMPLIANCE_CHANGED_EVENT));

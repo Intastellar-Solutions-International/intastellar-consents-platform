@@ -57,7 +57,8 @@ export default function SideNav(props) {
                 <span className="sidebar-mobile-toggle__bar" />
                 <span className="sidebar-mobile-toggle__bar" />
             </span>
-            <span className="sidebar-mobile-toggle__label">{t("Menu")}</span>
+            {/* New shell: the header's menu button opens the main navigation, so this one is named for its section */}
+            <span className="sidebar-mobile-toggle__label">{isNewShell() && props?.title ? t(props.title) : t("Menu")}</span>
         </button>
 
         <div

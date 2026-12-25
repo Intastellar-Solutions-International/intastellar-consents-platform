@@ -3,6 +3,7 @@ import { Badge, Button, RiskBadge, Card, Table, FilterBar, FilterSelect, FilterS
 import { ListTemplate } from "../../Components/templates";
 import VendorDocuments from "../../Components/Evidence/VendorDocuments.js";
 import { vendorDocuments } from "../../Functions/evidenceClient.js";
+import { recordFor, vendorCompany } from "../../Functions/vendorCompanies.js";
 import { formatNumber } from "../../Functions/format.js";
 import { MECHANISMS, DPA_STATES, RISK_RANK, NO_CONSENT_NEEDED_BEFORE, hostRegion, groupTransfersByVendor, vendorTotals, vendorChapterV, chapterVSummary, complianceFindings, complianceStatus, issueBreakdownText } from "../../Functions/transferCompliance.js";
 
@@ -77,6 +78,7 @@ function ChapterVForm({ vendor, record, onSave }) {
             <div>
                 <h3 id="vendor-chapter-v" className="tw-m-0 tw-text-sm tw-font-semibold tw-text-text-primary">GDPR Chapter V</h3>
                 <p className="tw-m-0 tw-text-xs tw-text-text-muted">{vendor.region === "eu-hosted" ? "This vendor serves this data from the EU but is based outside it, so a transfer mechanism is still expected." : chapter.required ? "This vendor receives data outside the EU, so it needs a transfer mechanism." : "This vendor stays in the EU, so no transfer mechanism is needed. It may still need a DPA."}</p>
+                {vendorCompany(vendor.vendor) !== vendor.vendor && <p className="tw-m-0 tw-text-xs tw-text-text-muted">Saved for {vendorCompany(vendor.vendor)}: one agreement covers all of them.</p>}
             </div>
             <div className="tw-flex tw-flex-wrap tw-gap-2"><TransferBadge chapter={chapter} /><span className="tw-flex tw-items-center tw-gap-1 tw-text-xs tw-text-text-muted">DPA <DpaBadge status={chapter.dpa} /></span></div>
             {chapter.status === "unconfirmed" && (
@@ -216,7 +218,7 @@ export default function TransferVendors({ transfers, categoryMeta, bannerMeta, r
             .filter((v) => !category || v.category === category)
             .filter((v) => region === "all" || (region === "non-eu" ? v.region === "non-eu" || v.region === "mixed" : v.region === region))
             .filter((v) => !phaseKnown || phase === "all" || (phase === "tracking" ? v.trackingBeforeConsent > 0 : v.consentPhase === phase))
-            .filter((v) => chapter === "all" || CHAPTER_FILTER[chapter](vendorChapterV(v, records[v.vendor])))
+            .filter((v) => chapter === "all" || CHAPTER_FILTER[chapter](vendorChapterV(v, recordFor(records, v.vendor))))
             .filter((v) => !q || v.vendor.toLowerCase().includes(q) || v.hosts.some((h) => h.host.toLowerCase().includes(q)))
             .sort((a, b) => {
                 const dir = sort.direction === "asc" ? 1 : -1;
@@ -261,10 +263,10 @@ export default function TransferVendors({ transfers, categoryMeta, bannerMeta, r
                 );
             },
         },
-        { key: "transfer", header: "Transfer mechanism", render: (v) => <TransferBadge chapter={vendorChapterV(v, records[v.vendor])} /> },
-        { key: "dpa", header: "DPA", render: (v) => <DpaBadge status={records[v.vendor]?.dpa_status} /> },
-        { key: "owner", header: "Owner", hideOnMobile: true, render: (v) => records[v.vendor]?.owner || <span className="tw-text-text-muted">Unassigned</span> },
-        { key: "evidence", header: "Evidence", hideOnMobile: true, render: (v) => evidenceLabel(records[v.vendor], evidence?.documents, v.vendor) },
+        { key: "transfer", header: "Transfer mechanism", render: (v) => <TransferBadge chapter={vendorChapterV(v, recordFor(records, v.vendor))} /> },
+        { key: "dpa", header: "DPA", render: (v) => <DpaBadge status={recordFor(records, v.vendor)?.dpa_status} /> },
+        { key: "owner", header: "Owner", hideOnMobile: true, render: (v) => recordFor(records, v.vendor)?.owner || <span className="tw-text-text-muted">Unassigned</span> },
+        { key: "evidence", header: "Evidence", hideOnMobile: true, render: (v) => evidenceLabel(recordFor(records, v.vendor), evidence?.documents, v.vendor) },
         { key: "category", header: "Category", hideOnMobile: true, render: (v) => categoryMeta[v.category]?.label || v.category },
         { key: "risk", header: "Risk", sortable: true, hideOnMobile: true, render: (v) => <RiskBadge level={v.risk} /> },
         {
@@ -347,7 +349,7 @@ export default function TransferVendors({ transfers, categoryMeta, bannerMeta, r
                                 <Badge icon="globe" tone={selected.region === "eu" ? "neutral" : "warning"}>{REGION_LABEL[selected.region]}</Badge>
                                 {phaseKnown && <PhaseBadge v={selected} />}
                             </div>
-                            {onSaveRecord && <ChapterVForm key={selected.vendor} vendor={selected} record={records[selected.vendor]} onSave={onSaveRecord} />}
+                            {onSaveRecord && <ChapterVForm key={selected.vendor} vendor={selected} record={recordFor(records, selected.vendor)} onSave={onSaveRecord} />}
                             {onSaveRecord && evidence && <VendorDocuments vendor={selected.vendor} documents={evidence.documents} onChange={evidence.onChange} />}
                             <dl className="tw-m-0 tw-flex tw-flex-col tw-gap-2">
                                 <Fact label="Category">{categoryMeta[selected.category]?.label || selected.category}</Fact>

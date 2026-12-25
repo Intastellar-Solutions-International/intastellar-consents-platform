@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { test } from "./_harness.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SRC = fs.readFileSync(path.join(__dirname, "..", "api", "_scan-core.js"), "utf8");
+// The region tables live in their own file, which _scan-core imports
+const SRC = (fs.readFileSync(path.join(__dirname, "..", "api", "_vendor-regions.js"), "utf8") + "\n" + fs.readFileSync(path.join(__dirname, "..", "api", "_scan-core.js"), "utf8"));
 const listSrc = SRC.match(/export const CONSENT_RECORDING_URLS = (\[[\s\S]*?\]);/)[1];
 const PATTERNS = JSON.parse(listSrc.replace(/,\s*\]/, "]"));
 

@@ -30,8 +30,8 @@ function AllDomainsPill({ summary }) {
     const { critical, attention, healthy } = summary.levels;
     const notChecked = summary.levels.unknown + summary.levels.failed;
     const title = t("{critical} critical, {attention} need attention, {healthy} healthy, {unchecked} not checked", { critical, attention, healthy, unchecked: notChecked });
-    if (critical) return <StatusPill status="error" word={t("{count} domains critical", { count: critical })} title={title} to={to} />;
-    if (attention) return <StatusPill status="warning" word={t("{count} domains need attention", { count: attention })} title={title} to={to} />;
+    if (critical) return <StatusPill status="error" word={critical === 1 ? t("1 domain critical") : t("{count} domains critical", { count: critical })} title={title} to={to} />;
+    if (attention) return <StatusPill status="warning" word={attention === 1 ? t("1 domain needs attention") : t("{count} domains need attention", { count: attention })} title={title} to={to} />;
     if (healthy) return <StatusPill status="ok" word={t("All checked domains healthy")} title={title} to={to} />;
     return <StatusPill status="unknown" word={t("No domain checked yet")} title={title} to={to} />;
 }

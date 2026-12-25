@@ -1,8 +1,9 @@
 import { Button, Badge, FileDropzone } from "../ui";
 import DocumentPreview from "./DocumentPreview.js";
 import {
-    uploadEvidence, deleteEvidence, vendorDocuments, formatDay, EVIDENCE_ACCEPT, EVIDENCE_MAX_BYTES,
+    uploadEvidence, archiveEvidence, vendorDocuments, formatDay, EVIDENCE_ACCEPT, EVIDENCE_MAX_BYTES,
 } from "../../Functions/evidenceClient.js";
+import { vendorCompany } from "../../Functions/vendorCompanies.js";
 
 const { useState } = React;
 const { Link } = window.ReactRouterDOM;
@@ -24,7 +25,7 @@ function DocumentRow({ doc, onPreview, onRemove, busy }) {
                 <span className="tw-block tw-text-xs tw-text-text-muted">{TYPE_LABEL[doc.doc_type] || doc.doc_type} · {formatDay(doc.uploaded_at)}</span>
             </span>
             <Button size="sm" variant="ghost" icon="file-text" onClick={() => onPreview(doc)}>Preview</Button>
-            {onRemove && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRemove(doc)}>Remove</Button>}
+            {onRemove && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRemove(doc)}>Archive</Button>}
         </li>
     );
 }
@@ -35,6 +36,8 @@ function DocumentRow({ doc, onPreview, onRemove, busy }) {
  */
 export default function VendorDocuments({ vendor, documents, onChange }) {
     const { dpa, history, other } = vendorDocuments(documents, vendor);
+    // Documents belong to the group sharing one agreement, e.g. Google Analytics & Tag Manager
+    const company = vendorCompany(vendor);
     const [otherType, setOtherType] = useState("sccs");
     const [state, setState] = useState(null); // null | "dpa" | "other" | "remove" | error text
     const [preview, setPreview] = useState(null);
@@ -49,7 +52,7 @@ export default function VendorDocuments({ vendor, documents, onChange }) {
         }
     }
     const remove = (doc) => {
-        if (window.confirm(`Remove “${doc.title}”? Control persons won't see it any more.`)) run("remove", () => deleteEvidence(doc.id));
+        if (window.confirm(`Archive “${doc.title}”? Control persons won't see it any more. It stays in the evidence catalog's archive, with who archived it.`)) run("remove", () => archiveEvidence(doc.id));
     };
     const error = state && !["dpa", "other", "remove"].includes(state) ? state : null;
 
@@ -61,7 +64,7 @@ export default function VendorDocuments({ vendor, documents, onChange }) {
             </div>
 
             <div>
-                <p className="tw-m-0 tw-mb-2 tw-text-xs tw-text-text-muted">Data processing agreement</p>
+                <p className="tw-m-0 tw-mb-2 tw-text-xs tw-text-text-muted">Data processing agreement{company !== vendor ? `, shared by ${company}` : ""}</p>
                 {dpa ? (
                     <ul className="tw-m-0 tw-p-0 tw-list-none">
                         <DocumentRow doc={dpa} onPreview={setPreview} onRemove={remove} busy={state === "remove"} />
@@ -76,7 +79,7 @@ export default function VendorDocuments({ vendor, documents, onChange }) {
                     maxBytes={EVIDENCE_MAX_BYTES}
                     buttonLabel={dpa ? "Replace DPA" : "Upload DPA"}
                     busy={state === "dpa"}
-                    onFile={(file) => run("dpa", () => uploadEvidence({ vendor, docType: "dpa", title: `${vendor} DPA`, file }))}
+                    onFile={(file) => run("dpa", () => uploadEvidence({ vendor, docType: "dpa", title: `${company} DPA`, file }))}
                 />
                 {history.length > 0 && (
                     <details className="tw-mt-2 tw-text-xs tw-text-text-muted">
@@ -109,7 +112,7 @@ export default function VendorDocuments({ vendor, documents, onChange }) {
                         accept={EVIDENCE_ACCEPT}
                         maxBytes={EVIDENCE_MAX_BYTES}
                         busy={state === "other"}
-                        onFile={(file) => run("other", () => uploadEvidence({ vendor, docType: otherType, title: `${vendor} ${TYPE_LABEL[otherType]}`, file }))}
+                        onFile={(file) => run("other", () => uploadEvidence({ vendor, docType: otherType, title: `${company} ${TYPE_LABEL[otherType]}`, file }))}
                     />
                 </div>
             </div>

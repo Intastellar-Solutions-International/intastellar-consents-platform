@@ -5,6 +5,8 @@ import "./cron-auth.test.mjs";
 import "./schema-once.test.mjs";
 import "./file-dropzone.test.mjs";
 import "./dsr-vendors.test.mjs";
+import "./vendor-companies.test.mjs";
+import "./evidence-coverage.test.mjs";
 import "./dsr.test.mjs";
 import "./dsr-summary.test.mjs";
 import "./audit-log-format.test.mjs";

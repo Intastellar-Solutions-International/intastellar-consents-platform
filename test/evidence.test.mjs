@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "./_harness.mjs";
 import {
-    validateUpload, documentPath, saveDocument, validateInvite, maskEmail, fileHeaders, redeemLoginCode, createLoginCode, sha, LOGIN_LINKS_PER_HOUR,
+    validateUpload, validateDetails, documentPath, saveDocument, archiveDocument, validateInvite, maskEmail, fileHeaders, redeemLoginCode, createLoginCode, sha, LOGIN_LINKS_PER_HOUR,
 } from "../api/_evidence.js";
 import { inviteEmail, loginEmail } from "../api/_evidence-mail.js";
 
@@ -18,7 +18,9 @@ test("evidence upload: type, content, size and document type are checked", () =>
     assert.ok(!validateUpload(upload({ vendor: "", doc_type: "dpia" })).error);
     const ok = validateUpload(upload({ filename: "../../signed DPA.pdf" }));
     assert.strictEqual(ok.filename.includes("/"), false);
-    assert.strictEqual(ok.title, "DPA");
+    // Without a title, it says whose it is
+    assert.strictEqual(ok.title, "HubSpot DPA");
+    assert.strictEqual(validateUpload(upload({ vendor: "", doc_type: "dpia" })).title, "DPIA");
 });
 
 test("evidence upload: stored under the organisation, organisation documents in their own folder", () => {
@@ -40,7 +42,8 @@ test("evidence upload: a new DPA supersedes the vendor's current one in the same
     const sql = db.calls.map((c) => c.sql);
     assert.deepStrictEqual([sql[0], sql.at(-1)], ["BEGIN", "COMMIT"]);
     assert.match(sql[1], /^UPDATE compliance_documents SET superseded_at = NOW\(\)/);
-    assert.deepStrictEqual(db.calls[1].params, [7, "HubSpot"]);
+    // The company's current DPA, also when it was saved under one of its products
+    assert.deepStrictEqual(db.calls[1].params, [7, ["HubSpot", "HubSpot Cookie Banner"]]);
     assert.match(sql[2], /^INSERT INTO compliance_documents/);
 });
 
@@ -89,4 +92,26 @@ test("room sign-in: codes are stored hashed, limited per hour and spent once", a
     const spent = fakeDb([]);
     assert.strictEqual(await redeemLoginCode(spent, { id: 3 }, code), null);
     assert.match(spent.calls[0].sql, /used_at IS NULL AND expires_at > NOW\(\)/);
+});
+
+test("evidence details: signed and review dates, version, and SCCs only on a DPA", () => {
+    const ok = validateUpload(upload({ signed_on: "2026-01-10", review_on: "2027-01-10", version: " 2.1 ", includes_sccs: true }));
+    assert.deepStrictEqual([ok.signedOn, ok.reviewOn, ok.version, ok.includesSccs], ["2026-01-10", "2027-01-10", "2.1", true]);
+    assert.strictEqual(validateDetails({ includes_sccs: true }, "sccs").includesSccs, false);
+    assert.strictEqual(validateDetails({ includes_sccs: "yes" }, "dpa").includesSccs, false);
+    assert.ok(validateDetails({ signed_on: "10/01/2026" }, "dpa").error);
+    assert.ok(validateDetails({ signed_on: "2026-02-01", review_on: "2026-01-01" }, "dpa").error, "review before signing");
+    assert.deepStrictEqual(validateDetails({}, "dpa"), { signedOn: null, reviewOn: null, version: null, includesSccs: false });
+});
+
+test("evidence archive: never deletes, records who, and restores", async () => {
+    const calls = [];
+    const db = { query: async (sql, params) => { calls.push({ sql, params }); return { rowCount: 1, rows: [] }; } };
+    assert.strictEqual(await archiveDocument(db, 7, "12", "a@b.c"), true);
+    assert.match(calls[0].sql, /^UPDATE compliance_documents SET archived_at = NOW\(\), archived_by = \$3/);
+    assert.deepStrictEqual(calls[0].params, [7, "12", "a@b.c"]);
+    await archiveDocument(db, 7, "12", "a@b.c", false);
+    assert.match(calls[1].sql, /SET archived_at = NULL/);
+    assert.ok(!calls.some((c) => /DELETE/.test(c.sql)));
+    assert.strictEqual(await archiveDocument(db, 7, "1; DROP", "a@b.c"), false);
 });
