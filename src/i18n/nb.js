@@ -2496,6 +2496,12 @@ const nb = {
     "Paste a link that starts with https://.": "Lim inn en lenke som starter med https://.",
     "DPF certificate or link": "DPF-sertifikat eller lenke",
     "Vendor's DPF statement": "Leverandørens DPF-erklæring",
+    "Custom": "Tilpasset",
+    "Mechanism unconfirmed": "Mekanisme ikke bekreftet",
+    "No confirmed DPA": "Ingen bekreftet databehandleravtale",
+    "No mechanism on record": "Ingen mekanisme registrert",
+    "One vendor can have several issues.": "Én leverandør kan ha flere problemer.",
+    "Tracking before consent": "Sporing før samtykke",
 };
 
 export default nb;

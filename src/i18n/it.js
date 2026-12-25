@@ -2496,6 +2496,12 @@ const it = {
     "Paste a link that starts with https://.": "Incolla un link che inizi con https://.",
     "DPF certificate or link": "Certificato DPF o link",
     "Vendor's DPF statement": "Dichiarazione DPF del fornitore",
+    "Custom": "Personalizzato",
+    "Mechanism unconfirmed": "Meccanismo non confermato",
+    "No confirmed DPA": "Nessun DPA confermato",
+    "No mechanism on record": "Nessun meccanismo registrato",
+    "One vendor can have several issues.": "Un fornitore può avere più problemi.",
+    "Tracking before consent": "Tracciamento prima del consenso",
 };
 
 export default it;

@@ -77,3 +77,11 @@ test("splash.simply.com is Simply.com, a Danish host, in the EU", () => {
     assert.strictEqual(SCAN.VENDOR_META["Simply.com"].transferMechanism, "EEA");
     assert.strictEqual(SCAN.classifyHost("simply.com.example.net"), null);
 });
+
+test("issue breakdown: labelled counts, tracking before consent first, zeros left out", async () => {
+    const { issueBreakdownParts } = await import("../api/_transfer-compliance.js");
+    assert.deepStrictEqual(issueBreakdownParts({ dpa: 11, mechanism: 3, unconfirmed: 3, consent: 1 }).map((p) => [p.kind, p.count]),
+        [["consent", 1], ["mechanism", 3], ["unconfirmed", 3], ["dpa", 11]]);
+    assert.deepStrictEqual(issueBreakdownParts({ consent: 0, dpa: 2 }).map((p) => p.label), ["No confirmed DPA"]);
+    assert.deepStrictEqual(issueBreakdownParts(null), []);
+});

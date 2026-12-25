@@ -2496,6 +2496,12 @@ const sv = {
     "Paste a link that starts with https://.": "Klistra in en länk som börjar med https://.",
     "DPF certificate or link": "DPF-certifikat eller länk",
     "Vendor's DPF statement": "Leverantörens DPF-utlåtande",
+    "Custom": "Anpassat",
+    "Mechanism unconfirmed": "Mekanism inte bekräftad",
+    "No confirmed DPA": "Inget bekräftat biträdesavtal",
+    "No mechanism on record": "Ingen mekanism registrerad",
+    "One vendor can have several issues.": "En leverantör kan ha flera problem.",
+    "Tracking before consent": "Spårning före samtycke",
 };
 
 export default sv;

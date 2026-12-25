@@ -209,3 +209,27 @@ body{
 }
 :where(a:any-link):hover { text-decoration: underline; }
 :where(a:any-link):focus-visible { outline: none; box-shadow: var(--shadow-focus); border-radius: var(--radius-xs); }
+
+/* Dropdowns in the shared field style (tw-bg-bg-sunken: filters, Evidence, Compliance, DSR,
+   Quick report …): our own chevron with room after it, not the browser's, which sat against
+   the right edge and looks different on every platform. Same chevron as the analytics filters. */
+select[class*="tw-bg-bg-sunken"]:not([multiple]):not([size]) {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-left: 12px;
+    padding-right: 36px;
+    cursor: pointer;
+    text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23adadad' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 14px 14px;
+}
+select[class*="tw-bg-bg-sunken"]:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+select[class*="tw-bg-bg-sunken"] option {
+    background: var(--color-bg-raised);
+    color: var(--color-text-primary);
+}

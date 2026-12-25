@@ -165,7 +165,7 @@ export default function DomainDashbord(props) {
                                     relativeDrop: activeData?.relativeDrop?.declined,
                                 }} explainer={{
                                     exist: true,
-                                    title: "Essential-only rate",
+                                    title: "Essential only rate",
                                     content: "Share of users who declined analytics and marketing cookies, allowing only required cookies..",
                                 }} invertSentiment={true} styleType="small" totalNumber={(activeData?.Declined != null ? activeData.Declined.toLocaleString(appLocale()) : "—") + "%"} type="Essential-only rate" fromDate={fromDate} toDate={toDate} />
                                 <Widget explainer={{

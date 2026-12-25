@@ -2496,6 +2496,12 @@ const da = {
     "Paste a link that starts with https://.": "Indsæt et link, der starter med https://.",
     "DPF certificate or link": "DPF-certifikat eller link",
     "Vendor's DPF statement": "Leverandørens DPF-erklæring",
+    "Custom": "Tilpasset",
+    "Mechanism unconfirmed": "Mekanisme ikke bekræftet",
+    "No confirmed DPA": "Ingen bekræftet databehandleraftale",
+    "No mechanism on record": "Ingen mekanisme registreret",
+    "One vendor can have several issues.": "Én leverandør kan have flere problemer.",
+    "Tracking before consent": "Sporing før samtykke",
 };
 
 export default da;

@@ -510,7 +510,7 @@ export default function Dashboard(props) {
                             />
                             <KpiTile
                                 plain
-                                label={t("Essential-only")}
+                                label={t("Essential only")}
                                 loading={activeData == null}
                                 value={formatPercent(activeData?.Declined)}
                                 delta={compareOn && Number.isFinite(activeData?.changeRate?.declined) ? { value: activeData.changeRate.declined, formatted: formatPercent(activeData.changeRate.declined), goodWhen: "down", label: "vs comparison", lowData: decisionBase.rateLow, basis: decisionBase.basis } : undefined}

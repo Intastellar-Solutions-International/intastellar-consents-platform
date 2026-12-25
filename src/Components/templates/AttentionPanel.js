@@ -6,8 +6,10 @@ const Link = window.ReactRouterDOM.Link;
 
 /**
  * "Needs attention" — the problems on this page worth acting on, worst first.
- * items: [{ id, severity: "danger" | "warning" | "info", title, description,
+ * items: [{ id, severity: "danger" | "warning" | "info", title, description, details?,
  *           action?: { label, to | href | onClick } }]
+ * details is any node under the description (e.g. labelled counts); note is one line under
+ * the list that applies to every item, so it isn't repeated on each.
  * Severity is always icon + word, never colour alone. With no items it says
  * so instead of disappearing, so "nothing to fix" is a visible state.
  */
@@ -18,7 +20,7 @@ const SEVERITY = {
 };
 const ORDER = { danger: 0, warning: 1, info: 2 };
 
-export default function AttentionPanel({ items, loading = false, title = "Needs attention" }) {
+export default function AttentionPanel({ items, loading = false, title = "Needs attention", note }) {
     const sorted = [...(items || [])].sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
     return (
         <section aria-labelledby="attention-title" className="tw-flex tw-flex-col tw-gap-3">
@@ -42,6 +44,7 @@ export default function AttentionPanel({ items, loading = false, title = "Needs 
                                 <div className="tw-flex-1 tw-basis-24 tw-min-w-0">
                                     <p className="tw-m-0 tw-text-sm tw-font-semibold tw-text-text-primary">{item.title}</p>
                                     {item.description && <p className="tw-m-0 tw-text-sm tw-text-text-secondary">{item.description}</p>}
+                                    {item.details && <div className="tw-mt-1">{item.details}</div>}
                                 </div>
                                 {a && (a.to
                                     ? <Link to={a.to} className="tw-text-sm tw-font-semibold tw-text-accent-strong focus-visible:tw-outline-none focus-visible:tw-shadow-focus tw-rounded-sm">{a.label}</Link>
@@ -51,6 +54,7 @@ export default function AttentionPanel({ items, loading = false, title = "Needs 
                     })}
                 </ul>
             )}
+            {!loading && sorted.length > 0 && note && <p className="tw-m-0 tw-text-xs tw-text-text-muted">{note}</p>}
         </section>
     );
 }

@@ -2496,6 +2496,12 @@ const nl = {
     "Paste a link that starts with https://.": "Plak een link die begint met https://.",
     "DPF certificate or link": "DPF-certificaat of link",
     "Vendor's DPF statement": "DPF-verklaring van de leverancier",
+    "Custom": "Aangepast",
+    "Mechanism unconfirmed": "Mechanisme niet bevestigd",
+    "No confirmed DPA": "Geen bevestigde verwerkersovereenkomst",
+    "No mechanism on record": "Geen mechanisme vastgelegd",
+    "One vendor can have several issues.": "Eén leverancier kan meerdere problemen hebben.",
+    "Tracking before consent": "Tracking vóór toestemming",
 };
 
 export default nl;

@@ -69,7 +69,8 @@ export function decisionSplit(consent) {
         segments: [
             { key: "accepted", label: "Accepted", count: accepted, percent: share(accepted) },
             { key: "custom", label: "Custom", count: custom, percent: share(custom) },
-            { key: "denied", label: "Denied", count: denied, percent: share(denied) },
+            // The banner's "decline": only essential cookies. Called the same as the KPI tile.
+            { key: "denied", label: "Essential only", count: denied, percent: share(denied) },
         ],
     };
 }

@@ -16,7 +16,7 @@ import { readCachedDomains, toUnicodeDomain } from "../../Functions/cachedDomain
 import { t } from "../../i18n/index.js";
 import AttentionPanel from "../../Components/templates/AttentionPanel.js";
 import useAllDomainsCompliance, { allDomainsOf } from "../../Components/Shell/useAllDomainsCompliance.js";
-import { issueBreakdownText } from "../../Functions/transferCompliance.js";
+import { issueBreakdownParts } from "../../Functions/transferCompliance.js";
 
 const { useState, useMemo, useEffect } = React;
 const Link = window.ReactRouterDOM.Link;
@@ -150,10 +150,13 @@ const SPLIT_GAP = 0.8;
 const SPLIT_MIN_ARC = 0.6; // keeps a very small share visible
 
 /** Donut of how visitors decided. The legend carries the exact figures. */
+const SPLIT_LABEL = { accepted: () => t("Accepted"), custom: () => t("Custom"), denied: () => t("Essential only") };
+
 export function DecisionSplit({ activeData, demoMode }) {
     const [hovered, setHovered] = useState(null);
     if (activeData == null) return <SkeletonCard height={320} label={t("Loading decision split…")} />;
-    const { total, segments } = decisionSplit(activeData);
+    const { total, segments: raw } = decisionSplit(activeData);
+    const segments = raw.map((s) => ({ ...s, label: SPLIT_LABEL[s.key]?.() || s.label }));
     const present = segments.filter((s) => s.count > 0);
     const center = segments.find((s) => s.key === hovered) || segments[0];
     let offset = 0;
@@ -408,8 +411,32 @@ export function LatestScan({ domain, scanSummary, scanResult, compliancePath, al
     );
 }
 
-// How many domains the all-domains attention list names before "and N more"
+// How many domains the all-domains attention list names before "and N more". Critical domains
+// are always all listed, so the list matches the "N domains critical" count in the header.
 const ATTENTION_DOMAINS = 5;
+
+const ISSUE_LABEL = {
+    consent: () => t("Tracking before consent"),
+    mechanism: () => t("No mechanism on record"),
+    unconfirmed: () => t("Mechanism unconfirmed"),
+    dpa: () => t("No confirmed DPA"),
+};
+
+/** A domain's open issues as labelled counts, tracking before consent first. */
+function IssueCounts({ breakdown }) {
+    const parts = issueBreakdownParts(breakdown);
+    if (!parts.length) return null;
+    return (
+        <ul className="tw-m-0 tw-p-0 tw-list-none tw-flex tw-flex-wrap tw-gap-x-4 tw-gap-y-1 tw-text-sm tw-text-text-secondary">
+            {parts.map((p) => (
+                <li key={p.kind} className="tw-inline-flex tw-items-baseline tw-gap-1">
+                    <span className={`tw-font-semibold tw-tabular-nums ${p.kind === "consent" ? "tw-text-danger-text" : "tw-text-text-primary"}`}>{p.count}</span>
+                    {ISSUE_LABEL[p.kind]()}
+                </li>
+            ))}
+        </ul>
+    );
+}
 
 /**
  * Home with "All domains" selected: the domains that need work, worst first,
@@ -422,19 +449,21 @@ export function AllDomainsAttention({ platformId, workspace }) {
     const overview = reportsPath(platformId, null, "/compliance");
     if (error) return <p className="tw-m-0 tw-text-sm tw-text-text-secondary">{t("Couldn't check your domains. Open Compliance to try again.")}</p>;
     const open = (summary?.domains || []).filter((d) => d.level === "critical" || d.level === "attention");
-    const items = open.slice(0, ATTENTION_DOMAINS).map((d) => ({
+    const critical = open.filter((d) => d.level === "critical").length;
+    const shown = open.slice(0, Math.max(ATTENTION_DOMAINS, critical));
+    const items = shown.map((d) => ({
         id: d.domain,
         severity: d.level === "critical" ? "danger" : "warning",
         title: toUnicodeDomain(d.domain),
-        description: issueBreakdownText(d.breakdown),
+        details: <IssueCounts breakdown={d.breakdown} />,
         action: { label: t("Open compliance"), to: reportsPath(platformId, toUnicodeDomain(d.domain), "/compliance") },
     }));
-    if (open.length > ATTENTION_DOMAINS) {
+    if (open.length > shown.length) {
         items.push({
             id: "more", severity: "info",
-            title: t("{count} more domains need work", { count: open.length - ATTENTION_DOMAINS }),
+            title: t("{count} more domains need work", { count: open.length - shown.length }),
             action: { label: t("See all domains"), to: overview },
         });
     }
-    return <AttentionPanel items={items} loading={!summary} title={t("Needs attention across your domains")} />;
+    return <AttentionPanel items={items} loading={!summary} title={t("Needs attention across your domains")} note={t("One vendor can have several issues.")} />;
 }
