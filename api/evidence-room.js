@@ -1,5 +1,6 @@
 import { Readable } from "stream";
 import { getPool } from "./_db.js";
+import { recordsByCompany } from "./_vendor-companies.js";
 import { LOGO_DATA_URI } from "./_report-logo.js";
 import {
     ensureEvidenceTables, inviteByToken, createLoginCode, redeemLoginCode, sessionValid, logAccess, listDocuments,
@@ -170,7 +171,7 @@ export default async function handler(req, res) {
                 `SELECT vendor, mechanism, to_char(mechanism_confirmed_at, 'YYYY-MM-DD') AS mechanism_confirmed_at, dpa_status, owner
                    FROM vendor_compliance WHERE organisation_id = $1`,
                 [invite.organisation_id]
-            ).then((r) => r.rows).catch(() => []),
+            ).then((r) => Object.values(recordsByCompany(r.rows))).catch(() => []),
         ]);
         return send(res, 200, catalogPage(invite, token, documents, records));
     } catch (err) {

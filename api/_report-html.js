@@ -13,6 +13,7 @@
 
 import { LOGO_DATA_URI } from "./_report-logo.js";
 import { vendorChapterV, chapterVSummary, chapterVLabels, NO_CONSENT_NEEDED_BEFORE, isLoaderHost } from "./_transfer-compliance.js";
+import { recordFor } from "./_vendor-companies.js";
 
 export const REPORT_TYPES = {
     audit: { title: "Consent audit", filename: "Consent_Audit" },
@@ -108,7 +109,7 @@ export function chapterVReport(transfers, records = {}) {
         const eu = hosts.filter((h) => h.dataRegion === "eu").length;
         return { vendor, region: eu === hosts.length ? "eu" : eu === 0 ? "non-eu" : "mixed", transferMechanism: hosts.find((h) => h.transferMechanism)?.transferMechanism || null };
     });
-    const rows = vendors.map((v) => ({ ...v, chapter: vendorChapterV(v, records[v.vendor]), labels: chapterVLabels(v, records[v.vendor]) }));
+    const rows = vendors.map((v) => ({ ...v, chapter: vendorChapterV(v, recordFor(records, v.vendor)), labels: chapterVLabels(v, recordFor(records, v.vendor)) }));
     return { rows, ...chapterVSummary(vendors, records) };
 }
 

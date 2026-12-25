@@ -1,9 +1,12 @@
 import { createHash, randomBytes } from "crypto";
+import { vendorCompany, companyNames } from "./_vendor-companies.js";
 
 /**
  * Evidence catalog: compliance documents per vendor (one current DPA, older ones kept as
  * history, plus SCCs, DPF certificates, TIAs …) and organisation-wide documents, all in the
- * private Blob store. External control persons get read-only access through an invite,
+ * private Blob store. A vendor is the company (_vendor-companies.js): Google's DPA covers
+ * Google Analytics, Tag Manager and the rest; documents saved under a product name earlier
+ * are listed under the company. External control persons get read-only access through an invite,
  * an emailed one-time sign-in link and a short session; everything they open is logged.
  */
 
@@ -135,7 +138,7 @@ async function migrateVendorEvidence(db) {
 
 /** Decoded upload, or { error } for the page to show. */
 export function validateUpload(body) {
-    const vendor = clean(body?.vendor, 255) || null;
+    const vendor = vendorCompany(clean(body?.vendor, 255)) || null;
     const types = vendor ? VENDOR_TYPES : ORGANISATION_TYPES;
     if (!types.some((t) => t.id === body?.doc_type)) return { error: "Choose a document type" };
     const signature = SIGNATURES[body?.content_type];
@@ -163,7 +166,7 @@ export async function listDocuments(db, organisationId) {
           ORDER BY vendor NULLS FIRST, superseded_at NULLS FIRST, uploaded_at DESC`,
         [organisationId]
     );
-    return rows;
+    return rows.map((row) => (row.vendor ? { ...row, vendor: vendorCompany(row.vendor) } : row));
 }
 
 export async function getDocument(db, organisationId, id) {
@@ -182,8 +185,8 @@ export async function saveDocument(db, organisationId, upload, email, put) {
         if (upload.docType === "dpa") {
             await client.query(
                 `UPDATE compliance_documents SET superseded_at = NOW()
-                  WHERE organisation_id = $1 AND vendor = $2 AND doc_type = 'dpa' AND superseded_at IS NULL`,
-                [organisationId, upload.vendor]
+                  WHERE organisation_id = $1 AND vendor = ANY($2::text[]) AND doc_type = 'dpa' AND superseded_at IS NULL`,
+                [organisationId, companyNames(upload.vendor)]
             );
         }
         const { rows } = await client.query(

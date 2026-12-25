@@ -1,3 +1,4 @@
+import { recordFor } from "./_vendor-companies.js";
 /**
  * GDPR Chapter V status of a vendor: which transfer mechanism it relies on and
  * whether a data processing agreement is in place.
@@ -164,7 +165,7 @@ export function vendorChapterV(vendor, record) {
 }
 
 export function chapterVSummary(vendors, records) {
-    const rows = vendors.map((v) => vendorChapterV(v, records?.[v.vendor]));
+    const rows = vendors.map((v) => vendorChapterV(v, recordFor(records, v.vendor)));
     return {
         problem: rows.filter((r) => r.status === "problem").length,
         unconfirmed: rows.filter((r) => r.status === "unconfirmed" || r.dateMissing).length,
@@ -183,7 +184,7 @@ const FINDING_RANK = { consent: 0, mechanism: 1, dpa: 2, unconfirmed: 3 };
 export function complianceFindings(vendors, records, { phaseKnown = false } = {}) {
     const findings = [];
     for (const v of vendors) {
-        const chapter = vendorChapterV(v, records?.[v.vendor]);
+        const chapter = vendorChapterV(v, recordFor(records, v.vendor));
         const add = (kind, title, hosts = v.hosts.length) => findings.push({ kind, vendor: v.vendor, category: v.category, hosts, title });
         if (phaseKnown && trackingBeforeConsent(v) > 0) {
             const hosts = trackingBeforeConsent(v);

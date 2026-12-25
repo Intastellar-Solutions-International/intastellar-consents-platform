@@ -1,6 +1,7 @@
 import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
 import { ensureEvidenceTables } from "./_evidence.js";
+import { vendorCompany, companyNames, recordsByCompany } from "./_vendor-companies.js";
 
 /**
  * /api/vendor-compliance — what an organisation has recorded about each
@@ -9,7 +10,11 @@ import { ensureEvidenceTables } from "./_evidence.js";
  * evidence) are in the evidence catalog, /api/evidence.
  * A contract is with the organisation, so records apply across its domains.
  *
- * GET                → { records: { [vendor]: record } }
+ * Records belong to the company, not the product (_vendor-companies.js): saving for Google
+ * Analytics saves Google's record, and one saved earlier under a product name counts for the
+ * company until the company has its own.
+ *
+ * GET                → { records: { [company]: record } }
  * POST { vendor, mechanism, mechanism_confirmed_at, dpa_status, owner, notes, evidence_url }
  *                    → saves; all empty clears it
  *
@@ -69,7 +74,7 @@ function setCors(req, res) {
 
 /** Cleaned record, or { error } when a value isn't one we accept. */
 export function validateRecord(body) {
-    const vendor = String(body?.vendor ?? "").trim();
+    const vendor = vendorCompany(body?.vendor);
     if (!vendor || vendor.length > MAX_VENDOR) return { error: "A vendor is required" };
     const mechanism = body.mechanism || null;
     const dpa_status = body.dpa_status || null;
@@ -103,12 +108,13 @@ export async function listRecords(db, organisationId) {
         `SELECT vendor, ${RECORD_COLUMNS} FROM vendor_compliance WHERE organisation_id = $1`,
         [organisationId]
     );
-    return Object.fromEntries(rows.map(({ vendor, ...record }) => [vendor, record]));
+    return Object.fromEntries(Object.entries(recordsByCompany(rows)).map(([company, { vendor, ...record }]) => [company, record]));
 }
 
 export async function saveRecord(db, organisationId, { vendor, mechanism, mechanism_confirmed_at, dpa_status, owner = "", notes, evidence_url = null }) {
     if (!mechanism && !mechanism_confirmed_at && (!dpa_status || dpa_status === "unknown") && !owner && !notes && !evidence_url) {
-        await db.query(`DELETE FROM vendor_compliance WHERE organisation_id = $1 AND vendor = $2`, [organisationId, vendor]);
+        // Clearing the company clears what its products had too, or an older one would show again
+        await db.query(`DELETE FROM vendor_compliance WHERE organisation_id = $1 AND vendor = ANY($2::text[])`, [organisationId, companyNames(vendor)]);
         return null;
     }
     const { rows } = await db.query(
