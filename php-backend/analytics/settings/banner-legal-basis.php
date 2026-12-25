@@ -172,7 +172,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
         $reason = 'platform';
         $organisationId = legalBasisOrganisationFor($db, $domain);
         // A domain no organisation has: nothing listed, and the banner decides the regulation itself
-        $settings = $organisationId ? fetchBannerSettings($organisationId) : ['legalBasis' => ['services' => []], 'jurisdiction' => ['mode' => 'auto']];
+        $settings = $organisationId ? fetchBannerSettings($organisationId, $domain) : ['legalBasis' => ['services' => []], 'jurisdiction' => ['mode' => 'auto']];
         if ($settings !== null) {
             $json = json_encode([
                 'legalBasis' => legalBasisForBanner($settings['legalBasis']),

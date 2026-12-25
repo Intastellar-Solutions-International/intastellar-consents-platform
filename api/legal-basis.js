@@ -1,7 +1,8 @@
 import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
 import { actingFor } from "./_acting-for.js";
-import { readJurisdictionForBanner } from "./_jurisdiction.js";
+import { readJurisdictionForBanner, jurisdictionForBanner } from "./_jurisdiction.js";
+import { ensureClientSettingsTable, agencyWorkspace, readClientSettings, refreshClientWorkspace, saveClientSetting, clientSettingsForDomain } from "./_client-settings.js";
 import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasis, validateMatrix, validateServices } from "./_legal-basis.js";
 
 /**
@@ -12,6 +13,13 @@ import { bannerLegalBasis, ensureLegalBasisTables, readLegalBasis, saveLegalBasi
  * GET ?organisation=ID (no login) → { legalBasis: { services, purposes }, jurisdiction } — the block for that
  *   organisation's config.js, and what banner-legal-basis.php serves (jurisdiction: see _jurisdiction.js).
  *   It's public anyway once it's in config.js, and holds no customer data.
+ *
+ * GET ?organisation=ID&domain=DOMAIN: the same, with the settings of the agency client
+ *   (workspace) that has DOMAIN where it has its own (see _client-settings.js).
+ *
+ * ?workspace=ID (GET and POST, Agency Pro): the settings of one of the agency's clients. GET
+ *   answers with the agency's own when the client has none yet (workspace.own: false);
+ *   POST { reset: true } goes back to the agency's. The answer carries workspace: { id, name, domains, own }.
  *
  * ?client=DOMAIN (GET and POST): the settings of the organisation that owns DOMAIN, so
  *   Intastellar Solutions (organisation 1) can set them up on a client's behalf. Only its
@@ -92,12 +100,14 @@ export default async function handler(req, res) {
         if (req.method === "GET" && req.query.organisation) {
             const organisationId = parseInt(req.query.organisation, 10);
             if (!organisationId) return res.status(400).json({ error: "Invalid organisation" });
-            const { services, matrix } = await readLegalBasis(db, organisationId);
             // Read by legal-basis-sync.php right after a save, so a cached copy would write the old services.
             res.setHeader("Cache-Control", "no-store");
+            // An agency's client with its own settings, else the organisation's
+            const client = req.query.domain ? await clientSettingsForDomain(db, organisationId, req.query.domain) : null;
+            const { services, matrix } = client?.legal_basis || await readLegalBasis(db, organisationId);
             // Jurisdiction Configuration travels with it, so the banner gets both in one request
-            const jurisdiction = await readJurisdictionForBanner(db, organisationId);
-            return res.json({ legalBasis: bannerLegalBasis(services, matrix), jurisdiction });
+            const jurisdiction = client?.jurisdiction ? jurisdictionForBanner(client.jurisdiction) : await readJurisdictionForBanner(db, organisationId);
+            return res.json({ legalBasis: bannerLegalBasis(services || [], matrix || {}), jurisdiction });
         }
 
         const signedIn = await requireMember(req);
@@ -108,6 +118,34 @@ export default async function handler(req, res) {
         const acting = await actingFor(req, signedIn);
         if (acting.error) return res.status(acting.status).json({ error: acting.error });
         const { member, client } = acting;
+
+        // One of an agency's clients (Agency Pro): its own settings, or the agency's until it has some
+        if (req.query.workspace) {
+            await ensureClientSettingsTable(db);
+            const found = await agencyWorkspace(db, req, member, req.query.workspace);
+            if (found.error) return res.status(found.status).json({ error: found.error, ...(found.code ? { code: found.code } : {}) });
+            const { workspace } = found;
+            if (req.method === "POST") {
+                if (req.body?.reset === true) {
+                    await saveClientSetting(db, member.organisationId, workspace, "legal_basis", null, member.email);
+                } else {
+                    const matrix = validateMatrix(req.body?.matrix);
+                    if (matrix.error) return res.status(400).json({ error: matrix.error });
+                    const services = validateServices(req.body?.services);
+                    if (services.error) return res.status(400).json({ error: services.error });
+                    await saveClientSetting(db, member.organisationId, workspace, "legal_basis", { matrix: matrix.matrix, services: services.services }, member.email);
+                }
+            } else {
+                await refreshClientWorkspace(db, member.organisationId, workspace);
+            }
+            const own = (await readClientSettings(db, member.organisationId, workspace.id))?.legal_basis;
+            const shown = own ? { ...own, updated_at: null, updated_by: null } : await readLegalBasis(db, member.organisationId);
+            return res.json({
+                ...view(shown),
+                workspace: { ...workspace, own: Boolean(own) },
+                ...(req.method === "POST" ? { sync: await syncBannerConfigs(req, member) } : {}),
+            });
+        }
 
         if (req.method === "POST") {
             const matrix = validateMatrix(req.body?.matrix);

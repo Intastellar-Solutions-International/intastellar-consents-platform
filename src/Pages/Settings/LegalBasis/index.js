@@ -9,20 +9,7 @@ import "../Style.css";
 import { LEGAL_BASES, PROCESSING_PURPOSES, DEFAULT_LEGAL_BASIS } from "../../../Functions/legalBasisDefinitions.js";
 import { FRAMEWORK_IDS } from "../../../Components/AuditSnapshotCard/complianceRegions.js";
 import ServicesEditor from "./ServicesEditor.js";
-
-// Intastellar Solutions runs the platform and may set up a client's settings on its behalf
-const PLATFORM_ORGANISATION = 1;
-
-/** Client domains for the picker: the header's domain list (every domain, for organisation 1). */
-function clientDomains() {
-    try {
-        const list = JSON.parse(localStorage.getItem("domains")) || [];
-        const names = list.map((d) => (typeof d === "string" ? d : d?.domain)).filter((d) => d && d !== "combined view");
-        return [...new Set(names.map((d) => d.toLowerCase().replace(/^www\./, "")))].sort();
-    } catch {
-        return [];
-    }
-}
+import SettingsForPicker, { SettingsForNote, initialTarget, targetQuery } from "../SettingsForPicker.js";
 
 function buildDefault() {
     const out = {};
@@ -47,12 +34,12 @@ export default function LegalBasis() {
     // defaults shown here would overwrite the real configuration.
     const [loadError, setLoadError] = useState(null);
     const [loaded, setLoaded] = useState(false);
-    const isPlatformOrg = Number(API.legalBasis.headers.Organisation) === PLATFORM_ORGANISATION;
-    // "" = the signed-in organisation; otherwise a client domain whose owner's settings are open
-    // A link can open a client's settings (?client=domain, from the Compliance page's legal basis checks)
-    const [client, setClient] = useState(() => (isPlatformOrg ? (new URLSearchParams(window.location.search).get("client") || "").toLowerCase().replace(/^www\./, "") : ""));
+    // Whose settings: the organisation's own, an agency client (workspace) or, for Intastellar
+    // Solutions, another organisation (see SettingsForPicker). Links can open one (?client=, ?workspace=).
+    const [target, setTarget] = useState(initialTarget);
     const [clientInfo, setClientInfo] = useState(null);
-    const url = client ? `${API.legalBasis.url}?client=${encodeURIComponent(client)}` : API.legalBasis.url;
+    const [workspaceInfo, setWorkspaceInfo] = useState(null);
+    const url = `${API.legalBasis.url}${targetQuery(target)}`;
     // Only the latest load may fill the page (switching clients quickly)
     const loadId = useRef(0);
 
@@ -66,6 +53,7 @@ export default function LegalBasis() {
         setLoaded(false);
         setStatus(null);
         setClientInfo(null);
+        setWorkspaceInfo(null);
         // Another organisation's settings must never show (or be saved) on top of these defaults
         setConfig(buildDefault());
         setServices([]);
@@ -79,12 +67,13 @@ export default function LegalBasis() {
                 // the defaults are the right starting point then.
                 if (data && typeof data === "object" && !data.error) apply(data);
                 setClientInfo(data?.client || null);
+                setWorkspaceInfo(data?.workspace || null);
                 setLoaded(true);
             })
             .catch((err) => { if (id === loadId.current) setLoadError(errorMessage(err)); });
     }
 
-    useEffect(() => { load(); }, [client]);
+    useEffect(() => { load(); }, [target]);
 
     function setBase(fw, purposeId, value) {
         setConfig((prev) => ({
@@ -93,21 +82,27 @@ export default function LegalBasis() {
         }));
     }
 
-    function save() {
+    /** Saves what's shown, or with reset the client goes back to the agency's own settings. */
+    function save({ reset = false } = {}) {
         setSaving(true);
         setStatus(null);
         setError(null);
+        if (reset) {
+            setConfig(buildDefault());
+            setServices([]);
+        }
         fetch(url, {
             method: "POST",
             headers: API.legalBasis.headers,
-            body: JSON.stringify({ matrix: config, services }),
+            body: JSON.stringify(reset ? { reset: true } : { matrix: config, services }),
         })
             .then(async (r) => {
                 const data = await r.json().catch(() => ({}));
                 if (!r.ok) throw new Error(data.error || "Failed to save — please try again.");
                 apply(data);
+                setWorkspaceInfo(data.workspace || null);
                 if (data.sync && !data.sync.ok) {
-                    setError(`Saved. The banner on ${client ? "the client's sites" : "your sites"} picks it up within 5 minutes, but the copy in each domain's config.js couldn't be updated (${data.sync.error}). Save again to retry.`);
+                    setError(`Saved. The banner on ${target ? "the client's sites" : "your sites"} picks it up within 5 minutes, but the copy in each domain's config.js couldn't be updated (${data.sync.error}). Save again to retry.`);
                     setStatus("error");
                 } else {
                     setStatus("saved");
@@ -126,28 +121,14 @@ export default function LegalBasis() {
         <>
             <SideNav links={reportsLinks} title="Settings" />
             <main className="dashboard-content settings-subpage settings-subpage--wide">
-                <StickyPageTitle title="Legal Basis Tracking" toolbar={isPlatformOrg ? (
-                    <label className="tw-flex tw-items-center tw-gap-2 tw-text-sm tw-text-text-muted">
-                        Settings for
-                        <select className="settings-subpage__select" style={{ maxWidth: 280 }} value={client} disabled={saving}
-                            onChange={(e) => setClient(e.target.value)}>
-                            <option value="">Intastellar Solutions</option>
-                            {[...new Set([...(client ? [client] : []), ...clientDomains()])].map((d) => <option key={d} value={d}>{d}</option>)}
-                        </select>
-                    </label>
-                ) : null} />
+                <StickyPageTitle title="Legal Basis Tracking" toolbar={<SettingsForPicker value={target} onChange={setTarget} disabled={saving} />} />
                 <p className="settings-subpage__intro">
                     Assign a legal basis to each processing purpose under each active regulation. These
                     assignments are shown alongside consent decisions in the audit log, making it easy to
                     demonstrate compliance during an inspection or DSR response. The cookie banner lets
                     “Services without consent” run before consent, and picks up changes within 5 minutes of saving.
                 </p>
-                {clientInfo && (
-                    <p className="settings-subpage__status">
-                        You're editing the settings of the client organisation that owns {clientInfo.domain} (organisation {clientInfo.organisationId}),
-                        on its behalf. They apply to every domain it has.
-                    </p>
-                )}
+                <SettingsForNote client={clientInfo} workspace={workspaceInfo} busy={saving} onReset={() => save({ reset: true })} />
 
                 {loadError && (
                     <ErrorState
@@ -213,7 +194,7 @@ export default function LegalBasis() {
                 <button
                     type="button"
                     className="settings-subpage__submit"
-                    onClick={save}
+                    onClick={() => save()}
                     disabled={saving || !loaded}
                     title={!loaded ? "Available once your saved settings have loaded" : undefined}
                 >

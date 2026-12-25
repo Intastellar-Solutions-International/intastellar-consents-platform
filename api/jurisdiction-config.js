@@ -2,12 +2,16 @@ import { getPool } from "./_db.js";
 import { requireMember } from "./_member-auth.js";
 import { actingFor } from "./_acting-for.js";
 import { validateJurisdictionConfig } from "./_jurisdiction.js";
+import { ensureClientSettingsTable, agencyWorkspace, readClientSettings, refreshClientWorkspace, saveClientSetting } from "./_client-settings.js";
 /**
  * GET  /api/jurisdiction-config  — fetch org's saved jurisdiction config
  * POST /api/jurisdiction-config  — save org's jurisdiction config
  * ?client=DOMAIN (GET and POST): the settings of the organisation that owns DOMAIN, for
  *   Intastellar Solutions acting on a client's behalf (see _acting-for.js). The answer then
  *   carries client: { domain, organisationId }.
+ * ?workspace=ID (GET and POST, Agency Pro): one of the agency's clients. GET answers with the
+ *   agency's settings while the client has none (workspace.own: false); POST { reset: true }
+ *   goes back to them. The answer carries workspace: { id, name, domains, own }.
  *
  * Headers:
  *   Authorization  Bearer <token>
@@ -72,6 +76,30 @@ export default async function handler(req, res) {
     const db = getPool();
     try {
         await ensureTable(db);
+
+        // One of an agency's clients (Agency Pro): its own settings, or the agency's until it has some
+        if (req.query.workspace) {
+            await ensureClientSettingsTable(db);
+            const found = await agencyWorkspace(db, req, member, req.query.workspace);
+            if (found.error) return res.status(found.status).json({ error: found.error, ...(found.code ? { code: found.code } : {}) });
+            const { workspace } = found;
+            if (req.method === "POST") {
+                if (req.body?.reset === true) {
+                    await saveClientSetting(db, member.organisationId, workspace, "jurisdiction", null, member.email);
+                } else {
+                    const saved = validateJurisdictionConfig(req.body);
+                    if (saved.error) return res.status(400).json({ error: saved.error });
+                    await saveClientSetting(db, member.organisationId, workspace, "jurisdiction", saved, member.email);
+                }
+            } else {
+                await refreshClientWorkspace(db, member.organisationId, workspace);
+            }
+            const own = (await readClientSettings(db, member.organisationId, workspace.id))?.jurisdiction;
+            const agency = own ? null : (await db.query(`SELECT managed, config FROM jurisdiction_config WHERE organisation_id = $1`, [member.organisationId])).rows[0];
+            const shown = own || agency || {};
+            return res.json({ managed: Boolean(shown.managed), config: shown.config || {}, client: null, workspace: { ...workspace, own: Boolean(own) }, ...(req.method === "POST" ? { ok: true } : {}) });
+        }
+
         if (req.method === "POST") {
             const saved = validateJurisdictionConfig(req.body);
             if (saved.error) return res.status(400).json({ error: saved.error });

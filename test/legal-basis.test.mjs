@@ -93,3 +93,31 @@ test("acting for a client: only Intastellar Solutions, and the owner comes from 
     const unknown = async () => ({ status: 404, text: async () => "{}" });
     assert.equal((await actingFor({ query: { client: "nobody.example" }, headers: {} }, me, unknown)).status, 404);
 });
+
+test("agency clients: only Agency Pro, only the agency's own workspaces", async () => {
+    const { agencyWorkspace, workspaceView } = await import("../api/_client-settings.js");
+    const member = { organisationId: 42, email: "a@agency.dk" };
+    const req = { headers: { authorization: "Bearer x" } };
+    const list = (workspaces, status = 200) => async (url, opts) => {
+        assert.equal(opts.headers.Organisation, "42", "asks for the signed-in organisation's workspaces");
+        return { ok: status === 200, status, json: async () => ({ workspaces }) };
+    };
+    const agency = { hasPlan: async () => true };
+    const ws = { id: "7", name: "Bakery", domains: [{ domain: "https://www.Bakery.dk/" }, { domain: "shop.bakery.dk" }, { domain: "bakery.dk" }] };
+    assert.deepEqual(await agencyWorkspace(null, req, member, "7", { ...agency, fetchImpl: list([ws]) }), { workspace: { id: 7, name: "Bakery", domains: ["bakery.dk", "shop.bakery.dk"] } });
+    assert.equal((await agencyWorkspace(null, req, member, "8", { ...agency, fetchImpl: list([ws]) })).status, 404, "another organisation's workspace");
+    assert.equal((await agencyWorkspace(null, req, member, "7", { hasPlan: async () => false, fetchImpl: list([ws]) })).code, "plan_required");
+    assert.equal((await agencyWorkspace(null, req, member, "abc", { ...agency, fetchImpl: list([ws]) })).status, 400);
+    assert.equal((await agencyWorkspace(null, req, member, "7", { ...agency, fetchImpl: list([], 500) })).status, 502);
+    assert.equal(workspaceView({ id: 0 }), null);
+});
+
+test("agency clients: the banner gets the client's settings for its domains, the organisation's otherwise", async () => {
+    const { clientSettingsForDomain } = await import("../api/_client-settings.js");
+    const asked = [];
+    const db = { query: async (sql, params) => { asked.push(params); return { rows: params[1] === "bakery.dk" ? [{ workspace_id: 7, legal_basis: { services: [] }, jurisdiction: null }] : [] }; } };
+    assert.equal((await clientSettingsForDomain(db, 42, "www.bakery.dk")).workspace_id, 7);
+    assert.deepEqual(asked[0], [42, "bakery.dk"], "only this organisation's clients, normalised domain");
+    assert.equal(await clientSettingsForDomain(db, 42, "other.dk"), null);
+    assert.equal(await clientSettingsForDomain({ query: async () => { throw new Error("no table"); } }, 42, "bakery.dk"), null);
+});

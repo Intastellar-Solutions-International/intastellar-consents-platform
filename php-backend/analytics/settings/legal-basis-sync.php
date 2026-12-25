@@ -18,8 +18,8 @@ $body = json_decode(file_get_contents('php://input'), true);
 $organisationId = (int) ($body['organisationId'] ?? 0);
 requireOrganisationMember($organisationId);
 
-$legalBasis = fetchLegalBasis($organisationId);
-if ($legalBasis === null) respond(502, ['error' => 'Could not read the legal basis settings']);
+// Checked once up front, so a platform outage doesn't read as every domain being skipped
+if (fetchLegalBasis($organisationId) === null) respond(502, ['error' => 'Could not read the legal basis settings']);
 
 $dbConfig = require __DIR__ . '/db-config.php';
 $db = mysqli_connect($dbConfig['host'], $dbConfig['username'], $dbConfig['password'], $dbConfig['dbname']);
@@ -32,7 +32,9 @@ $rows = mysqli_fetch_all(mysqli_stmt_get_result($query), MYSQLI_ASSOC);
 $updated = [];
 $skipped = [];
 foreach (array_unique(array_filter(array_map(fn ($r) => normalizeBannerDomain($r['domain']), $rows))) as $domain) {
-    if (syncLegalBasis($domain, $legalBasis)) $updated[] = $domain;
+    // Per domain: an agency client (workspace) can have its own settings
+    $legalBasis = fetchLegalBasis($organisationId, $domain);
+    if ($legalBasis !== null && syncLegalBasis($domain, $legalBasis)) $updated[] = $domain;
     else $skipped[] = $domain;
 }
 

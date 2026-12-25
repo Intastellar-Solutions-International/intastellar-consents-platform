@@ -58,8 +58,9 @@ foreach ($domains as $domain) {
     }
 }
 
-$legalBasis = fetchLegalBasis($organisationId);
 foreach ($domains as $domain) {
+    // Per domain: an agency client (workspace) can have its own legal basis
+    $legalBasis = fetchLegalBasis($organisationId, normalizeBannerDomain($domain) ?? '');
     $path = bannerConfigPath($domain);
     $existing = is_file($path) ? file_get_contents($path) : null;
     // A file edited by hand (experiments, gtagId …) is kept next to the new one before it is replaced.

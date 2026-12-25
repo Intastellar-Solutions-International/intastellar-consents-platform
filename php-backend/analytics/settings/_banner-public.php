@@ -23,9 +23,9 @@ function normalizeBannerDomain($raw): ?string
 }
 
 /** The organisation's block from the platform. Null when it can't be read, so callers leave files alone. */
-function fetchLegalBasis(int $organisationId): ?array
+function fetchLegalBasis(int $organisationId, string $domain = ''): ?array
 {
-    $settings = fetchBannerSettings($organisationId);
+    $settings = fetchBannerSettings($organisationId, $domain);
     return $settings ? $settings['legalBasis'] : null;
 }
 
@@ -34,9 +34,10 @@ function fetchLegalBasis(int $organisationId): ?array
  * ['legalBasis' => …, 'jurisdiction' => …]. Jurisdiction is { mode: "auto" } when the platform
  * sent none (an older platform). Null when the platform can't be reached.
  */
-function fetchBannerSettings(int $organisationId): ?array
+function fetchBannerSettings(int $organisationId, string $domain = ''): ?array
 {
-    $ch = curl_init(LEGAL_BASIS_URL . $organisationId);
+    // With the domain, an agency client's own settings win over the organisation's
+    $ch = curl_init(LEGAL_BASIS_URL . $organisationId . ($domain !== '' ? '&domain=' . rawurlencode($domain) : ''));
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
     $body = curl_exec($ch);
     $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);

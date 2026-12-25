@@ -4,6 +4,7 @@ import SideNav from "../../../Components/Header/SideNav.js";
 import { reportsLinks } from "../../../Components/Header/SideNavLinks/index.js";
 import StickyPageTitle from "../../../Components/Header/Sticky/index.js";
 import "../Style.css";
+import SettingsForPicker, { SettingsForNote, initialTarget, targetQuery } from "../SettingsForPicker.js";
 import {
     FRAMEWORK_IDS,
     FRAMEWORK_LABELS,
@@ -18,20 +19,6 @@ const BANNER_TYPE_OPTIONS = [
     { value: "opt-out",     label: "Opt-out banner" },
     { value: "notice-only", label: "Notice only" },
 ];
-
-// Intastellar Solutions runs the platform and may set up a client's settings on its behalf
-const PLATFORM_ORGANISATION = 1;
-
-/** Client domains for the picker: the header's domain list (every domain, for organisation 1). */
-function clientDomains() {
-    try {
-        const list = JSON.parse(localStorage.getItem("domains")) || [];
-        const names = list.map((d) => (typeof d === "string" ? d : d?.domain)).filter((d) => d && d !== "combined view");
-        return [...new Set(names.map((d) => d.toLowerCase().replace(/^www\./, "")))].sort();
-    } catch {
-        return [];
-    }
-}
 
 /** The answer's JSON, or an Error carrying the server's message. */
 async function readJson(response) {
@@ -89,11 +76,12 @@ export default function JurisdictionConfig() {
     const [error, setError] = useState(null);
     // Save stays blocked until the saved settings are in: saving the defaults would overwrite them
     const [loaded, setLoaded] = useState(false);
-    const isPlatformOrg = Number(API.jurisdictionConfig.get.headers.Organisation) === PLATFORM_ORGANISATION;
-    // "" = the signed-in organisation; otherwise a client domain whose owner's settings are open
-    const [client, setClient] = useState(() => (isPlatformOrg ? (new URLSearchParams(window.location.search).get("client") || "").toLowerCase().replace(/^www\./, "") : ""));
+    // Whose settings: the organisation's own, an agency client (workspace) or, for Intastellar
+    // Solutions, another organisation (see SettingsForPicker)
+    const [target, setTarget] = useState(initialTarget);
     const [clientInfo, setClientInfo] = useState(null);
-    const withClient = (url) => (client ? `${url}?client=${encodeURIComponent(client)}` : url);
+    const [workspaceInfo, setWorkspaceInfo] = useState(null);
+    const withTarget = (url) => `${url}${targetQuery(target)}`;
     // Only the latest load may fill the page (switching clients quickly)
     const latest = useRef(0);
 
@@ -101,6 +89,7 @@ export default function JurisdictionConfig() {
         setManaged(Boolean(data.managed));
         setConfig({ ...DEFAULT_FRAMEWORK_CONFIG, ...(data.config && typeof data.config === "object" ? data.config : {}) });
         setClientInfo(data.client || null);
+        setWorkspaceInfo(data.workspace || null);
     }
 
     useEffect(() => {
@@ -108,7 +97,7 @@ export default function JurisdictionConfig() {
         setLoaded(false);
         setError(null);
         setStatus(null);
-        fetch(withClient(API.jurisdictionConfig.get.url), { method: API.jurisdictionConfig.get.method, headers: API.jurisdictionConfig.get.headers })
+        fetch(withTarget(API.jurisdictionConfig.get.url), { method: API.jurisdictionConfig.get.method, headers: API.jurisdictionConfig.get.headers })
             .then(readJson)
             .then((data) => {
                 if (load !== latest.current) return;
@@ -116,7 +105,7 @@ export default function JurisdictionConfig() {
                 setLoaded(true);
             })
             .catch((e) => load === latest.current && setError(`Couldn't load the saved settings: ${e.message}`));
-    }, [client]);
+    }, [target]);
 
     function toggleFramework(fw) {
         setConfig((prev) => ({
@@ -132,15 +121,16 @@ export default function JurisdictionConfig() {
         }));
     }
 
-    function save() {
+    /** Saves what's shown, or with reset the client goes back to the agency's own settings. */
+    function save({ reset = false } = {}) {
         if (!loaded) return;
         setSaving(true);
         setStatus(null);
         setError(null);
-        fetch(withClient(API.jurisdictionConfig.save.url), {
+        fetch(withTarget(API.jurisdictionConfig.save.url), {
             method: API.jurisdictionConfig.save.method,
             headers: API.jurisdictionConfig.save.headers,
-            body: JSON.stringify({ managed, config }),
+            body: JSON.stringify(reset ? { reset: true } : { managed, config }),
         })
             .then(readJson)
             .then((data) => { apply(data); setStatus("saved"); })
@@ -157,26 +147,12 @@ export default function JurisdictionConfig() {
         <>
             <SideNav links={reportsLinks} title="Settings" />
             <main className="dashboard-content settings-subpage settings-subpage--wide">
-                <StickyPageTitle title="Jurisdiction Configuration" toolbar={isPlatformOrg ? (
-                    <label className="tw-flex tw-items-center tw-gap-2 tw-text-sm tw-text-text-muted">
-                        Settings for
-                        <select className="settings-subpage__select" style={{ maxWidth: 280 }} value={client} disabled={saving}
-                            onChange={(e) => setClient(e.target.value)}>
-                            <option value="">Intastellar Solutions</option>
-                            {[...new Set([...(client ? [client] : []), ...clientDomains()])].map((d) => <option key={d} value={d}>{d}</option>)}
-                        </select>
-                    </label>
-                ) : null} />
+                <StickyPageTitle title="Jurisdiction Configuration" toolbar={<SettingsForPicker value={target} onChange={setTarget} disabled={saving} />} />
 
-                {clientInfo && (
-                    <p className="settings-subpage__status">
-                        You're editing the settings of the client organisation that owns {clientInfo.domain} (organisation {clientInfo.organisationId}),
-                        on its behalf. They apply to every domain it has.
-                    </p>
-                )}
+                <SettingsForNote client={clientInfo} workspace={workspaceInfo} busy={saving} onReset={() => save({ reset: true })} />
                 {status === "saved" && (
                     <p className="settings-subpage__status" role="status">
-                        Saved. The banner on {clientInfo ? "the client's sites" : "your sites"} picks it up within 5 minutes.
+                        Saved. The banner on {clientInfo || workspaceInfo ? "the client's sites" : "your sites"} picks it up within 5 minutes.
                     </p>
                 )}
                 {error && (
@@ -260,10 +236,10 @@ export default function JurisdictionConfig() {
                 <button
                     type="button"
                     className="settings-subpage__submit"
-                    onClick={save}
+                    onClick={() => save()}
                     disabled={saving || !loaded}
                 >
-                    {saving ? "Saving…" : clientInfo ? `Save for ${clientInfo.domain}` : "Save changes"}
+                    {saving ? "Saving…" : clientInfo ? `Save for ${clientInfo.domain}` : workspaceInfo ? `Save for ${workspaceInfo.name}` : "Save changes"}
                 </button>
             </main>
         </>
